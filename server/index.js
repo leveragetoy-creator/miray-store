@@ -9,9 +9,12 @@ import nodemailer from 'nodemailer';
 import {
   AUDIO_DIR,
   COVERS_DIR,
+  DATA_DIR,
   ROOT_DIR,
   UPLOADS_DIR,
   ensureDirectories,
+  initStorage,
+  isSupabaseEnabled,
   mutateStore,
   readStore,
   resolveAuthConfig,
@@ -21,6 +24,11 @@ import {
   sanitizePublicSettings,
   sanitizeUser,
 } from './storage.js';
+import {
+  deleteMediaFromSupabase,
+  uploadBufferToSupabase,
+  uploadFileToSupabase,
+} from './supabase.js';
 
 ensureDirectories();
 
@@ -95,7 +103,7 @@ function requireAdmin(req, res, next) {
   return next();
 }
 
-function generateAutoCoverSvg(title, genre, bpm, musicalKey) {
+async function generateAutoCoverSvg(title, genre, bpm, musicalKey) {
   const palettePairs = [
     ['#E4E4E7', '#71717A'],
     ['#D4D4D8', '#52525B'],
@@ -138,8 +146,37 @@ function generateAutoCoverSvg(title, genre, bpm, musicalKey) {
 </svg>`;
 
   const filename = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}.svg`;
+  if (isSupabaseEnabled()) {
+    const publicUrl = await uploadBufferToSupabase(
+      Buffer.from(svg, 'utf8'),
+      `covers/${filename}`,
+      'image/svg+xml',
+      DATA_DIR
+    );
+    if (publicUrl) return publicUrl;
+  }
   fs.writeFileSync(path.join(COVERS_DIR, filename), svg, 'utf8');
   return `/uploads/covers/${filename}`;
+}
+
+async function persistUploadedFile(multerFile, folder) {
+  if (!multerFile) return null;
+  if (isSupabaseEnabled()) {
+    const destPath = `${folder}/${multerFile.filename}`;
+    const publicUrl = await uploadFileToSupabase(
+      multerFile.path,
+      destPath,
+      multerFile.mimetype,
+      DATA_DIR
+    );
+    try {
+      fs.unlinkSync(multerFile.path);
+    } catch {
+      // ignore temp file cleanup
+    }
+    return publicUrl;
+  }
+  return `/uploads/${folder}/${multerFile.filename}`;
 }
 
 function parseJsonSafe(raw, fallback) {
@@ -167,17 +204,25 @@ function normalizeWaveform(raw) {
 }
 
 function cleanupUploadIfUnused(url, beats) {
-  if (!url || !url.startsWith('/uploads/')) return;
+  if (!url) return;
   const stillUsed = beats.some((b) => b.audioUrl === url || b.coverUrl === url);
   if (stillUsed) return;
-  const rel = url.replace('/uploads/', '');
-  const fullPath = path.join(UPLOADS_DIR, rel);
-  if (fullPath.startsWith(UPLOADS_DIR) && fs.existsSync(fullPath)) {
-    try {
-      fs.unlinkSync(fullPath);
-    } catch {
-      // ignore cleanup failures
+
+  if (url.startsWith('/uploads/')) {
+    const rel = url.replace('/uploads/', '');
+    const fullPath = path.join(UPLOADS_DIR, rel);
+    if (fullPath.startsWith(UPLOADS_DIR) && fs.existsSync(fullPath)) {
+      try {
+        fs.unlinkSync(fullPath);
+      } catch {
+        // ignore cleanup failures
+      }
     }
+    return;
+  }
+
+  if (isSupabaseEnabled() && url.includes('/storage/v1/object/public/')) {
+    deleteMediaFromSupabase(url, DATA_DIR).catch(() => {});
   }
 }
 
@@ -816,7 +861,11 @@ app.get('/api/auth/orders', requireUser, (req, res) => {
 // ==================== PUBLIC ROUTES ====================
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, timestamp: new Date().toISOString() });
+  res.json({
+    ok: true,
+    storage: isSupabaseEnabled() ? 'supabase' : 'local',
+    timestamp: new Date().toISOString(),
+  });
 });
 
 app.get('/api/store', (req, res) => {
@@ -840,14 +889,17 @@ app.get('/api/store', (req, res) => {
 app.post('/api/beats/:id/play', async (req, res) => {
   const { id } = req.params;
   let updatedBeat = null;
-  await mutateStore((store) => {
-    const beat = store.beats.find((b) => b.id === id);
-    if (beat) {
-      beat.plays = (Number(beat.plays) || 0) + 1;
-      updatedBeat = beat;
-    }
-    return store;
-  });
+  await mutateStore(
+    (store) => {
+      const beat = store.beats.find((b) => b.id === id);
+      if (beat) {
+        beat.plays = (Number(beat.plays) || 0) + 1;
+        updatedBeat = beat;
+      }
+      return store;
+    },
+    { syncRemote: false }
+  );
   if (!updatedBeat) {
     return res.status(404).json({ error: 'Beat not found' });
   }
@@ -1027,9 +1079,10 @@ app.post(
           : null,
     };
 
+    const uploadedAudioUrl = await persistUploadedFile(audioFile, 'audio');
     const coverUrl = coverFile
-      ? `/uploads/covers/${coverFile.filename}`
-      : generateAutoCoverSvg(title, genre, bpm, musicalKey);
+      ? await persistUploadedFile(coverFile, 'covers')
+      : await generateAutoCoverSvg(title, genre, bpm, musicalKey);
 
     const newBeat = {
       id: crypto.randomUUID(),
@@ -1041,7 +1094,7 @@ app.post(
       mood,
       tags,
       duration: Math.max(1, Number(body.duration) || 120),
-      audioUrl: `/uploads/audio/${audioFile.filename}`,
+      audioUrl: uploadedAudioUrl,
       coverUrl,
       waveform: normalizeWaveform(body.waveform),
       prices,
@@ -1074,6 +1127,9 @@ app.put(
     const audioFile = files.audio?.[0];
     const coverFile = files.cover?.[0];
     const body = req.body || {};
+
+    const uploadedAudioUrl = audioFile ? await persistUploadedFile(audioFile, 'audio') : null;
+    const uploadedCoverUrl = coverFile ? await persistUploadedFile(coverFile, 'covers') : null;
 
     let updatedBeat = null;
     let oldAudioUrl = null;
@@ -1124,8 +1180,8 @@ app.put(
         mood: body.mood ? String(body.mood).trim() : existing.mood,
         tags,
         duration: body.duration ? Math.max(1, Number(body.duration)) : existing.duration,
-        audioUrl: audioFile ? `/uploads/audio/${audioFile.filename}` : existing.audioUrl,
-        coverUrl: coverFile ? `/uploads/covers/${coverFile.filename}` : existing.coverUrl,
+        audioUrl: uploadedAudioUrl || existing.audioUrl,
+        coverUrl: uploadedCoverUrl || existing.coverUrl,
         waveform: body.waveform ? normalizeWaveform(body.waveform) : existing.waveform,
         prices,
         featured:
@@ -1318,6 +1374,17 @@ if (fs.existsSync(distDir)) {
   });
 }
 
-app.listen(PORT, () => {
-  console.log(`[MIRAY STORE API] Listening on http://localhost:${PORT}`);
-});
+initStorage()
+  .then((info) => {
+    app.listen(PORT, () => {
+      console.log(
+        `[MIRAY STORE API] Listening on http://localhost:${PORT} (storage: ${info.mode}, beats: ${info.beatsCount})`
+      );
+    });
+  })
+  .catch((err) => {
+    console.error('[MIRAY STORE API] Storage initialization failed:', err);
+    app.listen(PORT, () => {
+      console.log(`[MIRAY STORE API] Listening on http://localhost:${PORT} (fallback local mode)`);
+    });
+  });

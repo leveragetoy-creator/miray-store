@@ -2,6 +2,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  ensureSupabaseBuckets,
+  getSupabaseClient,
+  loadRemoteStoreJson,
+  saveRemoteStoreJson,
+  uploadFileToSupabase,
+} from './supabase.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -155,38 +162,159 @@ export function createDefaultStore() {
 }
 
 let writeQueue = Promise.resolve();
+let memoryStore = null;
+let flushTimer = null;
 
-export function readStore() {
+function normalizeStoreShape(parsed) {
+  const defaults = createDefaultStore();
+  const authSecret = process.env.AUTH_SECRET || parsed?.authSecret || defaults.authSecret;
+  return {
+    settings: { ...defaults.settings, ...(parsed?.settings || {}) },
+    licenses:
+      Array.isArray(parsed?.licenses) && parsed.licenses.length > 0
+        ? parsed.licenses
+        : defaults.licenses,
+    beats: Array.isArray(parsed?.beats) ? parsed.beats : [],
+    orders: Array.isArray(parsed?.orders) ? parsed.orders : [],
+    users: Array.isArray(parsed?.users) ? parsed.users : [],
+    authConfig: { ...defaults.authConfig, ...(parsed?.authConfig || {}) },
+    authSecret,
+  };
+}
+
+function writeLocalStoreFile(storeObj) {
+  ensureDirectories();
+  const payload = JSON.stringify(storeObj, null, 2);
+  const tmpFile = `${STORE_FILE}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmpFile, payload, 'utf8');
+  fs.renameSync(tmpFile, STORE_FILE);
+}
+
+export function isSupabaseEnabled() {
+  return Boolean(getSupabaseClient(DATA_DIR));
+}
+
+export async function initStorage() {
+  ensureDirectories();
+
+  if (!isSupabaseEnabled()) {
+    memoryStore = readStoreFromDisk();
+    return { mode: 'local', beatsCount: memoryStore.beats.length };
+  }
+
+  await ensureSupabaseBuckets(DATA_DIR);
+  const remote = await loadRemoteStoreJson(DATA_DIR);
+
+  if (remote && Array.isArray(remote.beats) && remote.beats.length > 0) {
+    memoryStore = normalizeStoreShape(remote);
+    writeLocalStoreFile(memoryStore);
+    console.log(
+      `[MIRAY STORAGE] Hydrated ${memoryStore.beats.length} beats, ${memoryStore.users.length} users, ${memoryStore.orders.length} orders from Supabase.`
+    );
+    return { mode: 'supabase', beatsCount: memoryStore.beats.length };
+  }
+
+  // First-time migration from local store.json -> Supabase
+  const local = readStoreFromDisk();
+  if (local.beats.length > 0) {
+    for (const beat of local.beats) {
+      if (beat.audioUrl && beat.audioUrl.startsWith('/uploads/')) {
+        const rel = beat.audioUrl.replace('/uploads/', '');
+        const diskPath = path.join(UPLOADS_DIR, rel);
+        if (fs.existsSync(diskPath)) {
+          const publicUrl = await uploadFileToSupabase(diskPath, rel, undefined, DATA_DIR);
+          if (publicUrl) beat.audioUrl = publicUrl;
+        }
+      }
+      if (beat.coverUrl && beat.coverUrl.startsWith('/uploads/')) {
+        const rel = beat.coverUrl.replace('/uploads/', '');
+        const diskPath = path.join(UPLOADS_DIR, rel);
+        if (fs.existsSync(diskPath)) {
+          const publicUrl = await uploadFileToSupabase(diskPath, rel, undefined, DATA_DIR);
+          if (publicUrl) beat.coverUrl = publicUrl;
+        }
+      }
+    }
+  }
+
+  memoryStore = normalizeStoreShape(local);
+  writeLocalStoreFile(memoryStore);
+  await saveRemoteStoreJson(memoryStore, DATA_DIR);
+  console.log(
+    `[MIRAY STORAGE] Synced initial store (${memoryStore.beats.length} beats) to Supabase.`
+  );
+  return { mode: 'supabase', beatsCount: memoryStore.beats.length };
+}
+
+function readStoreFromDisk() {
   ensureDirectories();
   if (!fs.existsSync(STORE_FILE)) {
     const initial = createDefaultStore();
-    fs.writeFileSync(STORE_FILE, JSON.stringify(initial, null, 2), 'utf8');
+    writeLocalStoreFile(initial);
     return initial;
   }
   const raw = fs.readFileSync(STORE_FILE, 'utf8');
   const parsed = JSON.parse(raw);
-  const defaults = createDefaultStore();
-  let authSecret = parsed.authSecret;
-  if (!authSecret) {
-    authSecret = crypto.randomBytes(32).toString('hex');
-    const patched = { ...parsed, authSecret };
+  const normalized = normalizeStoreShape(parsed);
+  if (!parsed.authSecret) {
     try {
-      const tmp = `${STORE_FILE}.${Date.now()}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(patched, null, 2), 'utf8');
-      fs.renameSync(tmp, STORE_FILE);
+      writeLocalStoreFile(normalized);
     } catch {
-      // ignore initial secret backfill failure
+      // ignore backfill failure
     }
   }
-  return {
-    settings: { ...defaults.settings, ...(parsed.settings || {}) },
-    licenses: Array.isArray(parsed.licenses) && parsed.licenses.length > 0 ? parsed.licenses : defaults.licenses,
-    beats: Array.isArray(parsed.beats) ? parsed.beats : [],
-    orders: Array.isArray(parsed.orders) ? parsed.orders : [],
-    users: Array.isArray(parsed.users) ? parsed.users : [],
-    authConfig: { ...defaults.authConfig, ...(parsed.authConfig || {}) },
-    authSecret: process.env.AUTH_SECRET || authSecret,
-  };
+  return normalized;
+}
+
+export function readStore() {
+  if (memoryStore) {
+    return memoryStore;
+  }
+  memoryStore = readStoreFromDisk();
+  return memoryStore;
+}
+
+export function writeStore(nextStore) {
+  memoryStore = normalizeStoreShape(nextStore);
+  writeLocalStoreFile(memoryStore);
+  return memoryStore;
+}
+
+function scheduleRemoteFlush() {
+  if (!isSupabaseEnabled()) return;
+  if (flushTimer) return;
+  flushTimer = setTimeout(() => {
+    flushTimer = null;
+    if (memoryStore) {
+      saveRemoteStoreJson(memoryStore, DATA_DIR).catch((err) => {
+        console.error('[MIRAY STORAGE] Deferred Supabase sync failed:', err.message);
+      });
+    }
+  }, 5000);
+}
+
+export function mutateStore(mutator, options = {}) {
+  const { syncRemote = true } = options;
+  const run = writeQueue.then(async () => {
+    const current = readStore();
+    const updated = mutator(current) || current;
+    const saved = writeStore(updated);
+
+    if (isSupabaseEnabled()) {
+      if (syncRemote) {
+        if (flushTimer) {
+          clearTimeout(flushTimer);
+          flushTimer = null;
+        }
+        await saveRemoteStoreJson(saved, DATA_DIR);
+      } else {
+        scheduleRemoteFlush();
+      }
+    }
+    return saved;
+  });
+  writeQueue = run.catch(() => {});
+  return run;
 }
 
 export function resolveAuthConfig(store, requestOrigin = '') {
@@ -255,25 +383,6 @@ export function sanitizeAdminAuthConfig(store) {
     instagramRedirectUri:
       cfg.instagramRedirectUri || 'http://localhost:5173/api/auth/instagram/callback',
   };
-}
-
-export function writeStore(nextStore) {
-  ensureDirectories();
-  const payload = JSON.stringify(nextStore, null, 2);
-  const tmpFile = `${STORE_FILE}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmpFile, payload, 'utf8');
-  fs.renameSync(tmpFile, STORE_FILE);
-  return nextStore;
-}
-
-export function mutateStore(mutator) {
-  const run = writeQueue.then(() => {
-    const current = readStore();
-    const updated = mutator(current) || current;
-    return writeStore(updated);
-  });
-  writeQueue = run.catch(() => {});
-  return run;
 }
 
 export function sanitizePublicSettings(settings) {

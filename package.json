@@ -15,6 +15,7 @@
     "start": "node scripts/seed-demo.mjs && node server/index.js"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.1",
     "cors": "^2.8.5",
     "express": "^5.1.0",
     "lucide-react": "^0.511.0",

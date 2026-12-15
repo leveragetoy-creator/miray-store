@@ -4,11 +4,19 @@ import path from 'node:path';
 import {
   AUDIO_DIR,
   COVERS_DIR,
+  DATA_DIR,
   STORE_FILE,
   createDefaultStore,
   ensureDirectories,
+  isSupabaseEnabled,
   writeStore,
 } from '../server/storage.js';
+import {
+  ensureSupabaseBuckets,
+  loadRemoteStoreJson,
+  saveRemoteStoreJson,
+  uploadBufferToSupabase,
+} from '../server/supabase.js';
 
 const SAMPLE_RATE = 22050;
 const FORCE = process.argv.includes('--force');
@@ -541,10 +549,26 @@ const DEMO_BEATS = [
   },
 ];
 
-function runSeed() {
+async function runSeed() {
   ensureDirectories();
 
-  if (fs.existsSync(STORE_FILE) && !FORCE) {
+  const useSupabase = isSupabaseEnabled();
+  if (useSupabase && !FORCE) {
+    try {
+      await ensureSupabaseBuckets(DATA_DIR);
+      const remote = await loadRemoteStoreJson(DATA_DIR);
+      if (remote && Array.isArray(remote.beats) && remote.beats.length > 0) {
+        console.log(
+          `[seed-demo] Remote Supabase store already contains ${remote.beats.length} beats. Skipping seed.`
+        );
+        return;
+      }
+    } catch (err) {
+      console.warn('[seed-demo] Supabase check warning:', err.message);
+    }
+  }
+
+  if (!useSupabase && fs.existsSync(STORE_FILE) && !FORCE) {
     try {
       const existing = JSON.parse(fs.readFileSync(STORE_FILE, 'utf8'));
       if (Array.isArray(existing.beats) && existing.beats.length > 0) {
@@ -560,17 +584,39 @@ function runSeed() {
 
   const store = createDefaultStore();
   const baseTime = Date.now();
+  const seededBeats = [];
 
-  const seededBeats = DEMO_BEATS.map((item, idx) => {
+  for (let idx = 0; idx < DEMO_BEATS.length; idx++) {
+    const item = DEMO_BEATS[idx];
     const slug = item.title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     const audioFilename = `demo-${idx + 1}-${slug}.wav`;
     const coverFilename = `demo-${idx + 1}-${slug}.svg`;
 
     const { wavBuffer, waveform, duration } = synthesizeBeat(item.synth);
-    fs.writeFileSync(path.join(AUDIO_DIR, audioFilename), wavBuffer);
-    fs.writeFileSync(path.join(COVERS_DIR, coverFilename), generateArtworkSvg(item, idx), 'utf8');
+    const svgText = generateArtworkSvg(item, idx);
 
-    return {
+    let audioUrl = `/uploads/audio/${audioFilename}`;
+    let coverUrl = `/uploads/covers/${coverFilename}`;
+
+    if (useSupabase) {
+      audioUrl = await uploadBufferToSupabase(
+        wavBuffer,
+        `audio/${audioFilename}`,
+        'audio/wav',
+        DATA_DIR
+      );
+      coverUrl = await uploadBufferToSupabase(
+        Buffer.from(svgText, 'utf8'),
+        `covers/${coverFilename}`,
+        'image/svg+xml',
+        DATA_DIR
+      );
+    } else {
+      fs.writeFileSync(path.join(AUDIO_DIR, audioFilename), wavBuffer);
+      fs.writeFileSync(path.join(COVERS_DIR, coverFilename), svgText, 'utf8');
+    }
+
+    seededBeats.push({
       id: crypto.randomUUID(),
       title: item.title,
       producer: store.settings.storeName,
@@ -580,8 +626,8 @@ function runSeed() {
       mood: item.mood,
       tags: item.tags,
       duration,
-      audioUrl: `/uploads/audio/${audioFilename}`,
-      coverUrl: `/uploads/covers/${coverFilename}`,
+      audioUrl,
+      coverUrl,
       waveform,
       prices: item.prices,
       featured: item.featured,
@@ -589,14 +635,20 @@ function runSeed() {
       status: 'active',
       plays: item.plays,
       createdAt: new Date(baseTime - idx * 86400000).toISOString(),
-    };
-  });
+    });
+  }
 
   store.beats = seededBeats;
   writeStore(store);
+  if (useSupabase) {
+    await saveRemoteStoreJson(store, DATA_DIR);
+  }
   console.log(
-    `[seed-demo] Successfully generated ${seededBeats.length} WAV instrumentals, covers, and store.json.`
+    `[seed-demo] Successfully generated ${seededBeats.length} WAV instrumentals, covers, and store (${useSupabase ? 'Supabase + local' : 'local'}).`
   );
 }
 
-runSeed();
+runSeed().catch((err) => {
+  console.error('[seed-demo] Failed:', err);
+  process.exit(1);
+});
