@@ -1,0 +1,138 @@
+import React from 'react';
+import { Check, Pause, Play, ShoppingBag } from 'lucide-react';
+import { useCart } from '../context/CartContext';
+import { usePlayer } from '../context/PlayerContext';
+import type { Beat } from '../types/store';
+import { formatMoney } from '../utils/cartDeals';
+
+interface BeatCardProps {
+  beat: Beat;
+  queue: Beat[];
+  onSelectTag: (tag: string) => void;
+  onOpenLicenseModal: (beat: Beat) => void;
+}
+
+export const BeatCard: React.FC<BeatCardProps> = ({
+  beat,
+  queue,
+  onSelectTag,
+  onOpenLicenseModal,
+}) => {
+  const { currentBeat, isPlaying, playBeat } = usePlayer();
+  const { isInCart } = useCart();
+
+  const isCurrent = currentBeat?.id === beat.id;
+  const isThisPlaying = isCurrent && isPlaying;
+  const cartEntry = isInCart(beat.id);
+  const isSold = beat.status === 'sold';
+
+  return (
+    <div
+      className={`group flex flex-col overflow-hidden rounded-2xl border transition-all duration-200 ${
+        isCurrent
+          ? 'border-white/40 bg-[#161619]'
+          : 'border-white/10 bg-[#111113] hover:border-white/25 hover:bg-[#151518]'
+      }`}
+    >
+      {/* Artwork */}
+      <div
+        onClick={() => playBeat(beat, queue)}
+        className="relative aspect-square w-full overflow-hidden bg-zinc-900 cursor-pointer"
+      >
+        <img
+          src={beat.coverUrl}
+          alt={beat.title}
+          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+        />
+        <div
+          className={`absolute inset-0 flex items-center justify-center bg-black/45 transition-opacity ${
+            isThisPlaying ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+          }`}
+        >
+          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-zinc-950 shadow-xl transition-transform group-hover:scale-105">
+            {isThisPlaying ? (
+              <Pause className="h-5 w-5 fill-zinc-950" />
+            ) : (
+              <Play className="h-5 w-5 fill-zinc-950 translate-x-0.5" />
+            )}
+          </div>
+        </div>
+
+        {/* Top badges */}
+        <div className="absolute left-2.5 top-2.5 flex items-center gap-1.5">
+          {isSold ? (
+            <span className="rounded-md bg-rose-600/90 px-2 py-0.5 text-[10px] font-bold tracking-wider text-white uppercase">
+              SOLD
+            </span>
+          ) : beat.featured ? (
+            <span className="rounded-md bg-white/90 px-2 py-0.5 text-[10px] font-bold tracking-wider text-zinc-950 uppercase">
+              FEATURED
+            </span>
+          ) : null}
+        </div>
+
+        <div className="absolute bottom-2.5 left-2.5 rounded-md bg-black/75 px-2 py-0.5 font-mono-tech text-[10px] font-medium text-zinc-200 backdrop-blur-md">
+          {beat.bpm} BPM • {beat.musicalKey}
+        </div>
+      </div>
+
+      {/* Info */}
+      <div className="flex flex-1 flex-col justify-between p-4">
+        <div>
+          <div className="flex items-start justify-between gap-2">
+            <h3
+              onClick={() => playBeat(beat, queue)}
+              className="font-display truncate text-sm font-bold text-white hover:text-zinc-300 cursor-pointer"
+            >
+              {beat.title}
+            </h3>
+          </div>
+          <p className="mt-0.5 text-xs text-zinc-400">
+            {beat.genre} • {beat.mood}
+          </p>
+
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            {beat.tags.slice(0, 2).map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectTag(tag);
+                }}
+                className="rounded-md bg-white/[0.05] px-2 py-0.5 text-[10px] text-zinc-400 hover:bg-white/15 hover:text-white cursor-pointer"
+              >
+                #{tag}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          disabled={isSold}
+          onClick={() => onOpenLicenseModal(beat)}
+          className={`mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-all ${
+            isSold
+              ? 'cursor-not-allowed bg-white/5 text-zinc-500'
+              : cartEntry
+              ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 cursor-pointer'
+              : 'bg-white text-zinc-950 hover:bg-zinc-200 cursor-pointer'
+          }`}
+        >
+          {isSold ? (
+            'Exclusive Sold'
+          ) : cartEntry ? (
+            <>
+              <Check className="h-3.5 w-3.5" /> In Cart ({cartEntry.licenseKey.toUpperCase()})
+            </>
+          ) : (
+            <>
+              <ShoppingBag className="h-3.5 w-3.5" /> {formatMoney(beat.prices.mp3)}
+            </>
+          )}
+        </button>
+      </div>
+    </div>
+  );
+};

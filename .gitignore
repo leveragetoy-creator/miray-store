@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+
+# Production build output
+dist/
+
+# Environment secrets
+.env
+.env.local
+.env.*.local
+
+# Local runtime database & uploaded media (contains local secrets/tokens)
+server/data/
+server/uploads/
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db

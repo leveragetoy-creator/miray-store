@@ -1,0 +1,289 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+export const SERVER_DIR = __dirname;
+export const ROOT_DIR = path.resolve(__dirname, '..');
+const STORAGE_ROOT = process.env.DATA_ROOT ? path.resolve(process.env.DATA_ROOT) : __dirname;
+export const DATA_DIR = path.join(STORAGE_ROOT, 'data');
+export const STORE_FILE = path.join(DATA_DIR, 'store.json');
+export const UPLOADS_DIR = path.join(STORAGE_ROOT, 'uploads');
+export const AUDIO_DIR = path.join(UPLOADS_DIR, 'audio');
+export const COVERS_DIR = path.join(UPLOADS_DIR, 'covers');
+
+export function ensureDirectories() {
+  for (const dir of [DATA_DIR, UPLOADS_DIR, AUDIO_DIR, COVERS_DIR]) {
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+  }
+}
+
+export function createDefaultStore() {
+  return {
+    settings: {
+      storeName: 'MIRAY STORE',
+      tagline: 'BEAT CATALOG',
+      bio: 'Instrumentals, trackouts, and exclusive rights.',
+      location: 'Los Angeles / Worldwide',
+      instagramHandle: 'miraystore',
+      telegramHandle: 'miraystore',
+      whatsappNumber: '',
+      contactEmail: 'contact@miraystore.com',
+      paypalMeUrl: 'https://paypal.me/miraystore',
+      stripeEnabled: false,
+      bulkDeal: 'NONE',
+      heroAnnouncement: '',
+      adminPassword: 'admin123',
+    },
+    licenses: [
+      {
+        key: 'mp3',
+        name: 'MP3 Lease',
+        badge: 'Starter',
+        price: 29.99,
+        popular: false,
+        format: 'Untagged MP3 (320kbps)',
+        streamsCap: '50,000 Audio Streams',
+        distributionCap: '2,500 Copies',
+        musicVideos: '1 Music Video',
+        radioRights: 'Non-Profit Live / Radio',
+        features: [
+          'Untagged High-Quality MP3 (320kbps)',
+          'Up to 50,000 Monetized Streams',
+          '1 Commercial Music Video',
+          'Instant Lease Contract PDF',
+        ],
+      },
+      {
+        key: 'wav',
+        name: 'WAV Lease',
+        badge: 'Studio Standard',
+        price: 49.99,
+        popular: false,
+        format: 'Untagged 24-bit WAV + MP3',
+        streamsCap: '250,000 Audio Streams',
+        distributionCap: '10,000 Copies',
+        musicVideos: '2 Music Videos',
+        radioRights: '2 Radio Stations',
+        features: [
+          'Untagged 24-Bit WAV + 320kbps MP3',
+          'Up to 250,000 Monetized Streams',
+          '2 Commercial Music Videos',
+          'For-Profit Live Performances',
+        ],
+      },
+      {
+        key: 'stems',
+        name: 'Trackout Stems',
+        badge: 'MOST POPULAR',
+        price: 99.99,
+        popular: true,
+        format: 'Full Trackouts (WAV Stems) + WAV + MP3',
+        streamsCap: '750,000 Audio Streams',
+        distributionCap: '25,000 Copies',
+        musicVideos: 'Unlimited Music Videos',
+        radioRights: 'Unlimited Radio Broadcasting',
+        features: [
+          'Separated Individual WAV Stems (Mix-Ready)',
+          'Untagged 24-Bit Master WAV + MP3',
+          'Up to 750,000 Monetized Streams',
+          'Unlimited Music Videos & Radio',
+        ],
+      },
+      {
+        key: 'unlimited',
+        name: 'Unlimited License',
+        badge: 'Pro Rollout',
+        price: 199.99,
+        popular: false,
+        format: 'Full Trackouts (WAV Stems) + WAV + MP3',
+        streamsCap: 'Unlimited Audio Streams',
+        distributionCap: 'Unlimited Distribution',
+        musicVideos: 'Unlimited Music Videos',
+        radioRights: 'Unlimited Commercial Rights',
+        features: [
+          'Full Separated Stems + Master WAV + MP3',
+          'Unlimited Monetized Streams & Sales',
+          'Unlimited Music Videos & Sync Prep',
+          'Non-Exclusive Commercial Clearance',
+        ],
+      },
+      {
+        key: 'exclusive',
+        name: 'Exclusive Rights',
+        badge: '1 of 1 Ownership',
+        price: null,
+        popular: false,
+        format: 'All Master Files + Stems + Beat Removal',
+        streamsCap: 'Unlimited Ownership',
+        distributionCap: 'Unlimited',
+        musicVideos: 'Unlimited',
+        radioRights: 'Full Commercial Rights',
+        features: [
+          'Full Ownership & Beat Removed from Store',
+          'All Trackout Stems, WAV & Project Reference',
+          'Custom Beat Modifications Included',
+          'Direct Split & Contract Negotiation',
+        ],
+      },
+    ],
+    beats: [],
+    orders: [],
+    users: [],
+    authConfig: {
+      smtpHost: '',
+      smtpPort: 465,
+      smtpSecure: true,
+      smtpUser: '',
+      smtpPass: '',
+      smtpFrom: '',
+      telegramBotUsername: '',
+      telegramBotToken: '',
+      instagramClientId: '',
+      instagramClientSecret: '',
+      instagramRedirectUri: '',
+    },
+    authSecret: crypto.randomBytes(32).toString('hex'),
+  };
+}
+
+let writeQueue = Promise.resolve();
+
+export function readStore() {
+  ensureDirectories();
+  if (!fs.existsSync(STORE_FILE)) {
+    const initial = createDefaultStore();
+    fs.writeFileSync(STORE_FILE, JSON.stringify(initial, null, 2), 'utf8');
+    return initial;
+  }
+  const raw = fs.readFileSync(STORE_FILE, 'utf8');
+  const parsed = JSON.parse(raw);
+  const defaults = createDefaultStore();
+  let authSecret = parsed.authSecret;
+  if (!authSecret) {
+    authSecret = crypto.randomBytes(32).toString('hex');
+    const patched = { ...parsed, authSecret };
+    try {
+      const tmp = `${STORE_FILE}.${Date.now()}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(patched, null, 2), 'utf8');
+      fs.renameSync(tmp, STORE_FILE);
+    } catch {
+      // ignore initial secret backfill failure
+    }
+  }
+  return {
+    settings: { ...defaults.settings, ...(parsed.settings || {}) },
+    licenses: Array.isArray(parsed.licenses) && parsed.licenses.length > 0 ? parsed.licenses : defaults.licenses,
+    beats: Array.isArray(parsed.beats) ? parsed.beats : [],
+    orders: Array.isArray(parsed.orders) ? parsed.orders : [],
+    users: Array.isArray(parsed.users) ? parsed.users : [],
+    authConfig: { ...defaults.authConfig, ...(parsed.authConfig || {}) },
+    authSecret: process.env.AUTH_SECRET || authSecret,
+  };
+}
+
+export function resolveAuthConfig(store, requestOrigin = '') {
+  const cfg = store.authConfig || {};
+  const fallbackRedirect = requestOrigin
+    ? `${requestOrigin.replace(/\/$/, '')}/api/auth/instagram/callback`
+    : 'http://localhost:5173/api/auth/instagram/callback';
+  return {
+    smtpHost: process.env.SMTP_HOST || cfg.smtpHost || '',
+    smtpPort: Number(process.env.SMTP_PORT || cfg.smtpPort || 465),
+    smtpSecure:
+      process.env.SMTP_SECURE !== undefined
+        ? process.env.SMTP_SECURE === 'true'
+        : cfg.smtpSecure !== false,
+    smtpUser: process.env.SMTP_USER || cfg.smtpUser || '',
+    smtpPass: process.env.SMTP_PASS || cfg.smtpPass || '',
+    smtpFrom: process.env.SMTP_FROM || cfg.smtpFrom || '',
+    telegramBotUsername: (process.env.TELEGRAM_BOT_USERNAME || cfg.telegramBotUsername || '').replace(
+      /^@/,
+      ''
+    ),
+    telegramBotToken: process.env.TELEGRAM_BOT_TOKEN || cfg.telegramBotToken || '',
+    instagramClientId: process.env.INSTAGRAM_CLIENT_ID || cfg.instagramClientId || '',
+    instagramClientSecret: process.env.INSTAGRAM_CLIENT_SECRET || cfg.instagramClientSecret || '',
+    instagramRedirectUri:
+      process.env.INSTAGRAM_REDIRECT_URI ||
+      cfg.instagramRedirectUri ||
+      fallbackRedirect,
+  };
+}
+
+export function sanitizePublicAuthProviders(store) {
+  const cfg = resolveAuthConfig(store);
+  return {
+    smtpConfigured: Boolean(cfg.smtpHost && cfg.smtpUser && cfg.smtpPass),
+    telegramOAuthReady: Boolean(cfg.telegramBotUsername && cfg.telegramBotToken),
+    telegramBotUsername: cfg.telegramBotUsername || '',
+    instagramOAuthReady: Boolean(cfg.instagramClientId && cfg.instagramClientSecret),
+  };
+}
+
+export function sanitizeAdminAuthConfig(store) {
+  const cfg = store.authConfig || {};
+  return {
+    smtpHost: cfg.smtpHost || '',
+    smtpPort: Number(cfg.smtpPort || 465),
+    smtpSecure: cfg.smtpSecure !== false,
+    smtpUser: cfg.smtpUser || '',
+    smtpFrom: cfg.smtpFrom || '',
+    smtpPassSet: Boolean(cfg.smtpPass || process.env.SMTP_PASS),
+    telegramBotUsername: cfg.telegramBotUsername || '',
+    telegramBotTokenSet: Boolean(cfg.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN),
+    instagramClientId: cfg.instagramClientId || '',
+    instagramClientSecretSet: Boolean(
+      cfg.instagramClientSecret || process.env.INSTAGRAM_CLIENT_SECRET
+    ),
+    instagramRedirectUri:
+      cfg.instagramRedirectUri || 'http://localhost:5173/api/auth/instagram/callback',
+  };
+}
+
+export function writeStore(nextStore) {
+  ensureDirectories();
+  const payload = JSON.stringify(nextStore, null, 2);
+  const tmpFile = `${STORE_FILE}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmpFile, payload, 'utf8');
+  fs.renameSync(tmpFile, STORE_FILE);
+  return nextStore;
+}
+
+export function mutateStore(mutator) {
+  const run = writeQueue.then(() => {
+    const current = readStore();
+    const updated = mutator(current) || current;
+    return writeStore(updated);
+  });
+  writeQueue = run.catch(() => {});
+  return run;
+}
+
+export function sanitizePublicSettings(settings) {
+  const { adminPassword: _omit, ...publicSettings } = settings;
+  return publicSettings;
+}
+
+export function sanitizeGuestSettings(settings) {
+  const pub = sanitizePublicSettings(settings);
+  return {
+    ...pub,
+    instagramHandle: '',
+    telegramHandle: '',
+    whatsappNumber: '',
+    contactEmail: '',
+    paypalMeUrl: '',
+  };
+}
+
+export function sanitizeUser(user) {
+  if (!user) return null;
+  const { passwordHash: _omit, ...safe } = user;
+  return safe;
+}

@@ -1,0 +1,120 @@
+import React from 'react';
+import { Check, Crown } from 'lucide-react';
+import type { BulkDealType, LicenseTier } from '../types/store';
+import { formatMoney } from '../utils/cartDeals';
+
+interface LicenseSectionProps {
+  licenses: LicenseTier[];
+  bulkDeal?: BulkDealType;
+  onOpenExclusiveContact: () => void;
+}
+
+export const LicenseSection: React.FC<LicenseSectionProps> = ({
+  licenses,
+  onOpenExclusiveContact,
+}) => {
+  const leaseTiers = licenses.filter((l) => l.key !== 'exclusive');
+  const exclusiveTier = licenses.find((l) => l.key === 'exclusive');
+
+  return (
+    <section id="licenses" className="border-t border-white/10 py-16">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="mb-10">
+          <span className="font-mono-tech text-xs tracking-[0.2em] text-zinc-400 uppercase">
+            LICENSING
+          </span>
+          <h2 className="font-display mt-1 text-3xl font-bold text-white">
+            Licensing Tiers &amp; Pricing
+          </h2>
+        </div>
+
+        {/* 4 Lease Tiers */}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {leaseTiers.map((tier) => (
+            <div
+              key={tier.key}
+              className={`relative flex flex-col justify-between rounded-3xl border p-6 transition-all ${
+                tier.popular
+                  ? 'border-white/30 bg-[#141417]'
+                  : 'border-white/10 bg-[#101013]'
+              }`}
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-display text-lg font-bold text-white">{tier.name}</span>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                      tier.popular
+                        ? 'bg-white text-zinc-950'
+                        : 'bg-white/5 text-zinc-400'
+                    }`}
+                  >
+                    {tier.badge}
+                  </span>
+                </div>
+
+                <div className="mt-4 flex items-baseline gap-1">
+                  <span className="font-display text-3xl font-bold text-white">
+                    {formatMoney(tier.price ?? 29.99)}
+                  </span>
+                  <span className="text-xs text-zinc-500">/ beat</span>
+                </div>
+
+                <p className="mt-2 font-mono-tech text-[11px] text-zinc-300">{tier.format}</p>
+
+                <ul className="mt-5 space-y-2.5 border-t border-white/10 pt-5 text-xs text-zinc-300">
+                  {tier.features.map((feat, idx) => (
+                    <li key={idx} className="flex items-start gap-2">
+                      <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-300" />
+                      <span>{feat}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  document.getElementById('catalog')?.scrollIntoView({ behavior: 'smooth' })
+                }
+                className={`mt-6 w-full rounded-xl py-2.5 text-xs font-semibold transition-all cursor-pointer ${
+                  tier.popular
+                    ? 'bg-white text-zinc-950 hover:bg-zinc-200'
+                    : 'border border-white/10 bg-white/5 text-white hover:bg-white/10'
+                }`}
+              >
+                Select a Beat Above
+              </button>
+            </div>
+          ))}
+        </div>
+
+        {/* Exclusive Rights / Custom Banner */}
+        {exclusiveTier && (
+          <div className="mt-6 flex flex-col items-start justify-between gap-6 rounded-3xl border border-white/15 bg-[#111114] p-6 sm:flex-row sm:items-center sm:p-8">
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-2 text-xs font-semibold tracking-wider text-zinc-300 uppercase">
+                <Crown className="h-4 w-4" />
+                <span>Exclusive Rights &amp; Custom Production</span>
+              </div>
+              <h3 className="font-display text-2xl font-bold text-white">
+                Need 1-of-1 Ownership or a Custom Beat?
+              </h3>
+              <p className="max-w-2xl text-sm text-zinc-400">
+                {exclusiveTier.features.join(' • ')}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={onOpenExclusiveContact}
+              className="shrink-0 rounded-xl bg-white px-6 py-3 text-xs font-bold text-zinc-950 transition-all hover:bg-zinc-200 cursor-pointer"
+            >
+              Make an Offer / Inquire
+            </button>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+};

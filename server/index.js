@@ -1,0 +1,1254 @@
+import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
+import fs from 'node:fs';
+import path from 'node:path';
+import cors from 'cors';
+import express from 'express';
+import multer from 'multer';
+import nodemailer from 'nodemailer';
+import {
+  AUDIO_DIR,
+  COVERS_DIR,
+  ROOT_DIR,
+  UPLOADS_DIR,
+  ensureDirectories,
+  mutateStore,
+  readStore,
+  resolveAuthConfig,
+  sanitizeAdminAuthConfig,
+  sanitizeGuestSettings,
+  sanitizePublicAuthProviders,
+  sanitizePublicSettings,
+  sanitizeUser,
+} from './storage.js';
+
+ensureDirectories();
+
+const app = express();
+const PORT = Number(process.env.PORT) || 3040;
+app.set('trust proxy', 1);
+
+// Active admin tokens in memory (token -> timestamp)
+const activeTokens = new Map();
+
+app.use(cors());
+app.use(express.json({ limit: '5mb' }));
+
+// Static serving for uploaded audio & covers (supports HTTP Range 206 seeking)
+app.use(
+  '/uploads',
+  express.static(UPLOADS_DIR, {
+    acceptRanges: true,
+    maxAge: '1h',
+  })
+);
+
+function generateSafeFilename(originalName, fallbackExt) {
+  const ext = path.extname(originalName || '').toLowerCase() || fallbackExt;
+  const safeExt = ext.replace(/[^a-z0-9.]/g, '') || fallbackExt;
+  const rand = crypto.randomBytes(6).toString('hex');
+  return `${Date.now()}-${rand}${safeExt}`;
+}
+
+const uploadStorage = multer.diskStorage({
+  destination: (_req, file, cb) => {
+    if (file.fieldname === 'audio') {
+      cb(null, AUDIO_DIR);
+    } else {
+      cb(null, COVERS_DIR);
+    }
+  },
+  filename: (_req, file, cb) => {
+    const fallback = file.fieldname === 'audio' ? '.mp3' : '.png';
+    cb(null, generateSafeFilename(file.originalname, fallback));
+  },
+});
+
+const upload = multer({
+  storage: uploadStorage,
+  limits: {
+    fileSize: 100 * 1024 * 1024, // 100MB max
+  },
+  fileFilter: (_req, file, cb) => {
+    if (file.fieldname === 'audio') {
+      const ok =
+        file.mimetype.startsWith('audio/') ||
+        /\.(mp3|wav|ogg|flac|m4a|aac)$/i.test(file.originalname);
+      return ok ? cb(null, true) : cb(new Error('Invalid audio file format'));
+    }
+    if (file.fieldname === 'cover') {
+      const ok =
+        file.mimetype.startsWith('image/') ||
+        /\.(png|jpg|jpeg|webp|svg)$/i.test(file.originalname);
+      return ok ? cb(null, true) : cb(new Error('Invalid image file format'));
+    }
+    return cb(null, true);
+  },
+});
+
+function requireAdmin(req, res, next) {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!token || !activeTokens.has(token)) {
+    return res.status(401).json({ error: 'Unauthorized. Please log in to Admin Panel.' });
+  }
+  return next();
+}
+
+function generateAutoCoverSvg(title, genre, bpm, musicalKey) {
+  const palettePairs = [
+    ['#E4E4E7', '#71717A'],
+    ['#D4D4D8', '#52525B'],
+    ['#F4F4F5', '#A1A1AA'],
+    ['#A1A1AA', '#3F3F46'],
+  ];
+  const hash = [...title].reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+  const [c1, c2] = palettePairs[hash % palettePairs.length];
+  const safeTitle = title.replace(/[<>&"']/g, '').slice(0, 22).toUpperCase();
+  const safeMeta = `${bpm} BPM • ${musicalKey} • ${genre}`.replace(/[<>&"']/g, '').toUpperCase();
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0A0A0B"/>
+      <stop offset="55%" stop-color="#141417"/>
+      <stop offset="100%" stop-color="#09090B"/>
+    </linearGradient>
+    <radialGradient id="orb" cx="50%" cy="42%" r="48%">
+      <stop offset="0%" stop-color="${c1}" stop-opacity="0.18"/>
+      <stop offset="55%" stop-color="${c2}" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#0A0A0B" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="600" height="600" fill="url(#bg)"/>
+  <rect width="600" height="600" fill="url(#orb)"/>
+  <g stroke="rgba(255,255,255,0.05)" stroke-width="1">
+    <line x1="0" y1="150" x2="600" y2="150"/>
+    <line x1="0" y1="300" x2="600" y2="300"/>
+    <line x1="0" y1="450" x2="600" y2="450"/>
+    <line x1="150" y1="0" x2="150" y2="600"/>
+    <line x1="300" y1="0" x2="300" y2="600"/>
+    <line x1="450" y1="0" x2="450" y2="600"/>
+  </g>
+  <circle cx="300" cy="255" r="128" fill="none" stroke="${c1}" stroke-opacity="0.32" stroke-width="1.5"/>
+  <circle cx="300" cy="255" r="94" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>
+  <circle cx="300" cy="255" r="46" fill="none" stroke="${c2}" stroke-opacity="0.45" stroke-width="1.5"/>
+  <text x="44" y="505" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="36" font-weight="700" letter-spacing="2">${safeTitle}</text>
+  <text x="44" y="542" fill="#A1A1AA" font-family="monospace" font-size="16" letter-spacing="2">${safeMeta}</text>
+</svg>`;
+
+  const filename = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}.svg`;
+  fs.writeFileSync(path.join(COVERS_DIR, filename), svg, 'utf8');
+  return `/uploads/covers/${filename}`;
+}
+
+function parseJsonSafe(raw, fallback) {
+  if (raw === undefined || raw === null || raw === '') return fallback;
+  if (typeof raw !== 'string') return raw;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+
+function normalizeWaveform(raw) {
+  const arr = parseJsonSafe(raw, null);
+  if (Array.isArray(arr) && arr.length > 0) {
+    return arr.slice(0, 120).map((v) => {
+      const n = Number(v);
+      if (!Number.isFinite(n)) return 0.25;
+      return Math.max(0.08, Math.min(1, Number(n.toFixed(3))));
+    });
+  }
+  return Array.from({ length: 100 }, (_, i) =>
+    Number((0.25 + 0.55 * Math.abs(Math.sin(i * 0.27) * Math.cos(i * 0.11))).toFixed(3))
+  );
+}
+
+function cleanupUploadIfUnused(url, beats) {
+  if (!url || !url.startsWith('/uploads/')) return;
+  const stillUsed = beats.some((b) => b.audioUrl === url || b.coverUrl === url);
+  if (stillUsed) return;
+  const rel = url.replace('/uploads/', '');
+  const fullPath = path.join(UPLOADS_DIR, rel);
+  if (fullPath.startsWith(UPLOADS_DIR) && fs.existsSync(fullPath)) {
+    try {
+      fs.unlinkSync(fullPath);
+    } catch {
+      // ignore cleanup failures
+    }
+  }
+}
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(String(password), salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPassword(password, storedHash) {
+  if (!storedHash || !storedHash.includes(':')) return false;
+  const [salt, keyHex] = storedHash.split(':');
+  const derivedBuf = crypto.scryptSync(String(password), salt, 64);
+  const keyBuf = Buffer.from(keyHex, 'hex');
+  if (derivedBuf.length !== keyBuf.length) return false;
+  return crypto.timingSafeEqual(derivedBuf, keyBuf);
+}
+
+function signUserToken(userId, secret) {
+  const payload = Buffer.from(
+    JSON.stringify({ uid: userId, iat: Date.now() }),
+    'utf8'
+  ).toString('base64url');
+  const sig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyUserToken(token, secret) {
+  if (!token || !token.includes('.')) return null;
+  const [payload, sig] = token.split('.');
+  const expectedSig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
+  const sigBuf = Buffer.from(sig, 'utf8');
+  const expBuf = Buffer.from(expectedSig, 'utf8');
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return null;
+  }
+  try {
+    const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    return decoded?.uid || null;
+  } catch {
+    return null;
+  }
+}
+
+function extractAuthenticatedUser(req, store) {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!token) return null;
+  const uid = verifyUserToken(token, store.authSecret);
+  if (!uid) return null;
+  return store.users.find((u) => u.id === uid) || null;
+}
+
+function requireUser(req, res, next) {
+  const store = readStore();
+  const user = extractAuthenticatedUser(req, store);
+  if (!user) {
+    return res
+      .status(401)
+      .json({ error: 'Please register or sign in to add to cart or contact the producer.' });
+  }
+  req.user = user;
+  return next();
+}
+
+// ==================== EMAIL MX & 5-DIGIT OTP HELPERS ====================
+
+const BLOCKED_EMAIL_DOMAINS = new Set([
+  'test.com',
+  'test.org',
+  'test.net',
+  'example.com',
+  'example.org',
+  'example.net',
+  'fake.com',
+  'fake.org',
+  'localhost',
+  'invalid',
+  'mailinator.com',
+  'guerrillamail.com',
+  'guerrillamail.net',
+  'sharklasers.com',
+  '10minutemail.com',
+  '10minutemail.net',
+  'tempmail.com',
+  'temp-mail.org',
+  'temp-mail.io',
+  'yopmail.com',
+  'yopmail.fr',
+  'trashmail.com',
+  'dispostable.com',
+  'getnada.com',
+  'maildrop.cc',
+  'throwawaymail.com',
+  'mohmal.com',
+]);
+
+// Pending OTPs & OAuth states in memory (key -> record)
+const pendingEmailOtps = new Map();
+const pendingOAuthStates = new Map();
+
+function generateFiveDigitCode() {
+  return String(crypto.randomInt(10000, 100000));
+}
+
+function safeCodeEquals(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+async function validateRealEmail(rawEmail) {
+  const email = String(rawEmail || '').trim().toLowerCase();
+  const basicRegex = /^[a-z0-9._%+-]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)+$/;
+  if (!basicRegex.test(email)) {
+    return { ok: false, error: 'Please enter a valid email address (e.g. name@gmail.com).' };
+  }
+
+  const domain = email.split('@')[1];
+  if (!domain || domain.length < 4 || BLOCKED_EMAIL_DOMAINS.has(domain)) {
+    return {
+      ok: false,
+      error: 'Disposable or fake email domains are not allowed. Use a real email (e.g. gmail.com, icloud.com).',
+    };
+  }
+
+  try {
+    const mxRecords = await Promise.race([
+      dns.resolveMx(domain),
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('DNS_TIMEOUT')), 4000)
+      ),
+    ]);
+    const hasValidMx =
+      Array.isArray(mxRecords) &&
+      mxRecords.some((rec) => rec && rec.exchange && rec.exchange !== '.');
+    if (!hasValidMx) {
+      return {
+        ok: false,
+        error: `Domain "${domain}" has no active mail servers. Please use a real email address.`,
+      };
+    }
+    return { ok: true, email, domain };
+  } catch (err) {
+    if (err && err.message === 'DNS_TIMEOUT') {
+      return {
+        ok: false,
+        error: `Could not verify mail servers for "${domain}" in time. Please check your email spelling.`,
+      };
+    }
+    return {
+      ok: false,
+      error: `Email domain "${domain}" does not exist or cannot receive mail. Please use a real email (e.g. gmail.com).`,
+    };
+  }
+}
+
+async function sendVerificationEmail(store, toEmail, artistName, code) {
+  const cfg = resolveAuthConfig(store);
+  const smtpReady = Boolean(cfg.smtpHost && cfg.smtpUser && cfg.smtpPass);
+
+  if (!smtpReady) {
+    console.log(
+      `[MIRAY STORE AUTH] Local dev 5-digit verification code for ${toEmail}: ${code}`
+    );
+    return { deliveryMode: 'local_preview', devCode: code };
+  }
+
+  const transporter = nodemailer.createTransport({
+    host: cfg.smtpHost,
+    port: cfg.smtpPort,
+    secure: cfg.smtpSecure,
+    auth: {
+      user: cfg.smtpUser,
+      pass: cfg.smtpPass,
+    },
+  });
+
+  const fromAddress = cfg.smtpFrom || `"${store.settings.storeName}" <${cfg.smtpUser}>`;
+  await transporter.sendMail({
+    from: fromAddress,
+    to: toEmail,
+    subject: `${code} — Your ${store.settings.storeName} verification code`,
+    text: `Hi ${artistName},\n\nYour 5-digit verification code for ${store.settings.storeName} is: ${code}\n\nThis code expires in 10 minutes.\n`,
+    html: `
+      <div style="background:#0A0A0B;color:#F4F4F5;padding:32px;font-family:Inter,system-ui,sans-serif;border-radius:16px;">
+        <p style="font-size:12px;letter-spacing:2px;color:#A1A1AA;text-transform:uppercase;margin:0 0 12px;">${store.settings.storeName}</p>
+        <h2 style="margin:0 0 12px;font-size:22px;color:#FFFFFF;">Verify your email</h2>
+        <p style="margin:0 0 20px;font-size:14px;color:#D4D4D8;">Hi ${artistName}, enter this 5-digit code on the site to finish creating your account:</p>
+        <div style="display:inline-block;padding:14px 28px;border:1px solid #27272A;border-radius:12px;background:#141417;font-family:monospace;font-size:28px;font-weight:700;letter-spacing:8px;color:#FFFFFF;">
+          ${code}
+        </div>
+        <p style="margin:20px 0 0;font-size:12px;color:#71717A;">This code expires in 10 minutes.</p>
+      </div>
+    `,
+  });
+
+  return { deliveryMode: 'email' };
+}
+
+function verifyTelegramWidgetHash(data, botToken) {
+  if (!data || !data.hash || !botToken) return false;
+  const authDate = Number(data.auth_date || 0);
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (!authDate || Math.abs(nowSec - authDate) > 86400) {
+    return false;
+  }
+
+  const checkEntries = Object.keys(data)
+    .filter((k) => k !== 'hash' && data[k] !== undefined && data[k] !== null && data[k] !== '')
+    .sort()
+    .map((k) => `${k}=${data[k]}`)
+    .join('\n');
+
+  const secretKey = crypto.createHash('sha256').update(botToken).digest();
+  const computedHex = crypto.createHmac('sha256', secretKey).update(checkEntries).digest('hex');
+
+  const a = Buffer.from(computedHex, 'hex');
+  const b = Buffer.from(String(data.hash), 'hex');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+// ==================== USER AUTH ROUTES ====================
+
+app.post('/api/auth/register', (_req, res) => {
+  return res.status(400).json({
+    error: 'Email verification is required. Request a 5-digit code first.',
+  });
+});
+
+app.post('/api/auth/register/request-code', async (req, res) => {
+  const { artistName, email, password, socialHandle = '' } = req.body || {};
+
+  const cleanName = String(artistName || '').trim();
+  const cleanSocial = String(socialHandle || '').trim();
+  const rawPassword = String(password || '');
+
+  if (cleanName.length < 2) {
+    return res.status(400).json({ error: 'Artist / Stage Name must be at least 2 characters.' });
+  }
+  if (rawPassword.length < 6) {
+    return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+  }
+
+  const emailCheck = await validateRealEmail(email);
+  if (!emailCheck.ok) {
+    return res.status(400).json({ error: emailCheck.error });
+  }
+  const cleanEmail = emailCheck.email;
+
+  const store = readStore();
+  if (store.users.some((u) => u.email && u.email.toLowerCase() === cleanEmail)) {
+    return res
+      .status(409)
+      .json({ error: 'An account with this email already exists. Please sign in.' });
+  }
+
+  const existingPending = pendingEmailOtps.get(cleanEmail);
+  if (existingPending && Date.now() - existingPending.lastSentAt < 25000) {
+    const waitSec = Math.ceil((25000 - (Date.now() - existingPending.lastSentAt)) / 1000);
+    return res
+      .status(429)
+      .json({ error: `Please wait ${waitSec}s before requesting a new code.` });
+  }
+
+  const code = generateFiveDigitCode();
+  const passwordHash = hashPassword(rawPassword);
+
+  try {
+    const delivery = await sendVerificationEmail(store, cleanEmail, cleanName, code);
+    pendingEmailOtps.set(cleanEmail, {
+      artistName: cleanName,
+      email: cleanEmail,
+      socialHandle: cleanSocial,
+      passwordHash,
+      code,
+      attempts: 0,
+      lastSentAt: Date.now(),
+      expiresAt: Date.now() + 10 * 60 * 1000,
+    });
+
+    return res.json({
+      ok: true,
+      email: cleanEmail,
+      deliveryMode: delivery.deliveryMode,
+      ...(delivery.devCode ? { devCode: delivery.devCode } : {}),
+      expiresInSeconds: 600,
+    });
+  } catch (err) {
+    return res.status(502).json({
+      error: `Failed to send verification email via SMTP: ${err instanceof Error ? err.message : 'SMTP error'}`,
+    });
+  }
+});
+
+app.post('/api/auth/register/verify-code', async (req, res) => {
+  const { email, code } = req.body || {};
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanCode = String(code || '').replace(/\s+/g, '');
+
+  if (!/^\d{5}$/.test(cleanCode)) {
+    return res.status(400).json({ error: 'Please enter the 5-digit verification code.' });
+  }
+
+  const pending = pendingEmailOtps.get(cleanEmail);
+  if (!pending) {
+    return res.status(400).json({ error: 'No pending verification found. Please request a new code.' });
+  }
+
+  if (Date.now() > pending.expiresAt) {
+    pendingEmailOtps.delete(cleanEmail);
+    return res.status(400).json({ error: 'Verification code expired. Please request a new code.' });
+  }
+
+  if (pending.attempts >= 5) {
+    pendingEmailOtps.delete(cleanEmail);
+    return res.status(429).json({ error: 'Too many invalid attempts. Please request a new code.' });
+  }
+
+  if (!safeCodeEquals(cleanCode, pending.code)) {
+    pending.attempts += 1;
+    return res.status(400).json({
+      error: `Invalid 5-digit code. ${Math.max(0, 5 - pending.attempts)} attempts remaining.`,
+    });
+  }
+
+  pendingEmailOtps.delete(cleanEmail);
+
+  let createdUser = null;
+  let duplicate = false;
+  let authSecret = '';
+
+  await mutateStore((store) => {
+    authSecret = store.authSecret;
+    if (store.users.some((u) => u.email && u.email.toLowerCase() === cleanEmail)) {
+      duplicate = true;
+      return store;
+    }
+    createdUser = {
+      id: crypto.randomUUID(),
+      artistName: pending.artistName,
+      email: pending.email,
+      socialHandle: pending.socialHandle,
+      provider: 'email',
+      emailVerified: true,
+      passwordHash: pending.passwordHash,
+      createdAt: new Date().toISOString(),
+    };
+    store.users.unshift(createdUser);
+    return store;
+  });
+
+  if (duplicate) {
+    return res.status(409).json({ error: 'This email is already registered. Please sign in.' });
+  }
+
+  const token = signUserToken(createdUser.id, authSecret);
+  return res.status(201).json({
+    token,
+    user: sanitizeUser(createdUser),
+  });
+});
+
+app.post('/api/auth/login', (req, res) => {
+  const { email, password } = req.body || {};
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const rawPassword = String(password || '');
+
+  const store = readStore();
+  const user = store.users.find((u) => u.email && u.email.toLowerCase() === cleanEmail);
+  if (!user || !user.passwordHash || !verifyPassword(rawPassword, user.passwordHash)) {
+    return res.status(401).json({ error: 'Invalid email or password.' });
+  }
+
+  const token = signUserToken(user.id, store.authSecret);
+  return res.json({
+    token,
+    user: sanitizeUser(user),
+  });
+});
+
+// Official Telegram OAuth Redirect (https://oauth.telegram.org/auth)
+app.get('/api/auth/telegram/start', (req, res) => {
+  const store = readStore();
+  const cfg = resolveAuthConfig(store);
+  const botId = String(cfg.telegramBotToken || '').split(':')[0].trim();
+
+  if (!cfg.telegramBotToken || !/^\d+$/.test(botId)) {
+    return res.redirect('/?auth_error=telegram_not_configured');
+  }
+
+  const forwardedProto = req.headers['x-forwarded-proto'];
+  const proto = typeof forwardedProto === 'string' ? forwardedProto.split(',')[0].trim() : req.protocol;
+  const host = req.headers['x-forwarded-host'] || req.get('host') || 'localhost:5173';
+  const fallbackOrigin = `${proto}://${host}`;
+  const queryOrigin = typeof req.query.origin === 'string' ? req.query.origin.trim() : '';
+  const origin = /^https?:\/\/[^/\s]+$/i.test(queryOrigin) ? queryOrigin : fallbackOrigin;
+
+  const authUrl = new URL('https://oauth.telegram.org/auth');
+  authUrl.searchParams.set('bot_id', botId);
+  authUrl.searchParams.set('origin', origin);
+  authUrl.searchParams.set('embed', '0');
+  authUrl.searchParams.set('request_access', 'write');
+  authUrl.searchParams.set('return_to', `${origin}/`);
+
+  return res.redirect(authUrl.toString());
+});
+
+// Official Telegram OAuth verification (HMAC-SHA256)
+app.post('/api/auth/telegram', async (req, res) => {
+  const store = readStore();
+  const cfg = resolveAuthConfig(store);
+  if (!cfg.telegramBotToken) {
+    return res
+      .status(503)
+      .json({ error: 'Telegram Bot Token is not configured in Admin Settings.' });
+  }
+
+  const tgData = req.body || {};
+  if (!verifyTelegramWidgetHash(tgData, cfg.telegramBotToken)) {
+    return res.status(401).json({ error: 'Invalid or expired Telegram login signature.' });
+  }
+
+  const tgId = String(tgData.id);
+  const username = tgData.username ? `@${String(tgData.username).replace(/^@/, '')}` : '';
+  const displayName =
+    [tgData.first_name, tgData.last_name].filter(Boolean).join(' ').trim() ||
+    tgData.username ||
+    `Telegram User ${tgId}`;
+
+  let targetUser = null;
+  let authSecret = '';
+
+  await mutateStore((s) => {
+    authSecret = s.authSecret;
+    targetUser = s.users.find((u) => u.telegramId === tgId);
+    if (!targetUser) {
+      targetUser = {
+        id: crypto.randomUUID(),
+        artistName: displayName,
+        email: '',
+        socialHandle: username,
+        provider: 'telegram',
+        telegramId: tgId,
+        emailVerified: false,
+        createdAt: new Date().toISOString(),
+      };
+      s.users.unshift(targetUser);
+    } else if (username && !targetUser.socialHandle) {
+      targetUser.socialHandle = username;
+    }
+    return s;
+  });
+
+  const token = signUserToken(targetUser.id, authSecret);
+  return res.json({ token, user: sanitizeUser(targetUser) });
+});
+
+function getRequestOrigin(req) {
+  const forwardedProto = req.headers['x-forwarded-proto'];
+  const proto =
+    typeof forwardedProto === 'string' ? forwardedProto.split(',')[0].trim() : req.protocol;
+  const host = req.headers['x-forwarded-host'] || req.get('host') || 'localhost:5173';
+  return `${proto}://${host}`;
+}
+
+// Official Instagram OAuth 2.0 Start & Callback
+app.get('/api/auth/instagram/start', (req, res) => {
+  const store = readStore();
+  const cfg = resolveAuthConfig(store, getRequestOrigin(req));
+  if (!cfg.instagramClientId || !cfg.instagramClientSecret) {
+    return res.redirect('/?auth_error=instagram_not_configured');
+  }
+
+  const state = crypto.randomBytes(16).toString('hex');
+  pendingOAuthStates.set(state, Date.now() + 10 * 60 * 1000);
+
+  const authUrl = new URL('https://www.instagram.com/oauth/authorize');
+  authUrl.searchParams.set('client_id', cfg.instagramClientId);
+  authUrl.searchParams.set('redirect_uri', cfg.instagramRedirectUri);
+  authUrl.searchParams.set('response_type', 'code');
+  authUrl.searchParams.set('scope', 'instagram_business_basic');
+  authUrl.searchParams.set('state', state);
+
+  return res.redirect(authUrl.toString());
+});
+
+app.get('/api/auth/instagram/callback', async (req, res) => {
+  const { code, state } = req.query || {};
+  const expiresAt = pendingOAuthStates.get(String(state || ''));
+  if (!code || !expiresAt || Date.now() > expiresAt) {
+    return res.redirect('/?auth_error=instagram_invalid_state');
+  }
+  pendingOAuthStates.delete(String(state));
+
+  const store = readStore();
+  const cfg = resolveAuthConfig(store, getRequestOrigin(req));
+  try {
+    const tokenBody = new URLSearchParams({
+      client_id: cfg.instagramClientId,
+      client_secret: cfg.instagramClientSecret,
+      grant_type: 'authorization_code',
+      redirect_uri: cfg.instagramRedirectUri,
+      code: String(code),
+    });
+
+    const tokenRes = await fetch('https://api.instagram.com/oauth/access_token', {
+      method: 'POST',
+      body: tokenBody,
+    });
+    const tokenJson = await tokenRes.json();
+    if (!tokenRes.ok || !tokenJson.access_token) {
+      return res.redirect('/?auth_error=instagram_token_failed');
+    }
+
+    const profileRes = await fetch(
+      `https://graph.instagram.com/me?fields=id,username&access_token=${encodeURIComponent(
+        tokenJson.access_token
+      )}`
+    );
+    const profile = await profileRes.json();
+    if (!profileRes.ok || !profile.id) {
+      return res.redirect('/?auth_error=instagram_profile_failed');
+    }
+
+    const igId = String(profile.id);
+    const username = profile.username ? `@${String(profile.username).replace(/^@/, '')}` : '';
+    const displayName = profile.username || `Instagram Artist ${igId}`;
+
+    let targetUser = null;
+    let authSecret = '';
+
+    await mutateStore((s) => {
+      authSecret = s.authSecret;
+      targetUser = s.users.find((u) => u.instagramId === igId);
+      if (!targetUser) {
+        targetUser = {
+          id: crypto.randomUUID(),
+          artistName: displayName,
+          email: '',
+          socialHandle: username,
+          provider: 'instagram',
+          instagramId: igId,
+          emailVerified: false,
+          createdAt: new Date().toISOString(),
+        };
+        s.users.unshift(targetUser);
+      }
+      return s;
+    });
+
+    const userToken = signUserToken(targetUser.id, authSecret);
+    return res.redirect(`/?auth_token=${encodeURIComponent(userToken)}`);
+  } catch {
+    return res.redirect('/?auth_error=instagram_callback_error');
+  }
+});
+
+app.get('/api/auth/me', requireUser, (req, res) => {
+  return res.json({ user: sanitizeUser(req.user) });
+});
+
+app.get('/api/auth/orders', requireUser, (req, res) => {
+  const store = readStore();
+  const userOrders = store.orders.filter(
+    (o) =>
+      o.userId === req.user.id ||
+      (req.user.email && o.email && o.email.toLowerCase() === req.user.email.toLowerCase())
+  );
+  return res.json({ orders: userOrders });
+});
+
+// ==================== PUBLIC ROUTES ====================
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, timestamp: new Date().toISOString() });
+});
+
+app.get('/api/store', (req, res) => {
+  const store = readStore();
+  const authedUser = extractAuthenticatedUser(req, store);
+  const publicBeats = store.beats
+    .filter((b) => b.status !== 'draft')
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+  res.json({
+    settings: authedUser
+      ? sanitizePublicSettings(store.settings)
+      : sanitizeGuestSettings(store.settings),
+    contactsUnlocked: Boolean(authedUser),
+    authProviders: sanitizePublicAuthProviders(store),
+    licenses: store.licenses,
+    beats: publicBeats,
+  });
+});
+
+app.post('/api/beats/:id/play', async (req, res) => {
+  const { id } = req.params;
+  let updatedBeat = null;
+  await mutateStore((store) => {
+    const beat = store.beats.find((b) => b.id === id);
+    if (beat) {
+      beat.plays = (Number(beat.plays) || 0) + 1;
+      updatedBeat = beat;
+    }
+    return store;
+  });
+  if (!updatedBeat) {
+    return res.status(404).json({ error: 'Beat not found' });
+  }
+  return res.json({ id: updatedBeat.id, plays: updatedBeat.plays });
+});
+
+app.post('/api/orders', requireUser, async (req, res) => {
+  const {
+    type = 'order',
+    artistName,
+    email,
+    socialHandle = '',
+    contactChannel = 'telegram',
+    notes = '',
+    items = [],
+    subtotal = 0,
+    discount = 0,
+    total = 0,
+  } = req.body || {};
+
+  const finalArtistName = String(artistName || req.user.artistName || '').trim();
+  const finalEmail = String(email || req.user.email || '').trim();
+  const finalSocial = String(socialHandle || req.user.socialHandle || '').trim();
+
+  if (!finalArtistName) {
+    return res.status(400).json({ error: 'Artist / Stage Name is required.' });
+  }
+  if (!finalEmail) {
+    return res.status(400).json({ error: 'Email is required for file delivery.' });
+  }
+  if (!Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: 'Order must contain at least one beat.' });
+  }
+
+  const orderCode = `MRY-${crypto.randomBytes(2).toString('hex').toUpperCase()}${Math.floor(
+    10 + Math.random() * 89
+  )}`;
+
+  const newOrder = {
+    id: crypto.randomUUID(),
+    userId: req.user.id,
+    orderCode,
+    type: type === 'exclusive_offer' ? 'exclusive_offer' : 'order',
+    artistName: finalArtistName,
+    email: finalEmail,
+    socialHandle: finalSocial,
+    contactChannel: String(contactChannel).trim() || 'telegram',
+    notes: String(notes).trim(),
+    items: items.map((item) => ({
+      beatId: String(item.beatId || ''),
+      beatTitle: String(item.beatTitle || 'Untitled Beat'),
+      licenseKey: String(item.licenseKey || 'mp3'),
+      licenseName: String(item.licenseName || 'MP3 Lease'),
+      price: Number(item.price) || 0,
+      isFreeBogo: Boolean(item.isFreeBogo),
+    })),
+    subtotal: Number(subtotal) || 0,
+    discount: Number(discount) || 0,
+    total: Number(total) || 0,
+    status: 'new',
+    createdAt: new Date().toISOString(),
+  };
+
+  await mutateStore((store) => {
+    store.orders.unshift(newOrder);
+    return store;
+  });
+
+  return res.status(201).json({ order: newOrder });
+});
+
+// ==================== ADMIN AUTH & ROUTES ====================
+
+app.post('/api/admin/login', (req, res) => {
+  const { password } = req.body || {};
+  const store = readStore();
+  const expectedPassword = process.env.ADMIN_PASSWORD || store.settings.adminPassword;
+  if (!password || password !== expectedPassword) {
+    return res.status(401).json({ error: 'Invalid admin password.' });
+  }
+  const token = crypto.randomBytes(24).toString('hex');
+  activeTokens.set(token, Date.now());
+  return res.json({ token });
+});
+
+app.post('/api/admin/logout', (req, res) => {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (token) activeTokens.delete(token);
+  res.json({ ok: true });
+});
+
+app.get('/api/admin/overview', requireAdmin, (_req, res) => {
+  const store = readStore();
+  const totalPlays = store.beats.reduce((sum, b) => sum + (Number(b.plays) || 0), 0);
+  const newOrdersCount = store.orders.filter((o) => o.status === 'new').length;
+  const exclusiveOffersCount = store.orders.filter((o) => o.type === 'exclusive_offer').length;
+  const totalRevenue = store.orders
+    .filter((o) => o.status === 'paid' || o.status === 'delivered')
+    .reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+
+  res.json({
+    settings: sanitizePublicSettings(store.settings),
+    authConfig: sanitizeAdminAuthConfig(store),
+    licenses: store.licenses,
+    beats: [...store.beats].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    ),
+    orders: store.orders,
+    users: store.users.map(sanitizeUser),
+    stats: {
+      totalBeats: store.beats.length,
+      activeBeats: store.beats.filter((b) => b.status === 'active').length,
+      totalPlays,
+      newOrdersCount,
+      exclusiveOffersCount,
+      totalRevenue,
+      totalUsers: store.users.length,
+    },
+  });
+});
+
+app.post(
+  '/api/beats',
+  requireAdmin,
+  upload.fields([
+    { name: 'audio', maxCount: 1 },
+    { name: 'cover', maxCount: 1 },
+  ]),
+  async (req, res) => {
+    const files = req.files || {};
+    const audioFile = files.audio?.[0];
+    const coverFile = files.cover?.[0];
+
+    if (!audioFile) {
+      return res.status(400).json({ error: 'Audio file (MP3/WAV) is required.' });
+    }
+
+    const body = req.body || {};
+    const title = String(body.title || '').trim();
+    if (!title) {
+      return res.status(400).json({ error: 'Beat title is required.' });
+    }
+
+    const bpm = Math.max(40, Math.min(240, Number(body.bpm) || 140));
+    const musicalKey = String(body.musicalKey || 'C Min').trim();
+    const genre = String(body.genre || 'Trap').trim();
+    const mood = String(body.mood || 'Dark').trim();
+    const tagsParsed = parseJsonSafe(body.tags, null);
+    const tags = Array.isArray(tagsParsed)
+      ? tagsParsed.map((t) => String(t).trim()).filter(Boolean)
+      : String(body.tags || '')
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean);
+
+    const store = readStore();
+    const defaultPrices = {
+      mp3: store.licenses.find((l) => l.key === 'mp3')?.price ?? 29.99,
+      wav: store.licenses.find((l) => l.key === 'wav')?.price ?? 49.99,
+      stems: store.licenses.find((l) => l.key === 'stems')?.price ?? 99.99,
+      unlimited: store.licenses.find((l) => l.key === 'unlimited')?.price ?? 199.99,
+      exclusive: null,
+    };
+
+    const parsedPrices = parseJsonSafe(body.prices, {});
+    const prices = {
+      mp3: Number(parsedPrices.mp3) || defaultPrices.mp3,
+      wav: Number(parsedPrices.wav) || defaultPrices.wav,
+      stems: Number(parsedPrices.stems) || defaultPrices.stems,
+      unlimited: Number(parsedPrices.unlimited) || defaultPrices.unlimited,
+      exclusive:
+        parsedPrices.exclusive !== null &&
+        parsedPrices.exclusive !== undefined &&
+        parsedPrices.exclusive !== ''
+          ? Number(parsedPrices.exclusive)
+          : null,
+    };
+
+    const coverUrl = coverFile
+      ? `/uploads/covers/${coverFile.filename}`
+      : generateAutoCoverSvg(title, genre, bpm, musicalKey);
+
+    const newBeat = {
+      id: crypto.randomUUID(),
+      title,
+      producer: String(body.producer || store.settings.storeName).trim(),
+      bpm,
+      musicalKey,
+      genre,
+      mood,
+      tags,
+      duration: Math.max(1, Number(body.duration) || 120),
+      audioUrl: `/uploads/audio/${audioFile.filename}`,
+      coverUrl,
+      waveform: normalizeWaveform(body.waveform),
+      prices,
+      featured: body.featured === 'true' || body.featured === true,
+      freeDownload: body.freeDownload === 'true' || body.freeDownload === true,
+      status: ['active', 'sold', 'draft'].includes(body.status) ? body.status : 'active',
+      plays: 0,
+      createdAt: new Date().toISOString(),
+    };
+
+    await mutateStore((s) => {
+      s.beats.unshift(newBeat);
+      return s;
+    });
+
+    return res.status(201).json({ beat: newBeat });
+  }
+);
+
+app.put(
+  '/api/beats/:id',
+  requireAdmin,
+  upload.fields([
+    { name: 'audio', maxCount: 1 },
+    { name: 'cover', maxCount: 1 },
+  ]),
+  async (req, res) => {
+    const { id } = req.params;
+    const files = req.files || {};
+    const audioFile = files.audio?.[0];
+    const coverFile = files.cover?.[0];
+    const body = req.body || {};
+
+    let updatedBeat = null;
+    let oldAudioUrl = null;
+    let oldCoverUrl = null;
+
+    await mutateStore((store) => {
+      const idx = store.beats.findIndex((b) => b.id === id);
+      if (idx === -1) return store;
+
+      const existing = store.beats[idx];
+      oldAudioUrl = existing.audioUrl;
+      oldCoverUrl = existing.coverUrl;
+
+      const tagsParsed = parseJsonSafe(body.tags, null);
+      const tags =
+        tagsParsed !== null && Array.isArray(tagsParsed)
+          ? tagsParsed.map((t) => String(t).trim()).filter(Boolean)
+          : body.tags !== undefined
+          ? String(body.tags)
+              .split(',')
+              .map((t) => t.trim())
+              .filter(Boolean)
+          : existing.tags;
+
+      const parsedPrices = parseJsonSafe(body.prices, null);
+      const prices = parsedPrices
+        ? {
+            mp3: Number(parsedPrices.mp3) || existing.prices.mp3,
+            wav: Number(parsedPrices.wav) || existing.prices.wav,
+            stems: Number(parsedPrices.stems) || existing.prices.stems,
+            unlimited: Number(parsedPrices.unlimited) || existing.prices.unlimited,
+            exclusive:
+              parsedPrices.exclusive !== null &&
+              parsedPrices.exclusive !== undefined &&
+              parsedPrices.exclusive !== ''
+                ? Number(parsedPrices.exclusive)
+                : null,
+          }
+        : existing.prices;
+
+      updatedBeat = {
+        ...existing,
+        title: body.title ? String(body.title).trim() : existing.title,
+        producer: body.producer ? String(body.producer).trim() : existing.producer,
+        bpm: body.bpm ? Math.max(40, Math.min(240, Number(body.bpm))) : existing.bpm,
+        musicalKey: body.musicalKey ? String(body.musicalKey).trim() : existing.musicalKey,
+        genre: body.genre ? String(body.genre).trim() : existing.genre,
+        mood: body.mood ? String(body.mood).trim() : existing.mood,
+        tags,
+        duration: body.duration ? Math.max(1, Number(body.duration)) : existing.duration,
+        audioUrl: audioFile ? `/uploads/audio/${audioFile.filename}` : existing.audioUrl,
+        coverUrl: coverFile ? `/uploads/covers/${coverFile.filename}` : existing.coverUrl,
+        waveform: body.waveform ? normalizeWaveform(body.waveform) : existing.waveform,
+        prices,
+        featured:
+          body.featured !== undefined
+            ? body.featured === 'true' || body.featured === true
+            : existing.featured,
+        freeDownload:
+          body.freeDownload !== undefined
+            ? body.freeDownload === 'true' || body.freeDownload === true
+            : existing.freeDownload,
+        status: ['active', 'sold', 'draft'].includes(body.status) ? body.status : existing.status,
+      };
+
+      store.beats[idx] = updatedBeat;
+      if (audioFile && oldAudioUrl !== updatedBeat.audioUrl) {
+        cleanupUploadIfUnused(oldAudioUrl, store.beats);
+      }
+      if (coverFile && oldCoverUrl !== updatedBeat.coverUrl) {
+        cleanupUploadIfUnused(oldCoverUrl, store.beats);
+      }
+      return store;
+    });
+
+    if (!updatedBeat) {
+      return res.status(404).json({ error: 'Beat not found.' });
+    }
+    return res.json({ beat: updatedBeat });
+  }
+);
+
+app.delete('/api/beats/:id', requireAdmin, async (req, res) => {
+  const { id } = req.params;
+  let removed = null;
+
+  await mutateStore((store) => {
+    const idx = store.beats.findIndex((b) => b.id === id);
+    if (idx === -1) return store;
+    [removed] = store.beats.splice(idx, 1);
+    cleanupUploadIfUnused(removed.audioUrl, store.beats);
+    cleanupUploadIfUnused(removed.coverUrl, store.beats);
+    return store;
+  });
+
+  if (!removed) {
+    return res.status(404).json({ error: 'Beat not found.' });
+  }
+  return res.json({ ok: true, id });
+});
+
+app.patch('/api/orders/:id', requireAdmin, async (req, res) => {
+  const { id } = req.params;
+  const { status } = req.body || {};
+  if (!['new', 'negotiating', 'paid', 'delivered'].includes(status)) {
+    return res.status(400).json({ error: 'Invalid order status.' });
+  }
+
+  let updatedOrder = null;
+  await mutateStore((store) => {
+    const order = store.orders.find((o) => o.id === id);
+    if (order) {
+      order.status = status;
+      updatedOrder = order;
+    }
+    return store;
+  });
+
+  if (!updatedOrder) {
+    return res.status(404).json({ error: 'Order not found.' });
+  }
+  return res.json({ order: updatedOrder });
+});
+
+app.delete('/api/orders/:id', requireAdmin, async (req, res) => {
+  const { id } = req.params;
+  let deleted = false;
+  await mutateStore((store) => {
+    const before = store.orders.length;
+    store.orders = store.orders.filter((o) => o.id !== id);
+    deleted = store.orders.length !== before;
+    return store;
+  });
+  if (!deleted) {
+    return res.status(404).json({ error: 'Order not found.' });
+  }
+  return res.json({ ok: true, id });
+});
+
+app.put('/api/settings', requireAdmin, async (req, res) => {
+  const {
+    settings: nextSettings,
+    licenses: nextLicenses,
+    newAdminPassword,
+    authConfig: nextAuthConfig,
+  } = req.body || {};
+
+  let updatedStore = null;
+  await mutateStore((store) => {
+    if (nextSettings && typeof nextSettings === 'object') {
+      const { adminPassword: _ignored, ...safeFields } = nextSettings;
+      store.settings = {
+        ...store.settings,
+        ...safeFields,
+      };
+    }
+    if (newAdminPassword && String(newAdminPassword).trim().length >= 4) {
+      store.settings.adminPassword = String(newAdminPassword).trim();
+    }
+    if (Array.isArray(nextLicenses) && nextLicenses.length > 0) {
+      store.licenses = nextLicenses;
+    }
+    if (nextAuthConfig && typeof nextAuthConfig === 'object') {
+      const curr = store.authConfig || {};
+      store.authConfig = {
+        ...curr,
+        smtpHost:
+          nextAuthConfig.smtpHost !== undefined ? String(nextAuthConfig.smtpHost).trim() : curr.smtpHost,
+        smtpPort:
+          nextAuthConfig.smtpPort !== undefined ? Number(nextAuthConfig.smtpPort) || 465 : curr.smtpPort,
+        smtpSecure:
+          nextAuthConfig.smtpSecure !== undefined ? Boolean(nextAuthConfig.smtpSecure) : curr.smtpSecure,
+        smtpUser:
+          nextAuthConfig.smtpUser !== undefined ? String(nextAuthConfig.smtpUser).trim() : curr.smtpUser,
+        smtpFrom:
+          nextAuthConfig.smtpFrom !== undefined ? String(nextAuthConfig.smtpFrom).trim() : curr.smtpFrom,
+        smtpPass:
+          nextAuthConfig.smtpPass && String(nextAuthConfig.smtpPass).trim()
+            ? String(nextAuthConfig.smtpPass).trim()
+            : curr.smtpPass,
+        telegramBotUsername:
+          nextAuthConfig.telegramBotUsername !== undefined
+            ? String(nextAuthConfig.telegramBotUsername).trim().replace(/^@/, '')
+            : curr.telegramBotUsername,
+        telegramBotToken:
+          nextAuthConfig.telegramBotToken && String(nextAuthConfig.telegramBotToken).trim()
+            ? String(nextAuthConfig.telegramBotToken).trim()
+            : curr.telegramBotToken,
+        instagramClientId:
+          nextAuthConfig.instagramClientId !== undefined
+            ? String(nextAuthConfig.instagramClientId).trim()
+            : curr.instagramClientId,
+        instagramClientSecret:
+          nextAuthConfig.instagramClientSecret && String(nextAuthConfig.instagramClientSecret).trim()
+            ? String(nextAuthConfig.instagramClientSecret).trim()
+            : curr.instagramClientSecret,
+        instagramRedirectUri:
+          nextAuthConfig.instagramRedirectUri !== undefined
+            ? String(nextAuthConfig.instagramRedirectUri).trim()
+            : curr.instagramRedirectUri,
+      };
+    }
+    updatedStore = store;
+    return store;
+  });
+
+  return res.json({
+    settings: sanitizePublicSettings(updatedStore.settings),
+    authConfig: sanitizeAdminAuthConfig(updatedStore),
+    licenses: updatedStore.licenses,
+  });
+});
+
+// Multer & global error handler
+app.use((err, _req, res, _next) => {
+  if (err instanceof multer.MulterError) {
+    return res.status(400).json({ error: `Upload error: ${err.message}` });
+  }
+  if (err) {
+    return res.status(400).json({ error: err.message || 'Server request failed' });
+  }
+  return res.status(500).json({ error: 'Internal server error' });
+});
+
+// Serve built production SPA when dist exists
+const distDir = path.join(ROOT_DIR, 'dist');
+if (fs.existsSync(distDir)) {
+  app.use(express.static(distDir));
+  app.get('/{*splat}', (req, res, next) => {
+    if (req.path.startsWith('/api/') || req.path.startsWith('/uploads/')) {
+      return next();
+    }
+    return res.sendFile(path.join(distDir, 'index.html'));
+  });
+}
+
+app.listen(PORT, () => {
+  console.log(`[MIRAY STORE API] Listening on http://localhost:${PORT}`);
+});

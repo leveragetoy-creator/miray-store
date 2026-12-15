@@ -1,0 +1,393 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Edit3,
+  Lock,
+  LogOut,
+  Music,
+  Plus,
+  Settings,
+  ShoppingBag,
+  Trash2,
+  Users,
+} from 'lucide-react';
+import {
+  adminLogin,
+  adminLogout,
+  deleteBeat,
+  fetchAdminOverview,
+  getAdminToken,
+} from '../../api/client';
+import type { AdminOverviewData, Beat } from '../../types/store';
+import { formatDuration } from '../../utils/audioPeaks';
+import { formatMoney } from '../../utils/cartDeals';
+import { BeatFormModal } from './BeatFormModal';
+import { OrdersTab } from './OrdersTab';
+import { SettingsTab } from './SettingsTab';
+
+interface AdminPanelProps {
+  onStoreUpdated: () => void;
+}
+
+export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
+  const [token, setToken] = useState<string | null>(() => getAdminToken());
+  const [password, setPassword] = useState('');
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const [overview, setOverview] = useState<AdminOverviewData | null>(null);
+  const [activeTab, setActiveTab] = useState<'beats' | 'orders' | 'users' | 'settings'>('beats');
+  const [editingBeat, setEditingBeat] = useState<Beat | null>(null);
+  const [showCreateModal, setShowCreateModal] = useState(false);
+
+  const loadOverview = useCallback(async () => {
+    if (!getAdminToken()) return;
+    setLoading(true);
+    try {
+      const data = await fetchAdminOverview();
+      setOverview(data);
+    } catch {
+      setToken(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (token) {
+      loadOverview();
+    }
+  }, [token, loadOverview]);
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError(null);
+    try {
+      const nextToken = await adminLogin(password);
+      setToken(nextToken);
+      setPassword('');
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : 'Login failed.');
+    }
+  };
+
+  const handleLogout = async () => {
+    await adminLogout();
+    setToken(null);
+    setOverview(null);
+  };
+
+  const handleDeleteBeat = async (beat: Beat) => {
+    if (!window.confirm(`Permanently delete "${beat.title}"?`)) return;
+    await deleteBeat(beat.id);
+    await loadOverview();
+    onStoreUpdated();
+  };
+
+  if (!token) {
+    return (
+      <div className="mx-auto max-w-md px-4 py-20">
+        <div className="rounded-3xl border border-white/10 bg-[#101013] p-8 shadow-2xl">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 text-white border border-white/15">
+            <Lock className="h-5 w-5" />
+          </div>
+          <h2 className="font-display mt-4 text-2xl font-bold text-white">Producer Admin</h2>
+          <p className="mt-1 text-xs text-zinc-400">
+            Sign in to upload beats, manage cover art, review orders, and configure licensing.
+          </p>
+
+          {loginError && (
+            <div className="mt-4 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+              {loginError}
+            </div>
+          )}
+
+          <form onSubmit={handleLogin} className="mt-5 space-y-4">
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-zinc-300">
+                Admin Password
+              </label>
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter password (default: admin123)"
+                className="w-full rounded-xl border border-white/10 bg-black/45 px-3.5 py-2.5 text-sm text-white outline-none focus:border-white/40"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="w-full rounded-xl bg-white py-2.5 text-sm font-bold text-zinc-950 hover:bg-zinc-200 cursor-pointer"
+            >
+              Unlock Producer Studio
+            </button>
+          </form>
+
+          <p className="mt-4 text-center font-mono-tech text-[11px] text-zinc-500">
+            Default local password: <span className="text-zinc-300">admin123</span>
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 pb-28">
+      {/* Header */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <span className="font-mono-tech text-xs tracking-[0.2em] text-zinc-400 uppercase">
+            PRODUCER WORKSPACE
+          </span>
+          <h1 className="font-display mt-1 text-3xl font-bold text-white">Studio Admin Panel</h1>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <button
+            onClick={() => setShowCreateModal(true)}
+            className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-zinc-950 hover:bg-zinc-200 cursor-pointer"
+          >
+            <Plus className="h-4 w-4" /> Upload Beat
+          </button>
+          <button
+            onClick={handleLogout}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-xs font-medium text-zinc-300 hover:text-white cursor-pointer"
+          >
+            <LogOut className="h-3.5 w-3.5" /> Lock
+          </button>
+        </div>
+      </div>
+
+      {/* KPI Cards */}
+      {overview && (
+        <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="rounded-2xl border border-white/10 bg-[#101015] p-4">
+            <span className="text-xs text-zinc-400">Active Beats</span>
+            <p className="font-display mt-1 text-2xl font-bold text-white">
+              {overview.stats.activeBeats}{' '}
+              <span className="text-xs font-normal text-zinc-500">
+                / {overview.stats.totalBeats}
+              </span>
+            </p>
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-[#101015] p-4">
+            <span className="text-xs text-zinc-400">Total Plays</span>
+            <p className="font-display mt-1 text-2xl font-bold text-white">
+              {overview.stats.totalPlays.toLocaleString()}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-[#101013] p-4">
+            <span className="text-xs text-zinc-400">New Orders / Offers</span>
+            <p className="font-display mt-1 text-2xl font-bold text-white">
+              {overview.stats.newOrdersCount}{' '}
+              <span className="text-xs font-normal text-zinc-500">
+                ({overview.stats.exclusiveOffersCount} exclusive)
+              </span>
+            </p>
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-[#101015] p-4">
+            <span className="text-xs text-zinc-400">Paid Revenue</span>
+            <p className="font-display mt-1 text-2xl font-bold text-emerald-400">
+              {formatMoney(overview.stats.totalRevenue)}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Tabs */}
+      <div className="mt-7 flex items-center gap-2 border-b border-white/10 pb-3">
+        <button
+          onClick={() => setActiveTab('beats')}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-all cursor-pointer ${
+            activeTab === 'beats'
+              ? 'bg-white text-zinc-950'
+              : 'text-zinc-400 hover:bg-white/5 hover:text-white'
+          }`}
+        >
+          <Music className="h-3.5 w-3.5" /> Beats ({overview?.beats.length || 0})
+        </button>
+        <button
+          onClick={() => setActiveTab('orders')}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-all cursor-pointer ${
+            activeTab === 'orders'
+              ? 'bg-white text-zinc-950'
+              : 'text-zinc-400 hover:bg-white/5 hover:text-white'
+          }`}
+        >
+          <ShoppingBag className="h-3.5 w-3.5" /> Orders &amp; Offers (
+          {overview?.orders.length || 0})
+        </button>
+        <button
+          onClick={() => setActiveTab('users')}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-all cursor-pointer ${
+            activeTab === 'users'
+              ? 'bg-white text-zinc-950'
+              : 'text-zinc-400 hover:bg-white/5 hover:text-white'
+          }`}
+        >
+          <Users className="h-3.5 w-3.5" /> Users ({overview?.users?.length || 0})
+        </button>
+        <button
+          onClick={() => setActiveTab('settings')}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-all cursor-pointer ${
+            activeTab === 'settings'
+              ? 'bg-white text-zinc-950'
+              : 'text-zinc-400 hover:bg-white/5 hover:text-white'
+          }`}
+        >
+          <Settings className="h-3.5 w-3.5" /> Store Settings
+        </button>
+      </div>
+
+      {/* Tab Content */}
+      <div className="mt-6">
+        {loading && !overview ? (
+          <div className="py-12 text-center text-sm text-zinc-400">Loading studio data...</div>
+        ) : overview && activeTab === 'beats' ? (
+          <div className="space-y-2.5">
+            {overview.beats.map((b) => (
+              <div
+                key={b.id}
+                className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-[#101015] p-3.5"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <img
+                    src={b.coverUrl}
+                    alt={b.title}
+                    className="h-12 w-12 rounded-xl border border-white/10 object-cover"
+                  />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <h4 className="font-display truncate text-sm font-bold text-white">
+                        {b.title}
+                      </h4>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                          b.status === 'active'
+                            ? 'bg-emerald-500/15 text-emerald-300'
+                            : b.status === 'sold'
+                            ? 'bg-rose-500/20 text-rose-300'
+                            : 'bg-zinc-700/50 text-zinc-300'
+                        }`}
+                      >
+                        {b.status}
+                      </span>
+                      {b.featured && (
+                        <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-bold text-zinc-200 uppercase">
+                          Featured
+                        </span>
+                      )}
+                    </div>
+                    <p className="font-mono-tech text-[11px] text-zinc-400 mt-0.5">
+                      {b.bpm} BPM • {b.musicalKey} • {b.genre} • {formatDuration(b.duration)} •{' '}
+                      {b.plays.toLocaleString()} plays
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="font-mono-tech text-xs text-zinc-300 mr-2">
+                    from {formatMoney(b.prices.mp3)}
+                  </span>
+                  <button
+                    onClick={() => setEditingBeat(b)}
+                    className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-white/10 cursor-pointer"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" /> Edit
+                  </button>
+                  <button
+                    onClick={() => handleDeleteBeat(b)}
+                    className="inline-flex items-center justify-center rounded-xl border border-white/10 bg-white/5 p-2 text-zinc-400 hover:text-rose-400 cursor-pointer"
+                    aria-label="Delete beat"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : overview && activeTab === 'orders' ? (
+          <OrdersTab
+            orders={overview.orders}
+            settings={overview.settings}
+            onRefresh={loadOverview}
+          />
+        ) : overview && activeTab === 'users' ? (
+          <div className="space-y-2.5">
+            {!overview.users || overview.users.length === 0 ? (
+              <div className="rounded-3xl border border-white/10 bg-[#101013] p-12 text-center">
+                <Users className="mx-auto h-8 w-8 text-zinc-500" />
+                <h3 className="font-display mt-3 text-base font-bold text-white">
+                  No Registered Users Yet
+                </h3>
+                <p className="mt-1 text-xs text-zinc-400">
+                  Artists who register on the store will appear here.
+                </p>
+              </div>
+            ) : (
+              overview.users.map((u) => (
+                <div
+                  key={u.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#101013] p-4"
+                >
+                  <div>
+                    <h4 className="font-display text-sm font-bold text-white flex items-center gap-2">
+                      <span>{u.artistName}</span>
+                      {u.provider && (
+                        <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-zinc-300 uppercase">
+                          {u.provider}
+                        </span>
+                      )}
+                      {u.emailVerified && (
+                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300 uppercase">
+                          Verified
+                        </span>
+                      )}
+                    </h4>
+                    <p className="text-xs text-zinc-400 mt-0.5">
+                      {u.email}
+                      {u.socialHandle ? ` • ${u.socialHandle}` : ''}
+                    </p>
+                  </div>
+                  <span className="font-mono-tech text-[11px] text-zinc-500">
+                    Joined {new Date(u.createdAt).toLocaleDateString()}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        ) : overview && activeTab === 'settings' ? (
+          <SettingsTab
+            settings={overview.settings}
+            licenses={overview.licenses}
+            authConfig={overview.authConfig}
+            onSaved={async () => {
+              await loadOverview();
+              onStoreUpdated();
+            }}
+          />
+        ) : null}
+      </div>
+
+      {/* Create / Edit Beat Modal */}
+      {(showCreateModal || editingBeat) && overview && (
+        <BeatFormModal
+          beat={editingBeat}
+          licenses={overview.licenses}
+          defaultProducer={overview.settings.storeName}
+          onClose={() => {
+            setShowCreateModal(false);
+            setEditingBeat(null);
+          }}
+          onSaved={async () => {
+            setShowCreateModal(false);
+            setEditingBeat(null);
+            await loadOverview();
+            onStoreUpdated();
+          }}
+        />
+      )}
+    </div>
+  );
+};

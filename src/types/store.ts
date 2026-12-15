@@ -1,0 +1,154 @@
+export type LicenseKey = 'mp3' | 'wav' | 'stems' | 'unlimited' | 'exclusive';
+
+export type BulkDealType = 'BOGO' | 'BUY2GET1' | 'NONE';
+
+export type BeatStatus = 'active' | 'sold' | 'draft';
+
+export type OrderStatus = 'new' | 'negotiating' | 'paid' | 'delivered';
+
+export interface User {
+  id: string;
+  artistName: string;
+  email: string;
+  socialHandle: string;
+  provider?: 'email' | 'telegram' | 'instagram';
+  emailVerified?: boolean;
+  createdAt: string;
+}
+
+export interface AuthProvidersInfo {
+  smtpConfigured: boolean;
+  telegramOAuthReady: boolean;
+  telegramBotUsername: string;
+  instagramOAuthReady: boolean;
+}
+
+export interface AdminAuthConfig {
+  smtpHost: string;
+  smtpPort: number;
+  smtpSecure: boolean;
+  smtpUser: string;
+  smtpFrom: string;
+  smtpPassSet: boolean;
+  telegramBotUsername: string;
+  telegramBotTokenSet: boolean;
+  instagramClientId: string;
+  instagramClientSecretSet: boolean;
+  instagramRedirectUri: string;
+}
+
+export interface BeatPrices {
+  mp3: number;
+  wav: number;
+  stems: number;
+  unlimited: number;
+  exclusive: number | null;
+}
+
+export interface Beat {
+  id: string;
+  title: string;
+  producer: string;
+  bpm: number;
+  musicalKey: string;
+  genre: string;
+  mood: string;
+  tags: string[];
+  duration: number;
+  audioUrl: string;
+  coverUrl: string;
+  waveform: number[];
+  prices: BeatPrices;
+  featured: boolean;
+  freeDownload: boolean;
+  status: BeatStatus;
+  plays: number;
+  createdAt: string;
+}
+
+export interface LicenseTier {
+  key: LicenseKey;
+  name: string;
+  badge: string;
+  price: number | null;
+  popular: boolean;
+  format: string;
+  streamsCap: string;
+  distributionCap: string;
+  musicVideos: string;
+  radioRights: string;
+  features: string[];
+}
+
+export interface StoreSettings {
+  storeName: string;
+  tagline: string;
+  bio: string;
+  location: string;
+  instagramHandle: string;
+  telegramHandle: string;
+  whatsappNumber: string;
+  contactEmail: string;
+  paypalMeUrl: string;
+  stripeEnabled: boolean;
+  bulkDeal: BulkDealType;
+  heroAnnouncement: string;
+}
+
+export interface StoreData {
+  settings: StoreSettings;
+  contactsUnlocked?: boolean;
+  authProviders?: AuthProvidersInfo;
+  licenses: LicenseTier[];
+  beats: Beat[];
+}
+
+export interface CartItem {
+  beat: Beat;
+  licenseKey: Exclude<LicenseKey, 'exclusive'>;
+  addedAt: number;
+}
+
+export interface OrderItem {
+  beatId: string;
+  beatTitle: string;
+  licenseKey: LicenseKey;
+  licenseName: string;
+  price: number;
+  isFreeBogo: boolean;
+}
+
+export interface Order {
+  id: string;
+  userId?: string;
+  orderCode: string;
+  type: 'order' | 'exclusive_offer';
+  artistName: string;
+  email: string;
+  socialHandle: string;
+  contactChannel: string;
+  notes: string;
+  items: OrderItem[];
+  subtotal: number;
+  discount: number;
+  total: number;
+  status: OrderStatus;
+  createdAt: string;
+}
+
+export interface AdminStats {
+  totalBeats: number;
+  activeBeats: number;
+  totalPlays: number;
+  newOrdersCount: number;
+  exclusiveOffersCount: number;
+  totalRevenue: number;
+  totalUsers?: number;
+}
+
+export interface AdminOverviewData extends StoreData {
+  orders: Order[];
+  users?: User[];
+  authConfig?: AdminAuthConfig;
+  stats: AdminStats;
+}
