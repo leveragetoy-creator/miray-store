@@ -137,6 +137,9 @@ export interface ContractData {
   isSample: boolean;
   isExclusive: boolean;
   agreementTitle: string;
+  agreementSubtitle?: string;
+  rightsSummary?: string;
+  preamble?: string;
   agreementCode: string;
   effectiveDate: string;
   licensorName: string;
@@ -148,6 +151,7 @@ export interface ContractData {
   beatMeta: string;
   licenseName: string;
   feeDisplay: string;
+  hasSignatureImage?: boolean;
   clauses: Array<{ title: string; body: string }>;
 }
 

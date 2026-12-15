@@ -1,4 +1,11 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const SIGNATURE_PATH = path.join(__dirname, 'assets', 'miray-signature.png');
 
 const CYRILLIC_MAP = {
   А: 'A', Б: 'B', В: 'V', Г: 'G', Д: 'D', Е: 'E', Ё: 'E', Ж: 'Zh', З: 'Z', И: 'I', Й: 'Y',
@@ -16,7 +23,7 @@ function toPdfSafeText(input) {
     .map((ch) => (CYRILLIC_MAP[ch] !== undefined ? CYRILLIC_MAP[ch] : ch))
     .join('')
     .replace(/[^\x20-\x7E\n]/g, ' ')
-    .replace(/\s+/g, ' ')
+    .replace(/[ \t]+/g, ' ')
     .trim();
 }
 
@@ -28,80 +35,174 @@ export function buildContractData({
   priceOverride,
   isSample = false,
 }) {
-  const isExclusive = license.key === 'exclusive';
-  const licensorName = settings.producerLegalName || settings.storeName || 'MIRAY STORE';
-  const producerBrand = settings.storeName || 'MIRAY STORE';
+  const tierKey = license.key || 'mp3';
+  const isExclusive = tierKey === 'exclusive';
+  const isUnlimited = tierKey === 'unlimited';
+
+  const producerAlias = 'MIRAY';
+  const licensorLegalName = settings.producerLegalName || 'MIRAY';
+  const producerBrand = settings.storeName || 'MIRAY PRODUCTION';
   const licensorEmail = settings.contactEmail || 'contact@miraystore.com';
 
-  const licenseeName = order?.artistName || '[ARTIST / LICENSEE LEGAL NAME]';
+  const licenseeName = order?.artistName || '[ARTIST STAGE NAME / LEGAL NAME]';
   const licenseeEmail = order?.email || '[ARTIST EMAIL]';
   const agreementCode = order?.orderCode || 'SAMPLE-PREVIEW';
-  const effectiveDate = order?.createdAt
-    ? new Date(order.createdAt).toLocaleDateString('en-US', {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-      })
-    : new Date().toLocaleDateString('en-US', {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-      });
 
-  const beatTitle = beat?.title || '[SELECTED INSTRUMENTAL]';
+  const effectiveDateObj = order?.createdAt ? new Date(order.createdAt) : new Date();
+  const effectiveDate = effectiveDateObj.toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+
+  const beatTitle = beat?.title || '[BEAT TITLE]';
   const beatMeta = beat
-    ? `${beat.bpm} BPM | Key: ${beat.musicalKey} | Genre: ${beat.genre}`
-    : 'Selected Beat from Catalog';
+    ? `${beat.bpm} BPM | Key: ${beat.musicalKey} | ${beat.genre}`
+    : 'Original Beat Production';
+
   const feeValue =
     priceOverride !== undefined && priceOverride !== null
       ? Number(priceOverride)
       : license.price !== null
       ? Number(license.price)
       : null;
-  const feeDisplay = feeValue !== null ? `$${feeValue.toFixed(2)} USD` : 'Negotiated Exclusive Fee';
+  const feeDisplay =
+    feeValue !== null ? `$${feeValue.toFixed(2)} USD` : 'Negotiated Exclusive Fee';
 
-  const clauses = [
-    {
-      title: '1. GRANT OF RIGHTS',
-      body: isExclusive
-        ? `Licensor (${licensorName}) hereby grants Licensee (${licenseeName}) exclusive worldwide rights to record, mix, master, distribute, and commercially exploit one (1) new musical composition ("New Song") embodying the instrumental "${beatTitle}". Upon full payment, Licensor agrees to remove the instrumental from active storefront licensing.`
-        : `Licensor (${licensorName}) hereby grants Licensee (${licenseeName}) a non-exclusive, non-transferable worldwide license to record, mix, master, distribute, and monetize one (1) new musical composition ("New Song") embodying the instrumental "${beatTitle}" under the ${license.name} tier.`,
-    },
-    {
-      title: '2. DELIVERABLES & USAGE CAPS',
-      body: `Included Files: ${license.format}. Commercial Audio Streams Cap: ${license.streamsCap}. Paid Distribution / Copies Cap: ${license.distributionCap}. Commercial Music Videos: ${license.musicVideos}. Radio & Live Performance Rights: ${license.radioRights}.`,
-    },
-    {
-      title: '3. PUBLISHING & ROYALTY SPLIT (50% / 50%)',
-      body: `Both Parties agree that the underlying musical composition of the New Song shall be co-owned on a fifty percent / fifty percent (50% / 50%) split between Licensor (${licensorName}) and Licensee (${licenseeName}) for both Writer's Share and Publisher's Share. Licensee agrees to register Licensor's 50% share with their Performing Rights Organization (BMI / ASCAP / SESAC / equivalent).`,
-    },
-    {
-      title: '4. PRODUCER CREDIT',
-      body: `Licensee shall accord prominent producer credit in all metadata, streaming platforms (Spotify, Apple Music, YouTube, SoundCloud), liner notes, and visual releases as: "Prod. by ${producerBrand}".`,
-    },
-    {
-      title: '5. CONTENT ID & SAMPLE CLEARANCE',
-      body: isExclusive
-        ? `Licensee may register the finished New Song with YouTube Content ID and digital distribution fingerprinting services upon full execution and payment of this Exclusive Rights Agreement.`
-        : `Because this is a Non-Exclusive Lease, Licensee is strictly prohibited from registering the instrumental or New Song with YouTube Content ID, Meta Rights Manager, or any automated audio-fingerprinting system that could issue copyright claims against Licensor or other licensed artists.`,
-    },
-    {
-      title: '6. OWNERSHIP & TERM',
-      body: isExclusive
-        ? `Subject to Licensor's retained 50% publishing/writer's share, Licensee receives exclusive master use rights in perpetuity upon verified payment.`
-        : `Licensor retains full ownership of the underlying instrumental composition and master recording. This license remains valid for ten (10) years from the Effective Date unless upgraded to a higher tier or Exclusive Rights.`,
-    },
-  ];
+  let agreementTitle = 'STANDARD NON-EXCLUSIVE BEAT LICENSE';
+  let agreementSubtitle = `Commercial Recording Agreement • ${license.name} (${license.format})`;
+  let rightsSummary = `${license.name} (${license.streamsCap} Limit)`;
+  let preamble = `This License Agreement (the "Agreement") is made and effective as of ${effectiveDate} (the "Effective Date"), by and between ${producerAlias} (hereinafter "Licensor") and ${licenseeName} (hereinafter "Licensee"). Licensor warrants that it owns and controls the copyright in the original instrumental composition entitled "${beatTitle}" (the "Composition"). The parties agree as follows:`;
+  let clauses = [];
+
+  if (isExclusive) {
+    agreementTitle = 'EXCLUSIVE BEAT OWNERSHIP & TRANSFER AGREEMENT';
+    agreementSubtitle = 'Complete Buyout & Master Transfer • Exclusive Rights';
+    rightsSummary = 'Exclusive Rights Agreement (Retired from Market • 100% Master Ownership)';
+    preamble = `This Exclusive Rights Agreement (the "Agreement") is entered into on ${effectiveDate} (the "Effective Date"), by and between ${producerAlias} (hereinafter "Licensor / Seller") and ${licenseeName} (hereinafter "Licensee / Purchaser"). WHEREAS, Licensor is the sole author and copyright owner of the original musical work entitled "${beatTitle}" (the "Composition"); and WHEREAS, Licensee desires to acquire exclusive master exploitation rights in the Composition. The parties agree as follows:`;
+    clauses = [
+      {
+        title: '1. GRANT OF EXCLUSIVE RIGHTS',
+        body: `Licensor hereby sells, assigns, and transfers to Licensee the EXCLUSIVE, perpetual, worldwide right to commercially exploit, record vocals, distribute, manufacture, broadcast, synchronize, and monetize sound recordings embodying the Composition.`,
+      },
+      {
+        title: '2. PERMANENT RETIREMENT FROM MARKET',
+        body: `Immediately upon receipt of the agreed Purchase Price, Licensor warrants and covenants that:\n• The Composition shall be permanently retired and removed from public sale across all platforms (BeatStars, YouTube, website, catalog);\n• Licensor shall NEVER sell, lease, or license the Composition to any third party in the future;\n• Prior Non-Exclusive Licenses: Licensee acknowledges that non-exclusive licenses sold prior to the Effective Date remain legally valid until their contractual terms expire.`,
+      },
+      {
+        title: '3. COMMERCIAL SCOPE (UNLIMITED EXPLOITATION)',
+        body: `Licensee's rights under this Agreement are UNLIMITED across all mediums and territories worldwide in perpetuity:\n• Unlimited Commercial Sales, Digital Downloads, and Worldwide Streaming (Spotify, Apple Music, etc.);\n• Unlimited Commercial Music Videos and Sync Licensing (Films, TV, Commercials, Video Games);\n• Unlimited Terrestrial & Satellite Radio Broadcasting;\n• Worldwide Live Concert Tours and Public Performance Royalties;\n• Right to assign or sub-license the Master Recording to major or independent record labels.`,
+      },
+      {
+        title: '4. DELIVERABLES',
+        body: `Licensor shall deliver to Licensee:\n1. 24-bit Uncompressed Master Stereo WAV (Untagged);\n2. Full Multi-track Audio Stems / Trackouts in 24-bit WAV;\n3. Original MIDI Files and Project BPM / Key Information (${beatMeta}).`,
+      },
+      {
+        title: "5. PUBLISHING & SONGWRITING SPLITS (50/50 WRITER'S SHARE)",
+        body: `Notwithstanding the transfer of master recording exclusivity, the underlying musical composition retains mandatory moral authorship and songwriter equity. Publishing and Performing Rights (PRO) splits shall be registered as follows:\n• ${producerAlias} (Composer / Producer Share): 50.00% Writer's Share\n• ${licenseeName} (Author / Lyrics Share): 50.00% Writer's Share\n• Publisher's Share: Controlled 100% by Licensee or Licensee's designated publishing company.\nNeither party shall alter the 50% Composer Writer's Share of ${producerAlias} on any official Split Sheet or PRO filing.`,
+      },
+      {
+        title: '6. MANDATORY PRODUCTION CREDIT',
+        body: `Licensee guarantees that Licensor shall receive proper production credit on all releases, digital metadata, streaming descriptions, and physical liner notes in the format: "Produced by ${producerAlias}" or "(Prod. by ${producerAlias})".`,
+      },
+      {
+        title: '7. WARRANTIES & INDEMNIFICATION',
+        body: `Licensor warrants that the Composition is an original work composed by ${producerAlias}. Licensee is solely responsible for clearing any independent vocal samples or interpolated compositions added by Licensee and agrees to indemnify Licensor against any third-party claims.`,
+      },
+    ];
+  } else if (isUnlimited) {
+    agreementTitle = 'UNLIMITED NON-EXCLUSIVE BEAT LICENSE';
+    agreementSubtitle = 'Commercial Recording Agreement • Unlimited WAV + Stems Tier';
+    rightsSummary = 'Unlimited Non-Exclusive Lease (Full Stems + Unlimited Streams)';
+    preamble = `This Unlimited License Agreement (the "Agreement") is entered into on ${effectiveDate} (the "Effective Date"), by and between ${producerAlias} (hereinafter "Licensor") and ${licenseeName} (hereinafter "Licensee"). Licensor owns and controls the copyright in the original instrumental composition entitled "${beatTitle}" (the "Composition"). The parties agree as follows:`;
+    clauses = [
+      {
+        title: '1. GRANT OF UNLIMITED LICENSE',
+        body: `Licensor hereby grants to Licensee a non-exclusive, non-transferable, perpetual worldwide license to record, synchronize, duplicate, manufacture, and distribute one (1) derivative master sound recording embodying the Composition (the "Master Recording").`,
+      },
+      {
+        title: '2. UNLIMITED COMMERCIAL RIGHTS GRANTED',
+        body: `Under this Unlimited Tier, Licensee is granted the following unconstrained rights:\n• Audio Streaming: UNLIMITED audio streams across all digital platforms (Spotify, Apple Music, YouTube Music, Tidal, Amazon, etc.).\n• Physical & Digital Sales: UNLIMITED physical copies (CDs, vinyl, tapes) and paid digital downloads worldwide.\n• Music Videos & Monetization: UNLIMITED monetized music videos across YouTube, TikTok, Instagram, and social platforms.\n• Public Performances: UNLIMITED commercial and for-profit live performances, concert tours, and club shows.\n• Radio Broadcasting: Terrestrial and satellite radio broadcasting on up to twenty (20) radio stations.`,
+      },
+      {
+        title: '3. FILES & DELIVERABLES',
+        body: `Licensor shall deliver to Licensee:\n1. 24-bit Studio Quality WAV Master Audio File (Untagged);\n2. Full Individual Audio Stems / Trackouts (Separated tracks for professional mixing and mastering).`,
+      },
+      {
+        title: '4. NON-EXCLUSIVITY',
+        body: `This license is non-exclusive. Licensor retains full underlying copyright in the Composition and reserves the right to continue licensing the Composition to other artists until an Exclusive Agreement has been executed.`,
+      },
+      {
+        title: '5. PRODUCTION CREDIT OBLIGATION',
+        body: `Licensee shall prominently credit Licensor as the sole producer on all releases, streaming titles, metadata, packaging, and descriptions: "Produced by ${producerAlias}" or "(Prod. by ${producerAlias})".`,
+      },
+      {
+        title: '6. PUBLISHING & ROYALTIES (SPLIT SHEET)',
+        body: `All publishing, public performance, and songwriting royalties collected through Performing Rights Organizations (BMI, ASCAP, PRS, RAO) shall be divided strictly as follows:\n• Music (Composer / Producer Share): 50.00% to ${producerAlias}\n• Lyrics (Author / Performer Share): 50.00% to ${licenseeName}\n• Mechanical Royalties: Collected 100% by Licensee on the completed Master Recording.`,
+      },
+      {
+        title: '7. CONTENT ID COMPLIANCE',
+        body: `Licensee may monetize the finished Master Recording on digital video platforms. However, Licensee shall NOT register the raw instrumental composition with automated Content ID fingerprinting systems that trigger false copyright strikes against Licensor's original instrumental.`,
+      },
+      {
+        title: '8. INDEMNIFICATION & GOVERNING LAW',
+        body: `Licensee agrees to indemnify and hold harmless Licensor against any legal actions or claims arising from the lyrical content or unauthorized third-party samples added by Licensee. This Agreement is governed by applicable international copyright laws.`,
+      },
+    ];
+  } else {
+    // Standard Non-Exclusive Beat License (MP3 Lease, WAV Lease, Trackout Stems)
+    agreementTitle = 'STANDARD NON-EXCLUSIVE BEAT LICENSE';
+    agreementSubtitle =
+      tierKey === 'stems'
+        ? 'Commercial Recording Agreement • Trackout Stems Tier'
+        : 'Commercial Recording Agreement • Basic MP3/WAV Tier';
+    rightsSummary = `${license.name} — Non-Exclusive Lease (${license.streamsCap} Limit)`;
+    clauses = [
+      {
+        title: '1. GRANT OF RIGHTS (MASTER USE)',
+        body: `Licensor hereby grants to Licensee a non-exclusive, non-transferable, worldwide license to record original vocal lyrics over the Composition to create one (1) new derivative master sound recording (the "New Song").`,
+      },
+      {
+        title: '2. PERMITTED COMMERCIAL LIMITS',
+        body: `Licensee shall have the following limited commercial usage rights for the New Song:\n• Audio Streaming: Up to ${license.streamsCap} across all Digital Service Providers (Spotify, Apple Music, YouTube Music, Tidal, Amazon, etc.).\n• Physical & Digital Distribution: Up to ${license.distributionCap} across physical units (CDs, vinyl, tapes) or paid digital downloads.\n• Music Video: ${license.musicVideos}.\n• Broadcasting & Live Performances: ${license.radioRights}.`,
+      },
+      {
+        title: '3. MANDATORY UPGRADE CONDITION',
+        body: `Should the New Song exceed ${license.streamsCap} or ${license.distributionCap}, Licensee is contractually required to purchase an Unlimited License or Exclusive Rights upgrade from Licensor. Failure to upgrade renders subsequent streams unlicensed and actionable under applicable copyright laws.`,
+      },
+      {
+        title: '4. NON-EXCLUSIVITY & CONTINUED SALE',
+        body: `This license is strictly non-exclusive. Licensor retains 100% of the underlying copyright in the Composition and reserves the unrestricted right to continue licensing, marketing, and selling the Composition to third-party artists worldwide.`,
+      },
+      {
+        title: '5. PRODUCTION CREDIT',
+        body: `Licensee agrees to prominently display production credits on all commercial distributions, DSP metadata, physical liner notes, and video titles in the following standard format: "Produced by ${producerAlias}" or "(Prod. by ${producerAlias})".`,
+      },
+      {
+        title: '6. PUBLISHING & SONGWRITING ROYALTIES (50/50 SPLIT)',
+        body: `The underlying musical work remains the intellectual property of ${producerAlias}. For Performing Rights Organizations (PRO) filings (BMI, ASCAP, PRS, RAO):\n• Music / Composition Writer's Share: 50.00% to ${producerAlias}\n• Lyrics / Vocals Writer's Share: 50.00% to ${licenseeName}\nLicensee does NOT own 100% of the publishing rights.`,
+      },
+      {
+        title: '7. CONTENT ID & FINGERPRINTING',
+        body: `Licensee agrees NOT to register the New Song or the underlying instrumental with automated Content ID / audio fingerprinting services (e.g. YouTube Content ID, Identify, TuneCore Content ID) that would trigger false copyright strikes against Licensor's original instrumental.`,
+      },
+      {
+        title: '8. DELIVERY & WARRANTIES',
+        body: `The Composition shall be delivered electronically via secure download link or email attachment in ${license.format} format upon receipt of the agreed License Fee. Licensee agrees to indemnify and hold Licensor harmless from any claims arising from the vocal content added by Licensee.`,
+      },
+    ];
+  }
 
   return {
     isSample,
     isExclusive,
-    agreementTitle: isExclusive
-      ? 'EXCLUSIVE BEAT RIGHTS AGREEMENT'
-      : `NON-EXCLUSIVE ${license.name.toUpperCase()} AGREEMENT`,
+    agreementTitle,
+    agreementSubtitle,
+    rightsSummary,
+    preamble,
     agreementCode,
     effectiveDate,
-    licensorName,
+    licensorName: `${producerAlias} (Legal: ${licensorLegalName})`,
     producerBrand,
     licensorEmail,
     licenseeName,
@@ -110,6 +211,7 @@ export function buildContractData({
     beatMeta,
     licenseName: license.name,
     feeDisplay,
+    hasSignatureImage: fs.existsSync(SIGNATURE_PATH),
     clauses,
   };
 }
@@ -120,10 +222,10 @@ export function generateLicensePdfBuffer(params) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({
       size: 'LETTER',
-      margins: { top: 48, bottom: 48, left: 52, right: 52 },
+      margins: { top: 44, bottom: 44, left: 50, right: 50 },
       info: {
         Title: `${toPdfSafeText(data.agreementTitle)} - ${toPdfSafeText(data.beatTitle)}`,
-        Author: toPdfSafeText(data.producerBrand),
+        Author: 'MIRAY PRODUCTION',
       },
     });
 
@@ -135,118 +237,187 @@ export function generateLicensePdfBuffer(params) {
     const pageWidth = doc.page.width - doc.page.margins.left - doc.page.margins.right;
 
     // Header Banner
-    doc.rect(0, 0, doc.page.width, 96).fill('#0A0A0B');
+    doc.rect(0, 0, doc.page.width, 94).fill('#0A0A0B');
     doc
       .fillColor('#A1A1AA')
       .font('Helvetica-Bold')
-      .fontSize(9)
-      .text(toPdfSafeText(data.producerBrand).toUpperCase(), 52, 26, { characterSpacing: 2 });
+      .fontSize(8.5)
+      .text('MIRAY PRODUCTION  |  OFFICIAL MUSIC LICENSE', 50, 22, { characterSpacing: 1.5 });
     doc
       .fillColor('#FFFFFF')
       .font('Helvetica-Bold')
-      .fontSize(17)
-      .text(toPdfSafeText(data.agreementTitle), 52, 44);
+      .fontSize(15)
+      .text(toPdfSafeText(data.agreementTitle), 50, 39, { width: pageWidth });
     doc
       .fillColor('#D4D4D8')
       .font('Helvetica')
-      .fontSize(9)
+      .fontSize(8.5)
       .text(
-        `Agreement Ref: #${toPdfSafeText(data.agreementCode)}   |   Effective Date: ${toPdfSafeText(
-          data.effectiveDate
-        )}${data.isSample ? '   |   SAMPLE PREVIEW' : ''}`,
-        52,
-        69
+        `${toPdfSafeText(data.agreementSubtitle)}   |   Ref: #${toPdfSafeText(
+          data.agreementCode
+        )}${data.isSample ? '   |   SAMPLE' : ''}`,
+        50,
+        64,
+        { width: pageWidth }
       );
 
-    doc.y = 114;
+    doc.y = 108;
 
-    // Summary Metadata Grid Box
+    // Summary Table Box (5 rows matching official MIRAY agreement)
+    const rows = [
+      ['LICENSOR (Producer):', `${toPdfSafeText(data.licensorName)}  |  Email: ${toPdfSafeText(data.licensorEmail)}`],
+      ['LICENSEE (Artist):', `${toPdfSafeText(data.licenseeName)}  |  Email: ${toPdfSafeText(data.licenseeEmail)}`],
+      ['MUSICAL COMPOSITION:', `"${toPdfSafeText(data.beatTitle)}" (${toPdfSafeText(data.beatMeta)})`],
+      ['LICENSE TIER / RIGHTS:', toPdfSafeText(data.rightsSummary)],
+      ['CONSIDERATION (Fee):', `${toPdfSafeText(data.feeDisplay)} (Payment confirmed upon execution)`],
+    ];
+
+    const rowHeight = 20;
+    const tableHeight = rows.length * rowHeight + 8;
     const boxY = doc.y;
+
     doc
-      .roundedRect(52, boxY, pageWidth, 88, 6)
-      .fillAndStroke('#F4F4F5', '#E4E4E7');
+      .roundedRect(50, boxY, pageWidth, tableHeight, 5)
+      .fillAndStroke('#F4F4F5', '#D4D4D8');
 
-    const leftColX = 64;
-    const rightColX = 52 + pageWidth / 2 + 12;
+    rows.forEach(([label, val], idx) => {
+      const y = boxY + 7 + idx * rowHeight;
+      if (idx > 0) {
+        doc
+          .moveTo(58, y - 4)
+          .lineTo(50 + pageWidth - 8, y - 4)
+          .strokeColor('#E4E4E7')
+          .lineWidth(0.5)
+          .stroke();
+      }
+      doc.fillColor('#52525B').font('Helvetica-Bold').fontSize(8).text(label, 60, y, { width: 135 });
+      doc
+        .fillColor('#09090B')
+        .font('Helvetica-Bold')
+        .fontSize(8.2)
+        .text(val, 198, y, { width: pageWidth - 156, ellipsis: true, lineBreak: false });
+    });
 
-    doc.fillColor('#71717A').font('Helvetica-Bold').fontSize(8);
-    doc.text('LICENSOR (PRODUCER)', leftColX, boxY + 12);
-    doc.text('LICENSEE (ARTIST)', rightColX, boxY + 12);
+    doc.y = boxY + tableHeight + 12;
 
-    doc.fillColor('#09090B').font('Helvetica-Bold').fontSize(10);
-    doc.text(toPdfSafeText(data.licensorName), leftColX, boxY + 23, { width: pageWidth / 2 - 24 });
-    doc.text(toPdfSafeText(data.licenseeName), rightColX, boxY + 23, { width: pageWidth / 2 - 24 });
-
-    doc.fillColor('#52525B').font('Helvetica').fontSize(8.5);
-    doc.text(toPdfSafeText(data.licensorEmail), leftColX, boxY + 36, { width: pageWidth / 2 - 24 });
-    doc.text(toPdfSafeText(data.licenseeEmail), rightColX, boxY + 36, { width: pageWidth / 2 - 24 });
-
-    doc.fillColor('#71717A').font('Helvetica-Bold').fontSize(8);
-    doc.text('INSTRUMENTAL COMPOSITION', leftColX, boxY + 54);
-    doc.text('LICENSE TIER & FEE', rightColX, boxY + 54);
-
-    doc.fillColor('#09090B').font('Helvetica-Bold').fontSize(9.5);
-    doc.text(
-      `${toPdfSafeText(data.beatTitle)} (${toPdfSafeText(data.beatMeta)})`,
-      leftColX,
-      boxY + 65,
-      { width: pageWidth / 2 - 24 }
-    );
-    doc.text(
-      `${toPdfSafeText(data.licenseName)} — ${toPdfSafeText(data.feeDisplay)}`,
-      rightColX,
-      boxY + 65,
-      { width: pageWidth / 2 - 24 }
-    );
-
-    doc.y = boxY + 104;
+    // Preamble
+    doc
+      .fillColor('#27272A')
+      .font('Helvetica')
+      .fontSize(8.5)
+      .text(toPdfSafeText(data.preamble), 50, doc.y, {
+        width: pageWidth,
+        lineGap: 2,
+      });
+    doc.moveDown(0.75);
 
     // Legal Clauses
     for (const clause of data.clauses) {
-      if (doc.y > 665) {
+      if (doc.y > 670) {
         doc.addPage();
       }
       doc
         .fillColor('#09090B')
         .font('Helvetica-Bold')
-        .fontSize(9.5)
-        .text(toPdfSafeText(clause.title), 52, doc.y, { width: pageWidth });
-      doc.moveDown(0.25);
-      doc
-        .fillColor('#27272A')
-        .font('Helvetica')
         .fontSize(9)
-        .text(toPdfSafeText(clause.body), 52, doc.y, {
-          width: pageWidth,
-          lineGap: 2.5,
-          align: 'left',
-        });
-      doc.moveDown(0.75);
+        .text(toPdfSafeText(clause.title), 50, doc.y, { width: pageWidth });
+      doc.moveDown(0.2);
+
+      const lines = clause.body.split('\n');
+      for (const line of lines) {
+        if (doc.y > 700) {
+          doc.addPage();
+        }
+        const isBullet = line.trim().startsWith('•');
+        doc
+          .fillColor('#27272A')
+          .font('Helvetica')
+          .fontSize(8.5)
+          .text(toPdfSafeText(line.replace(/^•\s*/, '- ')), isBullet ? 60 : 50, doc.y, {
+            width: isBullet ? pageWidth - 10 : pageWidth,
+            lineGap: 1.8,
+          });
+      }
+      doc.moveDown(0.55);
     }
 
-    // Digital Signature Block
-    if (doc.y > 670) {
+    // Execution & Signatures Block
+    if (doc.y > 615) {
       doc.addPage();
     }
-    doc.moveDown(0.4);
-    const sigY = doc.y;
+    doc.moveDown(0.35);
+    const sigTop = doc.y;
     doc
-      .moveTo(52, sigY)
-      .lineTo(52 + pageWidth, sigY)
+      .moveTo(50, sigTop)
+      .lineTo(50 + pageWidth, sigTop)
       .strokeColor('#D4D4D8')
+      .lineWidth(0.75)
       .stroke();
 
+    doc
+      .fillColor('#09090B')
+      .font('Helvetica-Bold')
+      .fontSize(9)
+      .text('EXECUTION & SIGNATURES', 50, sigTop + 10);
+
+    const colWidth = pageWidth / 2 - 14;
+    const leftX = 50;
+    const rightX = 50 + pageWidth / 2 + 14;
+    const labelY = sigTop + 26;
+
     doc.fillColor('#71717A').font('Helvetica-Bold').fontSize(8);
-    doc.text('LICENSOR SIGNATURE', 52, sigY + 12);
-    doc.text('LICENSEE ACKNOWLEDGMENT', rightColX, sigY + 12);
+    doc.text('LICENSOR (Producer):', leftX, labelY);
+    doc.text('LICENSEE (Artist / Purchaser):', rightX, labelY);
 
-    doc.fillColor('#09090B').font('Helvetica-Oblique').fontSize(12);
-    doc.text(toPdfSafeText(data.licensorName), 52, sigY + 26);
-    doc.text(toPdfSafeText(data.licenseeName), rightColX, sigY + 26);
+    // Embed MIRAY handwritten signature image on Licensor side
+    if (fs.existsSync(SIGNATURE_PATH)) {
+      try {
+        doc.image(SIGNATURE_PATH, leftX, labelY + 12, { height: 42 });
+      } catch {
+        // Fallback to italic signature if image fails
+        doc.fillColor('#09090B').font('Helvetica-Oblique').fontSize(14).text('MIRAY', leftX, labelY + 24);
+      }
+    } else {
+      doc.fillColor('#09090B').font('Helvetica-Oblique').fontSize(14).text('MIRAY', leftX, labelY + 24);
+    }
 
-    doc.fillColor('#71717A').font('Helvetica').fontSize(8);
-    doc.text(`Digitally executed via ${toPdfSafeText(data.producerBrand)}`, 52, sigY + 44);
-    doc.text(`Date: ${toPdfSafeText(data.effectiveDate)}`, rightColX, sigY + 44);
+    // Signature lines
+    const lineY = labelY + 58;
+    doc
+      .moveTo(leftX, lineY)
+      .lineTo(leftX + colWidth - 10, lineY)
+      .strokeColor('#52525B')
+      .lineWidth(0.75)
+      .stroke();
+    doc
+      .moveTo(rightX, lineY)
+      .lineTo(rightX + colWidth - 10, lineY)
+      .strokeColor('#52525B')
+      .lineWidth(0.75)
+      .stroke();
+
+    if (!data.isSample) {
+      doc
+        .fillColor('#09090B')
+        .font('Helvetica-Oblique')
+        .fontSize(11)
+        .text(toPdfSafeText(data.licenseeName), rightX + 4, lineY - 16, { width: colWidth - 18 });
+    }
+
+    doc.fillColor('#09090B').font('Helvetica-Bold').fontSize(8.5);
+    doc.text('MIRAY - Producer', leftX, lineY + 6, { width: colWidth });
+    doc.text(`${toPdfSafeText(data.licenseeName)} - Artist`, rightX, lineY + 6, { width: colWidth });
+
+    doc.fillColor('#52525B').font('Helvetica').fontSize(8);
+    doc.text('Authorized Signing Officer', leftX, lineY + 18, { width: colWidth });
+    doc.text('Authorized Signing Officer', rightX, lineY + 18, { width: colWidth });
+    doc.text(`Date: ${toPdfSafeText(data.effectiveDate)}`, leftX, lineY + 30, { width: colWidth });
+    doc.text(
+      `Date: ${data.isSample ? '______________, ' + new Date().getFullYear() : toPdfSafeText(data.effectiveDate)}`,
+      rightX,
+      lineY + 30,
+      { width: colWidth }
+    );
 
     doc.end();
   });

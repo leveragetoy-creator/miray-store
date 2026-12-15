@@ -48,7 +48,7 @@ export const ContractPreviewModal: React.FC<ContractPreviewModalProps> = ({
                 {contract?.agreementTitle || 'License Agreement Preview'}
               </h3>
               <p className="font-mono-tech text-[11px] text-zinc-400">
-                Sample Legal Terms • 50/50 Publishing Split
+                {contract?.agreementSubtitle || 'MIRAY PRODUCTION • Official Music License'}
               </p>
             </div>
           </div>
@@ -98,15 +98,58 @@ export const ContractPreviewModal: React.FC<ContractPreviewModalProps> = ({
                 </div>
               </div>
 
+              {contract.preamble && (
+                <p className="text-zinc-300">{contract.preamble}</p>
+              )}
+
               <div className="space-y-4">
                 {contract.clauses.map((clause, idx) => (
                   <div key={idx} className="space-y-1">
                     <h4 className="font-mono-tech text-[11px] font-bold tracking-wider text-white uppercase">
                       {clause.title}
                     </h4>
-                    <p className="text-zinc-300">{clause.body}</p>
+                    <p className="whitespace-pre-line text-zinc-300">{clause.body}</p>
                   </div>
                 ))}
+              </div>
+
+              {/* Execution & Signatures */}
+              <div className="mt-4 grid grid-cols-1 gap-4 rounded-2xl border border-white/10 bg-black/40 p-4 sm:grid-cols-2">
+                <div>
+                  <span className="font-mono-tech text-[10px] text-zinc-500 uppercase">
+                    LICENSOR (Producer)
+                  </span>
+                  <div className="mt-2 h-11 flex items-center">
+                    <img
+                      src="/miray-signature.png"
+                      alt="MIRAY Signature"
+                      className="h-10 w-auto object-contain invert brightness-200"
+                    />
+                  </div>
+                  <div className="mt-1 border-t border-white/20 pt-1.5">
+                    <p className="font-semibold text-white">MIRAY — Producer</p>
+                    <p className="text-[11px] text-zinc-500">
+                      Authorized Signing Officer • Date: {contract.effectiveDate}
+                    </p>
+                  </div>
+                </div>
+                <div>
+                  <span className="font-mono-tech text-[10px] text-zinc-500 uppercase">
+                    LICENSEE (Artist / Purchaser)
+                  </span>
+                  <div className="mt-2 h-11 flex items-end pb-1">
+                    <span className="font-mono-tech text-[11px] text-zinc-500">
+                      {contract.isSample ? '[Signed upon checkout]' : contract.licenseeName}
+                    </span>
+                  </div>
+                  <div className="mt-1 border-t border-white/20 pt-1.5">
+                    <p className="font-semibold text-white">{contract.licenseeName}</p>
+                    <p className="text-[11px] text-zinc-500">
+                      Authorized Signing Officer • Date:{' '}
+                      {contract.isSample ? 'Pending' : contract.effectiveDate}
+                    </p>
+                  </div>
+                </div>
               </div>
             </>
           )}

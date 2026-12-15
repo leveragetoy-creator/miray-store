@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -32,6 +32,8 @@ interface BulkUploadModalProps {
 
 type QueueItemStatus = 'pending' | 'analyzing' | 'uploading' | 'done' | 'error';
 
+type MetaSource = 'filename' | 'id3' | 'audio' | null;
+
 interface QueueItem {
   localId: string;
   file: File;
@@ -42,7 +44,15 @@ interface QueueItem {
   rawTitle: string;
   titleEdited: boolean;
   bpm: string;
+  bpmEdited: boolean;
+  bpmSource: MetaSource;
   musicalKey: string;
+  keyEdited: boolean;
+  keySource: MetaSource;
+  needsAudioDetect: boolean;
+  preAnalyzing: boolean;
+  cachedDuration?: number;
+  cachedWaveform?: number[];
   genre: string;
   mood: string;
   tags: string;
@@ -159,7 +169,13 @@ export const BulkUploadModal: React.FC<BulkUploadModalProps> = ({
           rawTitle: parsed.rawTitle,
           titleEdited: false,
           bpm: String(parsed.bpm || 140),
+          bpmEdited: false,
+          bpmSource: parsed.bpm ? 'filename' : null,
           musicalKey: parsed.musicalKey || 'C Min',
+          keyEdited: false,
+          keySource: parsed.musicalKey ? 'filename' : null,
+          needsAudioDetect: !parsed.bpm || !parsed.musicalKey,
+          preAnalyzing: false,
           genre: defaultGenre,
           mood: defaultMood,
           tags: defaultTags,
@@ -170,6 +186,77 @@ export const BulkUploadModal: React.FC<BulkUploadModalProps> = ({
       return [...updatedExisting, ...newItems];
     });
   };
+
+  // Automatically analyze audio files missing BPM or Key (1 at a time in background)
+  const preAnalyzingRef = useRef(false);
+  useEffect(() => {
+    if (uploading || preAnalyzingRef.current) return;
+    const nextItem = queue.find(
+      (q) => q.status === 'pending' && q.needsAudioDetect && !q.preAnalyzing
+    );
+    if (!nextItem) return;
+
+    let cancelled = false;
+    preAnalyzingRef.current = true;
+    const targetId = nextItem.localId;
+
+    setQueue((prev) =>
+      prev.map((item) => (item.localId === targetId ? { ...item, preAnalyzing: true } : item))
+    );
+
+    extractAudioPeaks(nextItem.file, 100, {
+      detectBpm: nextItem.bpmSource !== 'filename',
+      detectKey: nextItem.keySource !== 'filename',
+    })
+      .then((meta) => {
+        if (cancelled) return;
+        setQueue((prev) =>
+          prev.map((item) => {
+            if (item.localId !== targetId) return item;
+            return {
+              ...item,
+              preAnalyzing: false,
+              needsAudioDetect: false,
+              cachedDuration: meta.duration,
+              cachedWaveform: meta.waveform,
+              bpm:
+                !item.bpmEdited && item.bpmSource !== 'filename' && meta.detectedBpm
+                  ? String(meta.detectedBpm)
+                  : item.bpm,
+              bpmSource:
+                !item.bpmEdited && item.bpmSource !== 'filename' && meta.detectedBpm
+                  ? meta.bpmSource
+                  : item.bpmSource,
+              musicalKey:
+                !item.keyEdited && item.keySource !== 'filename' && meta.detectedKey
+                  ? meta.detectedKey
+                  : item.musicalKey,
+              keySource:
+                !item.keyEdited && item.keySource !== 'filename' && meta.detectedKey
+                  ? meta.keySource
+                  : item.keySource,
+            };
+          })
+        );
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setQueue((prev) =>
+          prev.map((item) =>
+            item.localId === targetId
+              ? { ...item, preAnalyzing: false, needsAudioDetect: false }
+              : item
+          )
+        );
+      })
+      .finally(() => {
+        preAnalyzingRef.current = false;
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [queue, uploading]);
 
   const handleToggleCleanTitles = (checked: boolean) => {
     setCleanTitles(checked);
@@ -252,8 +339,35 @@ export const BulkUploadModal: React.FC<BulkUploadModalProps> = ({
       updateItem(target.localId, { status: 'analyzing', error: undefined });
 
       try {
-        // 1. Extract real waveform peaks + duration on client (one at a time to keep memory low)
-        const meta = await extractAudioPeaks(target.file, 100);
+        // 1. Use pre-analyzed waveform & BPM/Key if already computed, otherwise extract now
+        let duration = target.cachedDuration;
+        let waveform = target.cachedWaveform;
+        let finalBpm = Number(target.bpm) || 140;
+        let finalKey = target.musicalKey || 'C Min';
+
+        if (!duration || !waveform) {
+          const meta = await extractAudioPeaks(target.file, 100, {
+            detectBpm: !target.bpmEdited && target.bpmSource !== 'filename',
+            detectKey: !target.keyEdited && target.keySource !== 'filename',
+          });
+          duration = meta.duration;
+          waveform = meta.waveform;
+          if (!target.bpmEdited && target.bpmSource !== 'filename' && meta.detectedBpm) {
+            finalBpm = meta.detectedBpm;
+            updateItem(target.localId, {
+              bpm: String(meta.detectedBpm),
+              bpmSource: meta.bpmSource,
+            });
+          }
+          if (!target.keyEdited && target.keySource !== 'filename' && meta.detectedKey) {
+            finalKey = meta.detectedKey;
+            updateItem(target.localId, {
+              musicalKey: meta.detectedKey,
+              keySource: meta.keySource,
+            });
+          }
+        }
+
         if (cancelRef.current) {
           updateItem(target.localId, { status: 'pending' });
           break;
@@ -276,8 +390,8 @@ export const BulkUploadModal: React.FC<BulkUploadModalProps> = ({
 
         fd.append('title', target.title.trim() || target.cleanTitle || 'UNTITLED');
         fd.append('producer', producer.trim() || defaultProducer);
-        fd.append('bpm', String(Math.max(40, Math.min(240, Number(target.bpm) || 140))));
-        fd.append('musicalKey', target.musicalKey || 'C Min');
+        fd.append('bpm', String(Math.max(40, Math.min(240, finalBpm))));
+        fd.append('musicalKey', finalKey);
         fd.append('genre', target.genre || defaultGenre);
         fd.append('mood', target.mood.trim() || defaultMood || 'Dark');
         fd.append(
@@ -289,8 +403,8 @@ export const BulkUploadModal: React.FC<BulkUploadModalProps> = ({
               .filter(Boolean)
           )
         );
-        fd.append('duration', String(meta.duration));
-        fd.append('waveform', JSON.stringify(meta.waveform));
+        fd.append('duration', String(duration));
+        fd.append('waveform', JSON.stringify(waveform));
         fd.append('prices', pricesJson);
         fd.append('status', defaultStatus);
         fd.append('featured', 'false');
@@ -694,11 +808,22 @@ export const BulkUploadModal: React.FC<BulkUploadModalProps> = ({
                               placeholder="Beat title"
                               className="w-full rounded-lg border border-white/10 bg-black/45 px-2.5 py-1.5 text-xs font-semibold text-white outline-none focus:border-white/40 disabled:opacity-65"
                             />
-                            <div className="mt-1 flex items-center gap-2 text-[10px] text-zinc-500 font-mono-tech">
+                            <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] text-zinc-500 font-mono-tech">
                               <span className="truncate">{item.file.name}</span>
                               <span className={isTooBig ? 'text-amber-400 font-semibold' : ''}>
                                 {formatFileSize(item.file.size)}
                               </span>
+                              {item.preAnalyzing ? (
+                                <span className="inline-flex items-center gap-1 text-zinc-300">
+                                  <Loader2 className="h-2.5 w-2.5 animate-spin" /> Detecting BPM &amp; Key...
+                                </span>
+                              ) : (item.bpmSource || item.keySource) ? (
+                                <span className="text-emerald-400/80">
+                                  auto ({item.bpmSource === item.keySource
+                                    ? item.bpmSource
+                                    : [item.bpmSource, item.keySource].filter(Boolean).join('/')})
+                                </span>
+                              ) : null}
                             </div>
                           </div>
                         </div>
@@ -711,7 +836,9 @@ export const BulkUploadModal: React.FC<BulkUploadModalProps> = ({
                             max={240}
                             value={item.bpm}
                             disabled={isLocked}
-                            onChange={(e) => updateItem(item.localId, { bpm: e.target.value })}
+                            onChange={(e) =>
+                              updateItem(item.localId, { bpm: e.target.value, bpmEdited: true })
+                            }
                             title="BPM"
                             className="rounded-lg border border-white/10 bg-black/45 px-2 py-1.5 font-mono-tech text-xs text-white outline-none focus:border-white/40 disabled:opacity-65"
                           />
@@ -719,7 +846,12 @@ export const BulkUploadModal: React.FC<BulkUploadModalProps> = ({
                           <select
                             value={item.musicalKey}
                             disabled={isLocked}
-                            onChange={(e) => updateItem(item.localId, { musicalKey: e.target.value })}
+                            onChange={(e) =>
+                              updateItem(item.localId, {
+                                musicalKey: e.target.value,
+                                keyEdited: true,
+                              })
+                            }
                             title="Musical Key"
                             className="rounded-lg border border-white/10 bg-black/45 px-2 py-1.5 text-xs text-white outline-none focus:border-white/40 disabled:opacity-65"
                           >

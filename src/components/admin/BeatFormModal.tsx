@@ -60,12 +60,15 @@ export const BeatFormModal: React.FC<BeatFormModalProps> = ({
     beat?.waveform || generateFallbackWaveform(100)
   );
   const [analyzingAudio, setAnalyzingAudio] = useState(false);
+  const [autoDetectedNote, setAutoDetectedNote] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleAudioChange = async (file: File | null) => {
     if (!file) return;
     setAudioFile(file);
+    setAutoDetectedNote(null);
+
     const parsed = parseBeatFilename(file.name);
     if (!title.trim()) {
       setTitle(parsed.title);
@@ -74,11 +77,39 @@ export const BeatFormModal: React.FC<BeatFormModalProps> = ({
       if (parsed.bpm) setBpm(String(parsed.bpm));
       if (parsed.musicalKey) setMusicalKey(parsed.musicalKey);
     }
+
     setAnalyzingAudio(true);
     try {
-      const meta = await extractAudioPeaks(file, 100);
+      const meta = await extractAudioPeaks(file, 100, {
+        detectBpm: !isEditing && !parsed.bpm,
+        detectKey: !isEditing && !parsed.musicalKey,
+      });
       setDuration(meta.duration);
       setWaveform(meta.waveform);
+
+      if (!isEditing) {
+        const finalBpm = parsed.bpm ?? meta.detectedBpm;
+        const finalKey = parsed.musicalKey ?? meta.detectedKey;
+        if (!parsed.bpm && meta.detectedBpm) {
+          setBpm(String(meta.detectedBpm));
+        }
+        if (!parsed.musicalKey && meta.detectedKey) {
+          setMusicalKey(meta.detectedKey);
+        }
+        if (finalBpm || finalKey) {
+          const bpmSrc = parsed.bpm ? 'filename' : meta.bpmSource || '';
+          const keySrc = parsed.musicalKey ? 'filename' : meta.keySource || '';
+          const srcLabel =
+            bpmSrc === keySrc
+              ? bpmSrc
+              : [bpmSrc && `BPM: ${bpmSrc}`, keySrc && `Key: ${keySrc}`].filter(Boolean).join(', ');
+          setAutoDetectedNote(
+            `Auto-detected ${finalBpm ? `${finalBpm} BPM` : ''}${
+              finalBpm && finalKey ? ' • ' : ''
+            }${finalKey || ''}${srcLabel ? ` (${srcLabel})` : ''}`
+          );
+        }
+      }
     } finally {
       setAnalyzingAudio(false);
     }
@@ -242,8 +273,12 @@ export const BeatFormModal: React.FC<BeatFormModalProps> = ({
 
           {/* Live Waveform Preview */}
           <div className="rounded-2xl border border-white/10 bg-black/40 p-3">
-            <div className="mb-1 flex items-center justify-between text-[11px] text-zinc-400">
-              <span>Waveform Preview (100 bars)</span>
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+              <span>
+                {analyzingAudio
+                  ? 'Analyzing waveform, BPM & musical key...'
+                  : autoDetectedNote || 'Waveform Preview (100 bars)'}
+              </span>
               <span className="font-mono-tech">{formatDuration(duration)}</span>
             </div>
             <WaveformCanvas peaks={waveform} progress={1} isActive={true} height={36} />
