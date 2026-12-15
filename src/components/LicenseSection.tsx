@@ -1,7 +1,8 @@
-import React from 'react';
-import { Check, Crown } from 'lucide-react';
-import type { BulkDealType, LicenseTier } from '../types/store';
+import React, { useState } from 'react';
+import { Check, Crown, FileText } from 'lucide-react';
+import type { BulkDealType, LicenseKey, LicenseTier } from '../types/store';
 import { formatMoney } from '../utils/cartDeals';
+import { ContractPreviewModal } from './ContractPreviewModal';
 
 interface LicenseSectionProps {
   licenses: LicenseTier[];
@@ -13,6 +14,8 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
   licenses,
   onOpenExclusiveContact,
 }) => {
+  const [previewKey, setPreviewKey] = useState<LicenseKey | null>(null);
+
   const leaseTiers = licenses.filter((l) => l.key !== 'exclusive');
   const exclusiveTier = licenses.find((l) => l.key === 'exclusive');
 
@@ -72,19 +75,28 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
                 </ul>
               </div>
 
-              <button
-                type="button"
-                onClick={() =>
-                  document.getElementById('catalog')?.scrollIntoView({ behavior: 'smooth' })
-                }
-                className={`mt-6 w-full rounded-xl py-2.5 text-xs font-semibold transition-all cursor-pointer ${
-                  tier.popular
-                    ? 'bg-white text-zinc-950 hover:bg-zinc-200'
-                    : 'border border-white/10 bg-white/5 text-white hover:bg-white/10'
-                }`}
-              >
-                Select a Beat Above
-              </button>
+              <div className="mt-6 space-y-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    document.getElementById('catalog')?.scrollIntoView({ behavior: 'smooth' })
+                  }
+                  className={`w-full rounded-xl py-2.5 text-xs font-semibold transition-all cursor-pointer ${
+                    tier.popular
+                      ? 'bg-white text-zinc-950 hover:bg-zinc-200'
+                      : 'border border-white/10 bg-white/5 text-white hover:bg-white/10'
+                  }`}
+                >
+                  Select a Beat Above
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewKey(tier.key)}
+                  className="inline-flex w-full items-center justify-center gap-1.5 py-1.5 text-[11px] font-medium text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  <FileText className="h-3.5 w-3.5" /> Read Full License (PDF)
+                </button>
+              </div>
             </div>
           ))}
         </div>
@@ -105,16 +117,27 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={onOpenExclusiveContact}
-              className="shrink-0 rounded-xl bg-white px-6 py-3 text-xs font-bold text-zinc-950 transition-all hover:bg-zinc-200 cursor-pointer"
-            >
-              Make an Offer / Inquire
-            </button>
+            <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPreviewKey('exclusive')}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-4 py-3 text-xs font-semibold text-zinc-200 hover:bg-white/10 cursor-pointer"
+              >
+                <FileText className="h-3.5 w-3.5" /> Sample PDF
+              </button>
+              <button
+                type="button"
+                onClick={onOpenExclusiveContact}
+                className="rounded-xl bg-white px-6 py-3 text-xs font-bold text-zinc-950 transition-all hover:bg-zinc-200 cursor-pointer"
+              >
+                Make an Offer / Inquire
+              </button>
+            </div>
           </div>
         )}
       </div>
+
+      <ContractPreviewModal licenseKey={previewKey} onClose={() => setPreviewKey(null)} />
     </section>
   );
 };

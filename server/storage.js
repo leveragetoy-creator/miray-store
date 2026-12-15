@@ -34,6 +34,7 @@ export function createDefaultStore() {
   return {
     settings: {
       storeName: 'MIRAY STORE',
+      producerLegalName: 'MIRAY',
       tagline: 'BEAT CATALOG',
       bio: 'Instrumentals, trackouts, and exclusive rights.',
       location: 'Los Angeles / Worldwide',
@@ -406,4 +407,10 @@ export function sanitizeUser(user) {
   if (!user) return null;
   const { passwordHash: _omit, ...safe } = user;
   return safe;
+}
+
+export function sanitizePublicBeat(beat) {
+  if (!beat) return null;
+  const { deliveryLinks: _private, ...pub } = beat;
+  return pub;
 }

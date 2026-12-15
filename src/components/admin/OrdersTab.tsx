@@ -1,6 +1,11 @@
 import React, { useState } from 'react';
-import { Check, Copy, Crown, ShoppingBag, Trash2 } from 'lucide-react';
-import { deleteOrder, updateOrderStatus } from '../../api/client';
+import { Check, Copy, Crown, FileText, Send, ShoppingBag, Trash2 } from 'lucide-react';
+import {
+  deleteOrder,
+  deliverOrder,
+  getOrderContractPdfUrl,
+  updateOrderStatus,
+} from '../../api/client';
 import type { Order, OrderStatus, StoreSettings } from '../../types/store';
 import { buildOrderSummaryText, formatMoney } from '../../utils/cartDeals';
 
@@ -19,6 +24,8 @@ const STATUS_BADGE: Record<OrderStatus, string> = {
 
 export const OrdersTab: React.FC<OrdersTabProps> = ({ orders, settings, onRefresh }) => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [deliveringId, setDeliveringId] = useState<string | null>(null);
+  const [deliveryFeedback, setDeliveryFeedback] = useState<Record<string, string>>({});
 
   const handleStatusChange = async (id: string, status: OrderStatus) => {
     await updateOrderStatus(id, status);
@@ -29,6 +36,34 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ orders, settings, onRefres
     if (!window.confirm('Delete this order record?')) return;
     await deleteOrder(id);
     onRefresh();
+  };
+
+  const handleDeliver = async (order: Order) => {
+    if (
+      !window.confirm(
+        `Mark #${order.orderCode} as Delivered, unlock clean download links in the artist's account, and email files to ${order.email}?`
+      )
+    ) {
+      return;
+    }
+    setDeliveringId(order.id);
+    try {
+      const res = await deliverOrder(order.id);
+      setDeliveryFeedback((prev) => ({
+        ...prev,
+        [order.id]: res.emailSent
+          ? `Files unlocked & emailed to ${order.email}`
+          : res.emailNote || 'Order marked delivered & links unlocked.',
+      }));
+      onRefresh();
+    } catch (err) {
+      setDeliveryFeedback((prev) => ({
+        ...prev,
+        [order.id]: err instanceof Error ? err.message : 'Delivery failed.',
+      }));
+    } finally {
+      setDeliveringId(null);
+    }
   };
 
   const handleCopy = (order: Order) => {
@@ -51,7 +86,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ orders, settings, onRefres
 
   if (orders.length === 0) {
     return (
-      <div className="rounded-3xl border border-white/10 bg-[#101015] p-12 text-center">
+      <div className="rounded-3xl border border-white/10 bg-[#101013] p-12 text-center">
         <ShoppingBag className="mx-auto h-8 w-8 text-zinc-500" />
         <h3 className="font-display mt-3 text-base font-bold text-white">No Orders Yet</h3>
         <p className="mt-1 text-xs text-zinc-400">
@@ -66,7 +101,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ orders, settings, onRefres
       {orders.map((order) => (
         <div
           key={order.id}
-          className="rounded-2xl border border-white/10 bg-[#101015] p-4 sm:p-5"
+          className="rounded-2xl border border-white/10 bg-[#101013] p-4 sm:p-5"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -103,10 +138,20 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ orders, settings, onRefres
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
-              <span className="font-mono-tech text-lg font-bold text-white mr-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono-tech text-lg font-bold text-white mr-1">
                 {formatMoney(order.total)}
               </span>
+
+              <button
+                type="button"
+                disabled={deliveringId === order.id}
+                onClick={() => handleDeliver(order)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-zinc-950 hover:bg-zinc-200 disabled:opacity-50 cursor-pointer"
+              >
+                <Send className="h-3.5 w-3.5" />
+                {deliveringId === order.id ? 'Sending...' : 'Deliver Files'}
+              </button>
 
               <select
                 value={order.status}
@@ -121,6 +166,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ orders, settings, onRefres
               </select>
 
               <button
+                type="button"
                 onClick={() => handleCopy(order)}
                 title="Copy order summary"
                 className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-300 hover:text-white cursor-pointer"
@@ -133,6 +179,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ orders, settings, onRefres
               </button>
 
               <button
+                type="button"
                 onClick={() => handleDelete(order.id)}
                 title="Delete order"
                 className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-400 hover:text-rose-400 cursor-pointer"
@@ -142,16 +189,32 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ orders, settings, onRefres
             </div>
           </div>
 
-          {/* Items */}
+          {deliveryFeedback[order.id] && (
+            <div className="mt-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
+              {deliveryFeedback[order.id]}
+            </div>
+          )}
+
+          {/* Items + License PDF */}
           <div className="mt-3 flex flex-wrap gap-2 border-t border-white/10 pt-3">
             {order.items.map((item, idx) => (
-              <span
+              <div
                 key={idx}
-                className="rounded-xl border border-white/10 bg-black/40 px-3 py-1 text-xs text-zinc-200"
+                className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-black/40 px-3 py-1.5 text-xs text-zinc-200"
               >
-                <strong>{item.beatTitle}</strong> • {item.licenseName} (
-                {item.isFreeBogo ? 'FREE BOGO' : formatMoney(item.price)})
-              </span>
+                <span>
+                  <strong>{item.beatTitle}</strong> • {item.licenseName} ({formatMoney(item.price)})
+                </span>
+                <a
+                  href={getOrderContractPdfUrl(order.id, idx, true)}
+                  target="_blank"
+                  rel="noreferrer"
+                  title="Download License Agreement PDF"
+                  className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold text-white hover:bg-white/20"
+                >
+                  <FileText className="h-3 w-3" /> PDF
+                </a>
+              </div>
             ))}
           </div>
 

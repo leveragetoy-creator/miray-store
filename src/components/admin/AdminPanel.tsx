@@ -13,6 +13,7 @@ import {
 import {
   adminLogin,
   adminLogout,
+  clearDemoBeats,
   deleteBeat,
   fetchAdminOverview,
   getAdminToken,
@@ -83,6 +84,25 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
     onStoreUpdated();
   };
 
+  const hasDemoBeats = Boolean(
+    overview?.beats.some(
+      (b) => b.audioUrl.includes('/demo-') || b.coverUrl.includes('/demo-')
+    )
+  );
+
+  const handleClearDemoBeats = async () => {
+    if (
+      !window.confirm(
+        'Remove all demo beats from the catalog and Supabase Storage? Your own uploaded beats will NOT be touched.'
+      )
+    ) {
+      return;
+    }
+    await clearDemoBeats();
+    await loadOverview();
+    onStoreUpdated();
+  };
+
   if (!token) {
     return (
       <div className="mx-auto max-w-md px-4 py-20">
@@ -143,7 +163,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
           <h1 className="font-display mt-1 text-3xl font-bold text-white">Studio Admin Panel</h1>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {hasDemoBeats && (
+            <button
+              type="button"
+              onClick={handleClearDemoBeats}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2.5 text-xs font-medium text-zinc-300 hover:bg-rose-500/15 hover:border-rose-500/40 hover:text-rose-200 cursor-pointer"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Clear Demo Beats
+            </button>
+          )}
           <button
             onClick={() => setShowCreateModal(true)}
             className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-zinc-950 hover:bg-zinc-200 cursor-pointer"

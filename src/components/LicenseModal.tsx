@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Crown, ExternalLink, Send, ShoppingBag, X } from 'lucide-react';
+import { Check, Crown, ExternalLink, FileText, Send, ShoppingBag, X } from 'lucide-react';
 import { submitOrder } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import type { Beat, LicenseKey, LicenseTier, Order, StoreSettings } from '../types/store';
 import { buildChannelLinks, buildOrderSummaryText, formatMoney } from '../utils/cartDeals';
+import { ContractPreviewModal } from './ContractPreviewModal';
 
 interface LicenseModalProps {
   beat: Beat | null;
@@ -27,6 +28,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
   const [selectedLease, setSelectedLease] = useState<Exclude<LicenseKey, 'exclusive'>>(
     (beat && isInCart(beat.id)?.licenseKey) || 'stems'
   );
+  const [previewContractKey, setPreviewContractKey] = useState<LicenseKey | null>(null);
 
   // Exclusive offer form state
   const [artistName, setArtistName] = useState(user?.artistName || '');
@@ -227,15 +229,24 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
               })}
             </div>
 
-            <button
-              type="button"
-              onClick={handleAddLease}
-              className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-white py-3 text-sm font-bold text-zinc-950 transition-all hover:bg-zinc-200 cursor-pointer"
-            >
-              <ShoppingBag className="h-4 w-4" />
-              Add {leaseTiers.find((t) => t.key === selectedLease)?.name} to Cart (
-              {formatMoney(beat.prices[selectedLease] ?? 29.99)})
-            </button>
+            <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+              <button
+                type="button"
+                onClick={() => setPreviewContractKey(selectedLease)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-4 py-3 text-xs font-semibold text-zinc-200 hover:bg-white/10 cursor-pointer"
+              >
+                <FileText className="h-4 w-4" /> Preview Contract
+              </button>
+              <button
+                type="button"
+                onClick={handleAddLease}
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-white py-3 text-sm font-bold text-zinc-950 transition-all hover:bg-zinc-200 cursor-pointer"
+              >
+                <ShoppingBag className="h-4 w-4" />
+                Add {leaseTiers.find((t) => t.key === selectedLease)?.name} to Cart (
+                {formatMoney(beat.prices[selectedLease] ?? 29.99)})
+              </button>
+            </div>
           </div>
         ) : submittedOrder ? (
           <div className="mt-5 space-y-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-5">
@@ -375,6 +386,12 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
           </form>
         )}
       </div>
+
+      <ContractPreviewModal
+        licenseKey={previewContractKey}
+        beatId={beat.id}
+        onClose={() => setPreviewContractKey(null)}
+      />
     </div>
   );
 };

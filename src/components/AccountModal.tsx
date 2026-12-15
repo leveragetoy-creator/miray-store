@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { LogOut, ShoppingBag, User as UserIcon, X } from 'lucide-react';
-import { fetchMyOrders } from '../api/client';
+import { Download, FileText, LogOut, ShoppingBag, User as UserIcon, X } from 'lucide-react';
+import { fetchMyOrders, getOrderContractPdfUrl } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import type { Order } from '../types/store';
 import { formatMoney } from '../utils/cartDeals';
@@ -34,7 +34,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({ open, onClose, onSig
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-white/10 bg-[#111114] p-6 shadow-2xl"
+        className="relative max-h-[88vh] w-full max-w-xl overflow-y-auto rounded-3xl border border-white/10 bg-[#111114] p-6 shadow-2xl"
       >
         <button
           type="button"
@@ -54,8 +54,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({ open, onClose, onSig
               {user.artistName}
             </h3>
             <p className="truncate text-xs text-zinc-400">
-              {user.email}
-              {user.socialHandle ? ` • ${user.socialHandle}` : ''}
+              {user.email || user.socialHandle}
+              {user.email && user.socialHandle ? ` • ${user.socialHandle}` : ''}
             </p>
           </div>
         </div>
@@ -63,7 +63,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({ open, onClose, onSig
         <div className="mt-6">
           <div className="mb-3 flex items-center justify-between">
             <h4 className="font-mono-tech text-xs tracking-wider text-zinc-400 uppercase">
-              Your Orders &amp; Offers ({orders.length})
+              Your Orders, Files &amp; Licenses ({orders.length})
             </h4>
           </div>
 
@@ -75,34 +75,97 @@ export const AccountModal: React.FC<AccountModalProps> = ({ open, onClose, onSig
               <p className="mt-2 text-xs text-zinc-400">You have not placed any orders yet.</p>
             </div>
           ) : (
-            <div className="space-y-2.5">
-              {orders.map((order) => (
-                <div
-                  key={order.id}
-                  className="rounded-2xl border border-white/10 bg-black/35 p-3.5 text-xs"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono-tech font-bold text-white">#{order.orderCode}</span>
-                    <span className="rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-[10px] uppercase text-zinc-300">
-                      {order.status}
-                    </span>
+            <div className="space-y-3">
+              {orders.map((order) => {
+                const isUnlocked = order.status === 'paid' || order.status === 'delivered';
+                return (
+                  <div
+                    key={order.id}
+                    className="rounded-2xl border border-white/10 bg-black/35 p-4 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono-tech font-bold text-white">
+                        #{order.orderCode}
+                      </span>
+                      <span
+                        className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                          isUnlocked
+                            ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
+                            : 'border-white/15 bg-white/5 text-zinc-300'
+                        }`}
+                      >
+                        {order.status}
+                      </span>
+                    </div>
+
+                    <div className="mt-3 space-y-2.5">
+                      {order.items.map((it, idx) => (
+                        <div
+                          key={idx}
+                          className="rounded-xl border border-white/10 bg-[#141417] p-3"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <p className="font-semibold text-white">{it.beatTitle}</p>
+                              <p className="text-[11px] text-zinc-400">{it.licenseName}</p>
+                            </div>
+                            <span className="font-mono-tech font-semibold text-white">
+                              {formatMoney(it.price)}
+                            </span>
+                          </div>
+
+                          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                            <a
+                              href={getOrderContractPdfUrl(order.id, idx, false)}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 hover:bg-white/10"
+                            >
+                              <FileText className="h-3 w-3" /> License PDF
+                            </a>
+
+                            {isUnlocked && it.downloads?.mp3Url && (
+                              <a
+                                href={it.downloads.mp3Url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-bold text-zinc-950 hover:bg-zinc-200"
+                              >
+                                <Download className="h-3 w-3" /> Untagged MP3
+                              </a>
+                            )}
+                            {isUnlocked && it.downloads?.wavUrl && (
+                              <a
+                                href={it.downloads.wavUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-bold text-zinc-950 hover:bg-zinc-200"
+                              >
+                                <Download className="h-3 w-3" /> 24-Bit WAV
+                              </a>
+                            )}
+                            {isUnlocked && it.downloads?.stemsUrl && (
+                              <a
+                                href={it.downloads.stemsUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-bold text-zinc-950 hover:bg-zinc-200"
+                              >
+                                <Download className="h-3 w-3" /> Stems ZIP
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="mt-3 flex justify-between border-t border-white/10 pt-2 font-mono-tech text-white font-semibold">
+                      <span>Total</span>
+                      <span>{formatMoney(order.total)}</span>
+                    </div>
                   </div>
-                  <div className="mt-2 space-y-1 text-zinc-300">
-                    {order.items.map((it, idx) => (
-                      <div key={idx} className="flex justify-between">
-                        <span>
-                          {it.beatTitle} ({it.licenseName})
-                        </span>
-                        <span className="font-mono-tech">{formatMoney(it.price)}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="mt-2 flex justify-between border-t border-white/10 pt-2 font-mono-tech text-white font-semibold">
-                    <span>Total</span>
-                    <span>{formatMoney(order.total)}</span>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

@@ -33,10 +33,13 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
 
-  const handlePriceChange = (key: string, val: string) => {
-    const num = Number(val);
+  const handleLicenseFieldChange = (
+    key: string,
+    field: keyof LicenseTier,
+    val: string | number | string[]
+  ) => {
     setLicenseList((prev) =>
-      prev.map((l) => (l.key === key ? { ...l, price: Number.isFinite(num) ? num : 0 } : l))
+      prev.map((l) => (l.key === key ? { ...l, [field]: val } : l))
     );
   };
 
@@ -79,12 +82,23 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       <div className="rounded-3xl border border-white/10 bg-[#101013] p-6 space-y-4">
         <h3 className="font-display text-lg font-bold text-white">Storefront Branding</h3>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div>
             <label className="mb-1 block text-xs font-medium text-zinc-300">Store Name</label>
             <input
               value={form.storeName}
               onChange={(e) => setForm({ ...form, storeName: e.target.value })}
+              className={inputClass}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-300">
+              Producer Legal Name (for PDF Contracts)
+            </label>
+            <input
+              value={form.producerLegalName || ''}
+              onChange={(e) => setForm({ ...form, producerLegalName: e.target.value })}
+              placeholder="e.g. MIRAY / Your Full Name"
               className={inputClass}
             />
           </div>
@@ -299,26 +313,134 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         </div>
       </div>
 
-      {/* Default License Tier Prices */}
-      <div className="rounded-3xl border border-white/10 bg-[#101013] p-6 space-y-4">
-        <h3 className="font-display text-lg font-bold text-white">Default License Prices (USD)</h3>
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-          {licenseList
-            .filter((l) => l.key !== 'exclusive')
-            .map((tier) => (
-              <div key={tier.key}>
-                <label className="mb-1 block text-xs font-medium text-zinc-300">
-                  {tier.name}
+      {/* Full License Tiers & Contract Terms Editor */}
+      <div className="rounded-3xl border border-white/10 bg-[#101013] p-6 space-y-5">
+        <div>
+          <h3 className="font-display text-lg font-bold text-white">
+            License Tiers, Prices &amp; PDF Contract Terms
+          </h3>
+          <p className="mt-1 text-xs text-zinc-400">
+            Changes here update both the storefront pricing cards and the generated PDF license agreements automatically.
+          </p>
+        </div>
+
+        <div className="space-y-4">
+          {licenseList.map((tier) => (
+            <div
+              key={tier.key}
+              className="rounded-2xl border border-white/10 bg-black/35 p-4 space-y-3"
+            >
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-zinc-400">
+                    Tier Name ({tier.key.toUpperCase()})
+                  </label>
+                  <input
+                    value={tier.name}
+                    onChange={(e) => handleLicenseFieldChange(tier.key, 'name', e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-zinc-400">Badge</label>
+                  <input
+                    value={tier.badge}
+                    onChange={(e) => handleLicenseFieldChange(tier.key, 'badge', e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+                {tier.key !== 'exclusive' ? (
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-zinc-400">
+                      Default Price (USD)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={tier.price ?? 0}
+                      onChange={(e) => {
+                        const n = Number(e.target.value);
+                        handleLicenseFieldChange(tier.key, 'price', Number.isFinite(n) ? n : 0);
+                      }}
+                      className={`${inputClass} font-mono-tech`}
+                    />
+                  </div>
+                ) : (
+                  <div className="flex items-end pb-2 text-xs text-zinc-500 font-mono-tech">
+                    Negotiated Offer (1 of 1)
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-zinc-400">Format</label>
+                  <input
+                    value={tier.format}
+                    onChange={(e) => handleLicenseFieldChange(tier.key, 'format', e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-zinc-400">
+                    Streams Cap
+                  </label>
+                  <input
+                    value={tier.streamsCap}
+                    onChange={(e) =>
+                      handleLicenseFieldChange(tier.key, 'streamsCap', e.target.value)
+                    }
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-zinc-400">
+                    Music Videos
+                  </label>
+                  <input
+                    value={tier.musicVideos}
+                    onChange={(e) =>
+                      handleLicenseFieldChange(tier.key, 'musicVideos', e.target.value)
+                    }
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-zinc-400">
+                    Radio / Live Rights
+                  </label>
+                  <input
+                    value={tier.radioRights}
+                    onChange={(e) =>
+                      handleLicenseFieldChange(tier.key, 'radioRights', e.target.value)
+                    }
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-zinc-400">
+                  Bullet Features (one per line)
                 </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={tier.price ?? 0}
-                  onChange={(e) => handlePriceChange(tier.key, e.target.value)}
-                  className={`${inputClass} font-mono-tech`}
+                <textarea
+                  rows={2}
+                  value={tier.features.join('\n')}
+                  onChange={(e) =>
+                    handleLicenseFieldChange(
+                      tier.key,
+                      'features',
+                      e.target.value
+                        .split('\n')
+                        .map((s) => s.trim())
+                        .filter(Boolean)
+                    )
+                  }
+                  className={inputClass}
                 />
               </div>
-            ))}
+            </div>
+          ))}
         </div>
       </div>
 

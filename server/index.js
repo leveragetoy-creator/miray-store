@@ -21,9 +21,11 @@ import {
   sanitizeAdminAuthConfig,
   sanitizeGuestSettings,
   sanitizePublicAuthProviders,
+  sanitizePublicBeat,
   sanitizePublicSettings,
   sanitizeUser,
 } from './storage.js';
+import { buildContractData, generateLicensePdfBuffer } from './contracts.js';
 import {
   deleteMediaFromSupabase,
   uploadBufferToSupabase,
@@ -381,29 +383,16 @@ async function validateRealEmail(rawEmail) {
   }
 }
 
-async function sendVerificationEmail(store, toEmail, artistName, code) {
+async function sendStoreEmail(store, { to, recipientName = '', subject, text, html }) {
   const cfg = resolveAuthConfig(store);
-  const subject = `${code} — Your ${store.settings.storeName} verification code`;
-  const text = `Hi ${artistName},\n\nYour 5-digit verification code for ${store.settings.storeName} is: ${code}\n\nThis code expires in 10 minutes.\n`;
-  const html = `
-      <div style="background:#0A0A0B;color:#F4F4F5;padding:32px;font-family:Inter,system-ui,sans-serif;border-radius:16px;">
-        <p style="font-size:12px;letter-spacing:2px;color:#A1A1AA;text-transform:uppercase;margin:0 0 12px;">${store.settings.storeName}</p>
-        <h2 style="margin:0 0 12px;font-size:22px;color:#FFFFFF;">Verify your email</h2>
-        <p style="margin:0 0 20px;font-size:14px;color:#D4D4D8;">Hi ${artistName}, enter this 5-digit code on the site to finish creating your account:</p>
-        <div style="display:inline-block;padding:14px 28px;border:1px solid #27272A;border-radius:12px;background:#141417;font-family:monospace;font-size:28px;font-weight:700;letter-spacing:8px;color:#FFFFFF;">
-          ${code}
-        </div>
-        <p style="margin:20px 0 0;font-size:12px;color:#71717A;">This code expires in 10 minutes.</p>
-      </div>
-    `;
 
-  // 1. HTTPS Webhook Relay (e.g. Google Apps Script over HTTPS 443 — works on Render Free!)
+  // 1. HTTPS Webhook Relay (Google Apps Script over HTTPS 443 — works on Render Free!)
   if (cfg.emailWebhookUrl) {
     const res = await fetch(cfg.emailWebhookUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        to: toEmail,
+        to,
         subject,
         text,
         html,
@@ -418,7 +407,7 @@ async function sendVerificationEmail(store, toEmail, artistName, code) {
     return { deliveryMode: 'email' };
   }
 
-  // 2. Brevo HTTPS API over port 443 (works on Render Free!)
+  // 2. Brevo HTTPS API over port 443
   if (cfg.brevoApiKey) {
     const senderEmail = cfg.smtpUser || store.settings.contactEmail || 'noreply@miraystore.com';
     const res = await fetch('https://api.brevo.com/v3/smtp/email', {
@@ -429,7 +418,7 @@ async function sendVerificationEmail(store, toEmail, artistName, code) {
       },
       body: JSON.stringify({
         sender: { name: store.settings.storeName, email: senderEmail },
-        to: [{ email: toEmail, name: artistName }],
+        to: [{ email: to, name: recipientName || to }],
         subject,
         textContent: text,
         htmlContent: html,
@@ -443,13 +432,10 @@ async function sendVerificationEmail(store, toEmail, artistName, code) {
     return { deliveryMode: 'email' };
   }
 
-  // 3. Direct SMTP (works locally & on paid hosts; Render Free blocks outbound 25/465/587)
+  // 3. Direct SMTP
   const smtpReady = Boolean(cfg.smtpHost && cfg.smtpUser && cfg.smtpPass);
   if (!smtpReady) {
-    console.log(
-      `[MIRAY STORE AUTH] Local dev 5-digit verification code for ${toEmail}: ${code}`
-    );
-    return { deliveryMode: 'local_preview', devCode: code };
+    return { deliveryMode: 'local_preview' };
   }
 
   const transporter = nodemailer.createTransport({
@@ -469,7 +455,7 @@ async function sendVerificationEmail(store, toEmail, artistName, code) {
   try {
     await transporter.sendMail({
       from: fromAddress,
-      to: toEmail,
+      to,
       subject,
       text,
       html,
@@ -479,11 +465,68 @@ async function sendVerificationEmail(store, toEmail, artistName, code) {
     const msg = err instanceof Error ? err.message : String(err);
     if (/timeout|ETIMEDOUT|ECONNREFUSED|ESOCKET/i.test(msg)) {
       throw new Error(
-        'SMTP port 465/587 is blocked by Render Free firewall. Add EMAIL_WEBHOOK_URL (HTTPS Gmail Script) in Render Environment to send emails over HTTPS.'
+        'SMTP port 465/587 is blocked by Render Free firewall. Add EMAIL_WEBHOOK_URL in Render Environment.'
       );
     }
     throw err;
   }
+}
+
+async function sendVerificationEmail(store, toEmail, artistName, code) {
+  const subject = `${code} — Your ${store.settings.storeName} verification code`;
+  const text = `Hi ${artistName},\n\nYour 5-digit verification code for ${store.settings.storeName} is: ${code}\n\nThis code expires in 10 minutes.\n`;
+  const html = `
+      <div style="background:#0A0A0B;color:#F4F4F5;padding:32px;font-family:Inter,system-ui,sans-serif;border-radius:16px;">
+        <p style="font-size:12px;letter-spacing:2px;color:#A1A1AA;text-transform:uppercase;margin:0 0 12px;">${store.settings.storeName}</p>
+        <h2 style="margin:0 0 12px;font-size:22px;color:#FFFFFF;">Verify your email</h2>
+        <p style="margin:0 0 20px;font-size:14px;color:#D4D4D8;">Hi ${artistName}, enter this 5-digit code on the site to finish creating your account:</p>
+        <div style="display:inline-block;padding:14px 28px;border:1px solid #27272A;border-radius:12px;background:#141417;font-family:monospace;font-size:28px;font-weight:700;letter-spacing:8px;color:#FFFFFF;">
+          ${code}
+        </div>
+        <p style="margin:20px 0 0;font-size:12px;color:#71717A;">This code expires in 10 minutes.</p>
+      </div>
+    `;
+
+  const result = await sendStoreEmail(store, {
+    to: toEmail,
+    recipientName: artistName,
+    subject,
+    text,
+    html,
+  });
+
+  if (result.deliveryMode === 'local_preview') {
+    console.log(
+      `[MIRAY STORE AUTH] Local dev 5-digit verification code for ${toEmail}: ${code}`
+    );
+    return { deliveryMode: 'local_preview', devCode: code };
+  }
+  return result;
+}
+
+function getUnlockedDownloadsForOrderItem(item, beats) {
+  const beat = beats.find((b) => b.id === item.beatId);
+  const links = beat?.deliveryLinks || {};
+  const key = item.licenseKey;
+  const out = {};
+  if (links.mp3Url) out.mp3Url = links.mp3Url;
+  if (key !== 'mp3' && links.wavUrl) out.wavUrl = links.wavUrl;
+  if ((key === 'stems' || key === 'unlimited' || key === 'exclusive') && links.stemsUrl) {
+    out.stemsUrl = links.stemsUrl;
+  }
+  return out;
+}
+
+function enrichOrderWithDownloads(order, beats) {
+  const unlocked = order.status === 'paid' || order.status === 'delivered';
+  return {
+    ...order,
+    items: (order.items || []).map((item, idx) => ({
+      ...item,
+      itemIndex: idx,
+      downloads: unlocked ? getUnlockedDownloadsForOrderItem(item, beats) : undefined,
+    })),
+  };
 }
 
 function verifyTelegramWidgetHash(data, botToken) {
@@ -850,12 +893,126 @@ app.get('/api/auth/me', requireUser, (req, res) => {
 
 app.get('/api/auth/orders', requireUser, (req, res) => {
   const store = readStore();
-  const userOrders = store.orders.filter(
-    (o) =>
-      o.userId === req.user.id ||
-      (req.user.email && o.email && o.email.toLowerCase() === req.user.email.toLowerCase())
-  );
+  const userOrders = store.orders
+    .filter(
+      (o) =>
+        o.userId === req.user.id ||
+        (req.user.email && o.email && o.email.toLowerCase() === req.user.email.toLowerCase())
+    )
+    .map((o) => enrichOrderWithDownloads(o, store.beats));
   return res.json({ orders: userOrders });
+});
+
+// ==================== LICENSE CONTRACTS (PREVIEW & PDF) ====================
+
+app.get('/api/contracts/preview', (req, res) => {
+  const store = readStore();
+  const licenseKey = String(req.query.licenseKey || 'mp3');
+  const beatId = String(req.query.beatId || '');
+  const license = store.licenses.find((l) => l.key === licenseKey) || store.licenses[0];
+  const beat = beatId ? store.beats.find((b) => b.id === beatId) : null;
+  const priceOverride =
+    beat && license.key !== 'exclusive' ? beat.prices?.[license.key] : license.price;
+
+  const contract = buildContractData({
+    settings: sanitizePublicSettings(store.settings),
+    license,
+    beat,
+    priceOverride,
+    isSample: true,
+  });
+  return res.json({ contract });
+});
+
+app.get('/api/contracts/preview.pdf', async (req, res) => {
+  const store = readStore();
+  const licenseKey = String(req.query.licenseKey || 'mp3');
+  const beatId = String(req.query.beatId || '');
+  const license = store.licenses.find((l) => l.key === licenseKey) || store.licenses[0];
+  const beat = beatId ? store.beats.find((b) => b.id === beatId) : null;
+  const priceOverride =
+    beat && license.key !== 'exclusive' ? beat.prices?.[license.key] : license.price;
+
+  try {
+    const pdfBuffer = await generateLicensePdfBuffer({
+      settings: sanitizePublicSettings(store.settings),
+      license,
+      beat,
+      priceOverride,
+      isSample: true,
+    });
+    const safeName = `${license.key}-sample-license.pdf`.replace(/[^a-z0-9._-]/gi, '_');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+    return res.send(pdfBuffer);
+  } catch (err) {
+    return res.status(500).json({ error: err instanceof Error ? err.message : 'PDF error' });
+  }
+});
+
+app.get('/api/orders/:orderId/contract/:itemIndex.pdf', async (req, res) => {
+  const store = readStore();
+  const authHeader = req.headers.authorization || '';
+  const bearerToken = authHeader.startsWith('Bearer ')
+    ? authHeader.slice(7).trim()
+    : String(req.query.token || '').trim();
+
+  const isAdmin = Boolean(bearerToken && activeTokens.has(bearerToken));
+  const authedUser = !isAdmin && bearerToken
+    ? (() => {
+        const uid = verifyUserToken(bearerToken, store.authSecret);
+        return uid ? store.users.find((u) => u.id === uid) || null : null;
+      })()
+    : null;
+
+  if (!isAdmin && !authedUser) {
+    return res.status(401).json({ error: 'Unauthorized to download contract PDF.' });
+  }
+
+  const order = store.orders.find((o) => o.id === req.params.orderId);
+  if (!order) {
+    return res.status(404).json({ error: 'Order not found.' });
+  }
+
+  if (
+    !isAdmin &&
+    order.userId !== authedUser.id &&
+    (!authedUser.email || order.email.toLowerCase() !== authedUser.email.toLowerCase())
+  ) {
+    return res.status(403).json({ error: 'Forbidden.' });
+  }
+
+  const idx = Number(req.params.itemIndex);
+  const item = Number.isInteger(idx) ? order.items?.[idx] : null;
+  if (!item) {
+    return res.status(404).json({ error: 'Order item not found.' });
+  }
+
+  const license = store.licenses.find((l) => l.key === item.licenseKey) || store.licenses[0];
+  const beat = store.beats.find((b) => b.id === item.beatId) || {
+    title: item.beatTitle,
+    bpm: 140,
+    musicalKey: 'N/A',
+    genre: 'Instrumental',
+  };
+
+  try {
+    const pdfBuffer = await generateLicensePdfBuffer({
+      settings: sanitizePublicSettings(store.settings),
+      license,
+      beat,
+      order,
+      priceOverride: item.price,
+      isSample: false,
+    });
+    const safeTitle = String(item.beatTitle || 'beat').replace(/[^a-z0-9]+/gi, '_');
+    const filename = `MIRAY_${order.orderCode}_${safeTitle}_${license.key}.pdf`;
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    return res.send(pdfBuffer);
+  } catch (err) {
+    return res.status(500).json({ error: err instanceof Error ? err.message : 'PDF generation failed' });
+  }
 });
 
 // ==================== PUBLIC ROUTES ====================
@@ -873,7 +1030,8 @@ app.get('/api/store', (req, res) => {
   const authedUser = extractAuthenticatedUser(req, store);
   const publicBeats = store.beats
     .filter((b) => b.status !== 'draft')
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .map(sanitizePublicBeat);
 
   res.json({
     settings: authedUser
@@ -1079,6 +1237,13 @@ app.post(
           : null,
     };
 
+    const parsedDelivery = parseJsonSafe(body.deliveryLinks, {});
+    const deliveryLinks = {
+      mp3Url: String(parsedDelivery?.mp3Url || '').trim(),
+      wavUrl: String(parsedDelivery?.wavUrl || '').trim(),
+      stemsUrl: String(parsedDelivery?.stemsUrl || '').trim(),
+    };
+
     const uploadedAudioUrl = await persistUploadedFile(audioFile, 'audio');
     const coverUrl = coverFile
       ? await persistUploadedFile(coverFile, 'covers')
@@ -1098,6 +1263,7 @@ app.post(
       coverUrl,
       waveform: normalizeWaveform(body.waveform),
       prices,
+      deliveryLinks,
       featured: body.featured === 'true' || body.featured === true,
       freeDownload: body.freeDownload === 'true' || body.freeDownload === true,
       status: ['active', 'sold', 'draft'].includes(body.status) ? body.status : 'active',
@@ -1170,6 +1336,15 @@ app.put(
           }
         : existing.prices;
 
+      const parsedDelivery = parseJsonSafe(body.deliveryLinks, null);
+      const deliveryLinks = parsedDelivery
+        ? {
+            mp3Url: String(parsedDelivery.mp3Url || '').trim(),
+            wavUrl: String(parsedDelivery.wavUrl || '').trim(),
+            stemsUrl: String(parsedDelivery.stemsUrl || '').trim(),
+          }
+        : existing.deliveryLinks || { mp3Url: '', wavUrl: '', stemsUrl: '' };
+
       updatedBeat = {
         ...existing,
         title: body.title ? String(body.title).trim() : existing.title,
@@ -1184,6 +1359,7 @@ app.put(
         coverUrl: uploadedCoverUrl || existing.coverUrl,
         waveform: body.waveform ? normalizeWaveform(body.waveform) : existing.waveform,
         prices,
+        deliveryLinks,
         featured:
           body.featured !== undefined
             ? body.featured === 'true' || body.featured === true
@@ -1229,6 +1405,134 @@ app.delete('/api/beats/:id', requireAdmin, async (req, res) => {
     return res.status(404).json({ error: 'Beat not found.' });
   }
   return res.json({ ok: true, id });
+});
+
+app.delete('/api/admin/demo-beats', requireAdmin, async (_req, res) => {
+  let removedCount = 0;
+  await mutateStore((store) => {
+    const keep = [];
+    const removed = [];
+    for (const beat of store.beats) {
+      const isDemo =
+        String(beat.audioUrl || '').includes('/demo-') ||
+        String(beat.coverUrl || '').includes('/demo-');
+      if (isDemo) {
+        removed.push(beat);
+      } else {
+        keep.push(beat);
+      }
+    }
+    store.beats = keep;
+    removedCount = removed.length;
+    for (const b of removed) {
+      cleanupUploadIfUnused(b.audioUrl, store.beats);
+      cleanupUploadIfUnused(b.coverUrl, store.beats);
+    }
+    return store;
+  });
+  return res.json({ ok: true, removedCount });
+});
+
+app.post('/api/orders/:id/deliver', requireAdmin, async (req, res) => {
+  const { id } = req.params;
+  const customNote = String(req.body?.note || '').trim();
+  const store = readStore();
+  const order = store.orders.find((o) => o.id === id);
+  if (!order) {
+    return res.status(404).json({ error: 'Order not found.' });
+  }
+
+  const origin = getRequestOrigin(req);
+  const itemLinesHtml = order.items
+    .map((item) => {
+      const dl = getUnlockedDownloadsForOrderItem(item, store.beats);
+      const linksHtml = [
+        dl.mp3Url
+          ? `<a href="${dl.mp3Url}" style="display:inline-block;margin:4px 8px 4px 0;padding:8px 14px;background:#ffffff;color:#09090b;text-decoration:none;border-radius:8px;font-weight:700;font-size:12px;">Download Untagged MP3</a>`
+          : '',
+        dl.wavUrl
+          ? `<a href="${dl.wavUrl}" style="display:inline-block;margin:4px 8px 4px 0;padding:8px 14px;background:#ffffff;color:#09090b;text-decoration:none;border-radius:8px;font-weight:700;font-size:12px;">Download 24-Bit WAV</a>`
+          : '',
+        dl.stemsUrl
+          ? `<a href="${dl.stemsUrl}" style="display:inline-block;margin:4px 8px 4px 0;padding:8px 14px;background:#ffffff;color:#09090b;text-decoration:none;border-radius:8px;font-weight:700;font-size:12px;">Download Trackout Stems</a>`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('');
+
+      return `
+        <div style="margin:14px 0;padding:16px;border:1px solid #27272A;border-radius:12px;background:#141417;">
+          <div style="font-size:15px;font-weight:700;color:#FFFFFF;">${item.beatTitle}</div>
+          <div style="font-size:12px;color:#A1A1AA;margin-top:4px;">License: ${item.licenseName}</div>
+          <div style="margin-top:12px;">${linksHtml || '<span style="font-size:12px;color:#A1A1AA;">Files attached / sent directly by producer.</span>'}</div>
+        </div>
+      `;
+    })
+    .join('');
+
+  const itemLinesText = order.items
+    .map((item) => {
+      const dl = getUnlockedDownloadsForOrderItem(item, store.beats);
+      const urls = [
+        dl.mp3Url ? `MP3: ${dl.mp3Url}` : '',
+        dl.wavUrl ? `WAV: ${dl.wavUrl}` : '',
+        dl.stemsUrl ? `Stems: ${dl.stemsUrl}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n  ');
+      return `• ${item.beatTitle} [${item.licenseName}]\n  ${urls || 'Check your account or producer DM'}`;
+    })
+    .join('\n\n');
+
+  const subject = `Your Beat Files & License PDF — Order #${order.orderCode} (${store.settings.storeName})`;
+  const text = `Hi ${order.artistName},\n\nThank you for your order #${order.orderCode} at ${store.settings.storeName}!\n\n${itemLinesText}\n\nYou can also sign in at ${origin} and open your account to download your personalized License Agreement PDF and files anytime.\n${customNote ? `\nNote from producer: ${customNote}\n` : ''}`;
+  const html = `
+    <div style="background:#0A0A0B;color:#F4F4F5;padding:32px;font-family:Inter,system-ui,sans-serif;border-radius:16px;">
+      <p style="font-size:11px;letter-spacing:2px;color:#A1A1AA;text-transform:uppercase;margin:0 0 8px;">${store.settings.storeName} // ORDER #${order.orderCode}</p>
+      <h2 style="margin:0 0 12px;font-size:22px;color:#FFFFFF;">Your Files &amp; License Are Ready</h2>
+      <p style="margin:0 0 18px;font-size:14px;color:#D4D4D8;">Hi ${order.artistName}, thank you for purchasing from ${store.settings.storeName}. Download your clean studio files below:</p>
+      ${itemLinesHtml}
+      ${customNote ? `<p style="margin:16px 0;padding:12px;border-left:2px solid #FFFFFF;background:#141417;font-size:13px;color:#E4E4E7;">${customNote}</p>` : ''}
+      <p style="margin:20px 0 0;font-size:12px;color:#A1A1AA;">Sign in anytime at <a href="${origin}" style="color:#FFFFFF;">${origin}</a> and open your profile to download your signed License Agreement PDF.</p>
+    </div>
+  `;
+
+  let emailSent = false;
+  let emailNote = '';
+  if (order.email) {
+    try {
+      const sendRes = await sendStoreEmail(store, {
+        to: order.email,
+        recipientName: order.artistName,
+        subject,
+        text,
+        html,
+      });
+      emailSent = sendRes.deliveryMode === 'email';
+      if (!emailSent) {
+        emailNote = 'Order marked delivered (no email delivery configured).';
+      }
+    } catch (err) {
+      emailNote = err instanceof Error ? err.message : 'Email send failed';
+    }
+  }
+
+  let updatedOrder = null;
+  await mutateStore((s) => {
+    const target = s.orders.find((o) => o.id === id);
+    if (target) {
+      target.status = 'delivered';
+      target.deliveredAt = new Date().toISOString();
+      updatedOrder = target;
+    }
+    return s;
+  });
+
+  return res.json({
+    order: updatedOrder,
+    emailSent,
+    emailNote,
+  });
 });
 
 app.patch('/api/orders/:id', requireAdmin, async (req, res) => {

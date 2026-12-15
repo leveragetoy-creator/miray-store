@@ -48,6 +48,12 @@ export interface BeatPrices {
   exclusive: number | null;
 }
 
+export interface DeliveryLinks {
+  mp3Url?: string;
+  wavUrl?: string;
+  stemsUrl?: string;
+}
+
 export interface Beat {
   id: string;
   title: string;
@@ -62,6 +68,7 @@ export interface Beat {
   coverUrl: string;
   waveform: number[];
   prices: BeatPrices;
+  deliveryLinks?: DeliveryLinks;
   featured: boolean;
   freeDownload: boolean;
   status: BeatStatus;
@@ -85,6 +92,7 @@ export interface LicenseTier {
 
 export interface StoreSettings {
   storeName: string;
+  producerLegalName?: string;
   tagline: string;
   bio: string;
   location: string;
@@ -119,6 +127,26 @@ export interface OrderItem {
   licenseName: string;
   price: number;
   isFreeBogo: boolean;
+  itemIndex?: number;
+  downloads?: DeliveryLinks;
+}
+
+export interface ContractData {
+  isSample: boolean;
+  isExclusive: boolean;
+  agreementTitle: string;
+  agreementCode: string;
+  effectiveDate: string;
+  licensorName: string;
+  producerBrand: string;
+  licensorEmail: string;
+  licenseeName: string;
+  licenseeEmail: string;
+  beatTitle: string;
+  beatMeta: string;
+  licenseName: string;
+  feeDisplay: string;
+  clauses: Array<{ title: string; body: string }>;
 }
 
 export interface Order {

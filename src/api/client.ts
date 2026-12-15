@@ -2,6 +2,8 @@ import type {
   AdminAuthConfig,
   AdminOverviewData,
   Beat,
+  ContractData,
+  LicenseKey,
   LicenseTier,
   Order,
   OrderItem,
@@ -263,6 +265,52 @@ export async function deleteOrder(id: string): Promise<void> {
     headers: adminAuthHeaders(),
   });
   await handleJson<{ ok: boolean }>(res);
+}
+
+export async function deliverOrder(
+  id: string,
+  note = ''
+): Promise<{ order: Order; emailSent: boolean; emailNote: string }> {
+  const res = await fetch(`/api/orders/${encodeURIComponent(id)}/deliver`, {
+    method: 'POST',
+    headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ note }),
+  });
+  return handleJson<{ order: Order; emailSent: boolean; emailNote: string }>(res);
+}
+
+export async function clearDemoBeats(): Promise<{ ok: boolean; removedCount: number }> {
+  const res = await fetch('/api/admin/demo-beats', {
+    method: 'DELETE',
+    headers: adminAuthHeaders(),
+  });
+  return handleJson<{ ok: boolean; removedCount: number }>(res);
+}
+
+export async function fetchContractPreview(
+  licenseKey: LicenseKey,
+  beatId?: string
+): Promise<{ contract: ContractData }> {
+  const qs = new URLSearchParams({ licenseKey });
+  if (beatId) qs.set('beatId', beatId);
+  const res = await fetch(`/api/contracts/preview?${qs.toString()}`);
+  return handleJson<{ contract: ContractData }>(res);
+}
+
+export function getSampleContractPdfUrl(licenseKey: LicenseKey, beatId?: string): string {
+  const qs = new URLSearchParams({ licenseKey });
+  if (beatId) qs.set('beatId', beatId);
+  return `/api/contracts/preview.pdf?${qs.toString()}`;
+}
+
+export function getOrderContractPdfUrl(
+  orderId: string,
+  itemIndex: number,
+  asAdmin = false
+): string {
+  const token = asAdmin ? getAdminToken() : getUserToken();
+  const qs = token ? `?token=${encodeURIComponent(token)}` : '';
+  return `/api/orders/${encodeURIComponent(orderId)}/contract/${itemIndex}.pdf${qs}`;
 }
 
 export async function updateStoreSettings(payload: {

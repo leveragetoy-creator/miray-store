@@ -54,6 +54,11 @@ export const BeatFormModal: React.FC<BeatFormModalProps> = ({
     String(beat?.prices.unlimited ?? licenses.find((l) => l.key === 'unlimited')?.price ?? 199.99)
   );
 
+  // Private post-purchase delivery URLs (hidden from public storefront until paid/delivered)
+  const [mp3DeliveryUrl, setMp3DeliveryUrl] = useState(beat?.deliveryLinks?.mp3Url || '');
+  const [wavDeliveryUrl, setWavDeliveryUrl] = useState(beat?.deliveryLinks?.wavUrl || '');
+  const [stemsDeliveryUrl, setStemsDeliveryUrl] = useState(beat?.deliveryLinks?.stemsUrl || '');
+
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [coverPreview, setCoverPreview] = useState<string>(beat?.coverUrl || '');
@@ -128,6 +133,14 @@ export const BeatFormModal: React.FC<BeatFormModalProps> = ({
           stems: Number(stemsPrice) || 99.99,
           unlimited: Number(unlimitedPrice) || 199.99,
           exclusive: null,
+        })
+      );
+      fd.append(
+        'deliveryLinks',
+        JSON.stringify({
+          mp3Url: mp3DeliveryUrl.trim(),
+          wavUrl: wavDeliveryUrl.trim(),
+          stemsUrl: stemsDeliveryUrl.trim(),
         })
       );
       fd.append('status', status);
@@ -365,6 +378,38 @@ export const BeatFormModal: React.FC<BeatFormModalProps> = ({
                 value={unlimitedPrice}
                 onChange={(e) => setUnlimitedPrice(e.target.value)}
                 className={`${inputClass} font-mono-tech`}
+              />
+            </div>
+          </div>
+
+          {/* Private Post-Purchase Delivery Links */}
+          <div className="space-y-2.5 rounded-2xl border border-white/10 bg-black/30 p-4">
+            <div>
+              <p className="font-mono-tech text-[11px] font-semibold text-zinc-200 uppercase">
+                Private Delivery Links (Hidden Until Paid)
+              </p>
+              <p className="text-[11px] text-zinc-500">
+                Paste Google Drive / Dropbox / Mega links to clean untagged files. Buyers only unlock links matching their paid license.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 gap-2.5">
+              <input
+                value={mp3DeliveryUrl}
+                onChange={(e) => setMp3DeliveryUrl(e.target.value)}
+                placeholder="Untagged MP3 download URL (optional)"
+                className={inputClass}
+              />
+              <input
+                value={wavDeliveryUrl}
+                onChange={(e) => setWavDeliveryUrl(e.target.value)}
+                placeholder="Untagged 24-Bit WAV download URL (optional)"
+                className={inputClass}
+              />
+              <input
+                value={stemsDeliveryUrl}
+                onChange={(e) => setStemsDeliveryUrl(e.target.value)}
+                placeholder="Trackout Stems ZIP download URL (optional)"
+                className={inputClass}
               />
             </div>
           </div>
