@@ -504,6 +504,52 @@ async function sendVerificationEmail(store, toEmail, artistName, code) {
   return result;
 }
 
+async function sendTelegramMessage(botToken, chatId, text) {
+  const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      chat_id: chatId,
+      text,
+      disable_web_page_preview: true,
+    }),
+    signal: AbortSignal.timeout(10000),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) {
+    throw new Error(data.description || `Telegram API error (${res.status})`);
+  }
+  return data;
+}
+
+async function sendTelegramOrderAlert(store, order, origin) {
+  const cfg = resolveAuthConfig(store);
+  if (!cfg.telegramBotToken || !cfg.telegramAdminChatId) return;
+
+  const header =
+    order.type === 'exclusive_offer'
+      ? `👑 NEW EXCLUSIVE OFFER #${order.orderCode}`
+      : `🔥 NEW BEAT ORDER #${order.orderCode}`;
+
+  const lines = [
+    header,
+    `Store: ${store.settings.storeName}`,
+    '',
+    `Artist: ${order.artistName}`,
+    `Email: ${order.email}`,
+  ];
+  if (order.socialHandle) lines.push(`Handle: ${order.socialHandle}`);
+  lines.push(`Preferred Channel: ${order.contactChannel}`, '', 'Tracks:');
+  for (const item of order.items || []) {
+    lines.push(`• ${item.beatTitle} [${item.licenseName}] — $${Number(item.price || 0).toFixed(2)}`);
+  }
+  lines.push('', `Total: $${Number(order.total || 0).toFixed(2)}`);
+  if (order.notes) lines.push(`Notes: ${order.notes}`);
+  if (origin) lines.push('', `Open Admin: ${origin}`);
+
+  await sendTelegramMessage(cfg.telegramBotToken, cfg.telegramAdminChatId, lines.join('\n'));
+}
+
 function getUnlockedDownloadsForOrderItem(item, beats) {
   const beat = beats.find((b) => b.id === item.beatId);
   const links = beat?.deliveryLinks || {};
@@ -1121,10 +1167,19 @@ app.post('/api/orders', requireUser, async (req, res) => {
     createdAt: new Date().toISOString(),
   };
 
+  let latestStore = null;
   await mutateStore((store) => {
     store.orders.unshift(newOrder);
+    latestStore = store;
     return store;
   });
+
+  // Fire-and-forget instant Telegram alert to producer
+  if (latestStore) {
+    sendTelegramOrderAlert(latestStore, newOrder, getRequestOrigin(req)).catch((err) => {
+      console.warn('[MIRAY STORE TG ALERT] Failed:', err.message);
+    });
+  }
 
   return res.status(201).json({ order: newOrder });
 });
@@ -1630,6 +1685,10 @@ app.put('/api/settings', requireAdmin, async (req, res) => {
           nextAuthConfig.telegramBotToken && String(nextAuthConfig.telegramBotToken).trim()
             ? String(nextAuthConfig.telegramBotToken).trim()
             : curr.telegramBotToken,
+        telegramAdminChatId:
+          nextAuthConfig.telegramAdminChatId !== undefined
+            ? String(nextAuthConfig.telegramAdminChatId).trim()
+            : curr.telegramAdminChatId,
         instagramClientId:
           nextAuthConfig.instagramClientId !== undefined
             ? String(nextAuthConfig.instagramClientId).trim()
@@ -1653,6 +1712,79 @@ app.put('/api/settings', requireAdmin, async (req, res) => {
     authConfig: sanitizeAdminAuthConfig(updatedStore),
     licenses: updatedStore.licenses,
   });
+});
+
+app.post('/api/admin/telegram/detect-chat', requireAdmin, async (_req, res) => {
+  const store = readStore();
+  const cfg = resolveAuthConfig(store);
+  if (!cfg.telegramBotToken) {
+    return res
+      .status(400)
+      .json({ error: 'Telegram Bot Token is not configured yet.' });
+  }
+
+  try {
+    const tgRes = await fetch(
+      `https://api.telegram.org/bot${cfg.telegramBotToken}/getUpdates?limit=20`,
+      { signal: AbortSignal.timeout(10000) }
+    );
+    const data = await tgRes.json();
+    if (!tgRes.ok || !data.ok) {
+      return res.status(400).json({ error: data.description || 'Could not reach Telegram Bot API.' });
+    }
+
+    const updates = Array.isArray(data.result) ? [...data.result].reverse() : [];
+    const latestChat = updates.find((u) => u.message?.chat?.id)?.message?.chat;
+    if (!latestChat?.id) {
+      return res.status(404).json({
+        error: `No messages found yet. Open @${cfg.telegramBotUsername || 'your_bot'} in Telegram, press Start (/start), and click Detect again.`,
+      });
+    }
+
+    const chatId = String(latestChat.id);
+    await mutateStore((s) => {
+      s.authConfig = { ...(s.authConfig || {}), telegramAdminChatId: chatId };
+      return s;
+    });
+
+    await sendTelegramMessage(
+      cfg.telegramBotToken,
+      chatId,
+      `✅ ${store.settings.storeName} order alerts connected!\n\nYou will receive instant Telegram messages here whenever an artist places an order or submits an Exclusive offer.`
+    );
+
+    return res.json({
+      ok: true,
+      chatId,
+      username: latestChat.username ? `@${latestChat.username}` : latestChat.first_name || '',
+    });
+  } catch (err) {
+    return res
+      .status(500)
+      .json({ error: err instanceof Error ? err.message : 'Telegram detection failed.' });
+  }
+});
+
+app.post('/api/admin/telegram/test', requireAdmin, async (_req, res) => {
+  const store = readStore();
+  const cfg = resolveAuthConfig(store);
+  if (!cfg.telegramBotToken || !cfg.telegramAdminChatId) {
+    return res
+      .status(400)
+      .json({ error: 'Set Telegram Bot Token and Admin Chat ID first (or click Detect Chat ID).' });
+  }
+  try {
+    await sendTelegramMessage(
+      cfg.telegramBotToken,
+      cfg.telegramAdminChatId,
+      `🔔 Test notification from ${store.settings.storeName} — Telegram order alerts are working!`
+    );
+    return res.json({ ok: true });
+  } catch (err) {
+    return res
+      .status(400)
+      .json({ error: err instanceof Error ? err.message : 'Failed to send test alert.' });
+  }
 });
 
 // Multer & global error handler

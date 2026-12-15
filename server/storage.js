@@ -42,7 +42,9 @@ export function createDefaultStore() {
       telegramHandle: 'miraystore',
       whatsappNumber: '',
       contactEmail: 'contact@miraystore.com',
-      paypalMeUrl: 'https://paypal.me/miraystore',
+      paypalMeUrl: '',
+      paymentInstructions:
+        'Message me on Telegram, Instagram DM, or Email with your Order ID to receive current PayPal / Cash App / Apple Pay / Crypto payment details. Files & signed PDF license are delivered right after payment.',
       stripeEnabled: false,
       bulkDeal: 'NONE',
       heroAnnouncement: '',
@@ -154,6 +156,7 @@ export function createDefaultStore() {
       brevoApiKey: '',
       telegramBotUsername: '',
       telegramBotToken: '',
+      telegramAdminChatId: '',
       instagramClientId: '',
       instagramClientSecret: '',
       instagramRedirectUri: '',
@@ -340,6 +343,9 @@ export function resolveAuthConfig(store, requestOrigin = '') {
       ''
     ),
     telegramBotToken: process.env.TELEGRAM_BOT_TOKEN || cfg.telegramBotToken || '',
+    telegramAdminChatId: String(
+      process.env.TELEGRAM_ADMIN_CHAT_ID || cfg.telegramAdminChatId || ''
+    ).trim(),
     instagramClientId: process.env.INSTAGRAM_CLIENT_ID || cfg.instagramClientId || '',
     instagramClientSecret: process.env.INSTAGRAM_CLIENT_SECRET || cfg.instagramClientSecret || '',
     instagramRedirectUri:
@@ -377,6 +383,9 @@ export function sanitizeAdminAuthConfig(store) {
     brevoApiKeySet: Boolean(cfg.brevoApiKey || process.env.BREVO_API_KEY),
     telegramBotUsername: cfg.telegramBotUsername || '',
     telegramBotTokenSet: Boolean(cfg.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN),
+    telegramAdminChatId: String(
+      cfg.telegramAdminChatId || process.env.TELEGRAM_ADMIN_CHAT_ID || ''
+    ).trim(),
     instagramClientId: cfg.instagramClientId || '',
     instagramClientSecretSet: Boolean(
       cfg.instagramClientSecret || process.env.INSTAGRAM_CLIENT_SECRET

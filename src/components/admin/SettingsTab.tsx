@@ -1,6 +1,10 @@
 import React, { useState } from 'react';
-import { Check, Save } from 'lucide-react';
-import { updateStoreSettings } from '../../api/client';
+import { Bell, Check, Save } from 'lucide-react';
+import {
+  detectTelegramAdminChat,
+  sendTestTelegramAlert,
+  updateStoreSettings,
+} from '../../api/client';
 import type { AdminAuthConfig, LicenseTier, StoreSettings } from '../../types/store';
 
 interface SettingsTabProps {
@@ -29,6 +33,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const [emailWebhookUrl, setEmailWebhookUrl] = useState(authConfig?.emailWebhookUrl || '');
   const [tgBotUsername, setTgBotUsername] = useState(authConfig?.telegramBotUsername || '');
   const [tgBotToken, setTgBotToken] = useState('');
+  const [tgAdminChatId, setTgAdminChatId] = useState(authConfig?.telegramAdminChatId || '');
+  const [tgStatusMsg, setTgStatusMsg] = useState<string | null>(null);
+  const [tgBusy, setTgBusy] = useState(false);
 
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -61,6 +68,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           emailWebhookUrl: emailWebhookUrl.trim(),
           telegramBotUsername: tgBotUsername,
           telegramBotToken: tgBotToken.trim() || undefined,
+          telegramAdminChatId: tgAdminChatId.trim(),
         },
       });
       setNewPassword('');
@@ -191,14 +199,29 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-zinc-300">PayPal.me URL</label>
+            <label className="mb-1 block text-xs font-medium text-zinc-300">
+              PayPal.me URL (optional — leave blank if you take payments via DM / exchanger)
+            </label>
             <input
               value={form.paypalMeUrl}
               onChange={(e) => setForm({ ...form, paypalMeUrl: e.target.value })}
-              placeholder="https://paypal.me/yourname"
+              placeholder="Leave blank for direct DM / exchanger checkout"
               className={inputClass}
             />
           </div>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-medium text-zinc-300">
+            Post-Order Payment Instructions (shown to artists after clicking Place Order)
+          </label>
+          <textarea
+            rows={2}
+            value={form.paymentInstructions || ''}
+            onChange={(e) => setForm({ ...form, paymentInstructions: e.target.value })}
+            placeholder="Message me on Telegram or IG DM with your Order ID to receive current PayPal / Cash App / Apple Pay / Crypto payment details..."
+            className={inputClass}
+          />
         </div>
       </div>
 
@@ -284,16 +307,20 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           </div>
         </div>
 
-        {/* Telegram Login Widget */}
+        {/* Telegram Login & Order Alerts */}
         <div className="space-y-3 border-t border-white/10 pt-4">
-          <p className="font-mono-tech text-xs text-zinc-300 uppercase">Telegram Login Widget (@BotFather)</p>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <p className="font-mono-tech text-xs text-zinc-300 uppercase">
+            Telegram Login &amp; Instant Order Alerts (@BotFather)
+          </p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-300">Bot Username (without @)</label>
+              <label className="mb-1 block text-xs font-medium text-zinc-300">
+                Bot Username (without @)
+              </label>
               <input
                 value={tgBotUsername}
                 onChange={(e) => setTgBotUsername(e.target.value)}
-                placeholder="MirayStoreLoginBot"
+                placeholder="miray_store_bot"
                 className={inputClass}
               />
             </div>
@@ -305,11 +332,76 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 type="password"
                 value={tgBotToken}
                 onChange={(e) => setTgBotToken(e.target.value)}
-                placeholder={authConfig?.telegramBotTokenSet ? 'Leave blank to keep saved' : '123456:ABC-DEF...'}
+                placeholder={
+                  authConfig?.telegramBotTokenSet ? 'Leave blank to keep saved' : '123456:ABC-DEF...'
+                }
                 className={inputClass}
               />
             </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-300">
+                Producer Alert Chat ID
+              </label>
+              <input
+                value={tgAdminChatId}
+                onChange={(e) => setTgAdminChatId(e.target.value)}
+                placeholder="Click Detect after /start in bot"
+                className={`${inputClass} font-mono-tech`}
+              />
+            </div>
           </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <button
+              type="button"
+              disabled={tgBusy}
+              onClick={async () => {
+                setTgBusy(true);
+                setTgStatusMsg(null);
+                try {
+                  const res = await detectTelegramAdminChat();
+                  setTgAdminChatId(res.chatId);
+                  setTgStatusMsg(
+                    `Connected! Chat ID ${res.chatId} (${res.username || 'you'}) saved & test alert sent.`
+                  );
+                  onSaved();
+                } catch (err) {
+                  setTgStatusMsg(err instanceof Error ? err.message : 'Detection failed.');
+                } finally {
+                  setTgBusy(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/20 disabled:opacity-50 cursor-pointer"
+            >
+              <Bell className="h-3.5 w-3.5" /> Detect My Chat ID
+            </button>
+
+            <button
+              type="button"
+              disabled={tgBusy || !tgAdminChatId}
+              onClick={async () => {
+                setTgBusy(true);
+                setTgStatusMsg(null);
+                try {
+                  await sendTestTelegramAlert();
+                  setTgStatusMsg('Test Telegram alert sent! Check your bot chat.');
+                } catch (err) {
+                  setTgStatusMsg(err instanceof Error ? err.message : 'Test failed.');
+                } finally {
+                  setTgBusy(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:bg-white/10 disabled:opacity-40 cursor-pointer"
+            >
+              Send Test Alert
+            </button>
+          </div>
+
+          {tgStatusMsg && (
+            <p className="rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-xs text-zinc-200">
+              {tgStatusMsg}
+            </p>
+          )}
         </div>
       </div>
 

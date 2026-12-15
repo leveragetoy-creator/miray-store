@@ -43,6 +43,27 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({ onOpenLicenseModal }
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-50 border-t border-white/10 bg-[#0A0A0C]/95 backdrop-blur-2xl shadow-2xl">
+      {/* Touch-friendly mobile scrubber bar */}
+      <div
+        role="slider"
+        aria-label="Mobile audio progress"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(progress * 100)}
+        onClick={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          if (rect.width > 0) {
+            seekTo((e.clientX - rect.left) / rect.width);
+          }
+        }}
+        className="relative h-1.5 w-full cursor-pointer bg-white/10 md:hidden"
+      >
+        <div
+          className="h-full bg-white transition-[width] duration-100"
+          style={{ width: `${Math.round(progress * 1000) / 10}%` }}
+        />
+      </div>
+
       <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-2.5 sm:px-6 lg:px-8">
         {/* Track Meta */}
         <div className="flex min-w-0 items-center gap-3 sm:w-56 lg:w-64">
@@ -56,7 +77,12 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({ onOpenLicenseModal }
               {currentBeat.title}
             </p>
             <p className="font-mono-tech truncate text-[11px] text-zinc-400">
-              {currentBeat.bpm} BPM • {currentBeat.musicalKey}
+              <span className="md:hidden">
+                {formatDuration(currentTime)} / {formatDuration(duration || currentBeat.duration)}
+              </span>
+              <span className="hidden md:inline">
+                {currentBeat.bpm} BPM • {currentBeat.musicalKey}
+              </span>
             </p>
           </div>
         </div>

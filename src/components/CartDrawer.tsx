@@ -30,7 +30,6 @@ interface CartDrawerProps {
 export const CartDrawer: React.FC<CartDrawerProps> = ({ licenses, settings }) => {
   const { user, openAuthModal } = useAuth();
   const { items, isOpen, setIsOpen, removeItem, updateLicense, clearCart } = useCart();
-  const [checkoutTab, setCheckoutTab] = useState<'direct' | 'instant'>('direct');
   const [artistName, setArtistName] = useState(user?.artistName || '');
   const [email, setEmail] = useState(user?.email || '');
   const [socialHandle, setSocialHandle] = useState(user?.socialHandle || '');
@@ -109,9 +108,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ licenses, settings }) =>
     : '';
 
   const links = confirmedOrder ? buildChannelLinks(settings, orderSummaryText) : null;
-  const paypalCheckoutUrl = settings.paypalMeUrl
-    ? `${settings.paypalMeUrl.replace(/\/$/, '')}/${(confirmedOrder ? confirmedOrder.total : summary.total).toFixed(2)}`
-    : null;
+  const paypalCheckoutUrl =
+    settings.paypalMeUrl && settings.paypalMeUrl.trim()
+      ? `${settings.paypalMeUrl.replace(/\/$/, '')}/${(confirmedOrder ? confirmedOrder.total : summary.total).toFixed(2)}`
+      : null;
 
   const handleCopySummary = () => {
     navigator.clipboard?.writeText(orderSummaryText).catch(() => {});
@@ -183,10 +183,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ licenses, settings }) =>
                   ORDER CONFIRMED • #{confirmedOrder.orderCode}
                 </span>
                 <h3 className="font-display mt-1 text-xl font-bold text-white">
-                  Ready for Delivery
+                  Message to Complete Payment
                 </h3>
-                <p className="mt-1 text-xs text-zinc-300">
-                  Send your order confirmation to the producer via your preferred channel or complete PayPal payment below.
+                <p className="mt-1.5 text-xs text-zinc-300 leading-relaxed">
+                  {settings.paymentInstructions ||
+                    'Send your order below via Telegram, Instagram DM, or Email to receive current payment details (PayPal / Cash App / Apple Pay / Crypto). Clean files & License PDF are delivered immediately after payment.'}
                 </p>
               </div>
 
@@ -195,22 +196,6 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ licenses, settings }) =>
               </div>
 
               <div className="grid grid-cols-1 gap-2">
-                <button
-                  type="button"
-                  onClick={handleCopySummary}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 py-2.5 text-xs font-semibold text-white hover:bg-white/20 cursor-pointer"
-                >
-                  {copiedSummary ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-emerald-400" /> Copied Order Summary!
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" /> Copy Order Summary
-                    </>
-                  )}
-                </button>
-
                 {links?.telegramUrl && (
                   <a
                     href={links.telegramUrl}
@@ -242,6 +227,22 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ licenses, settings }) =>
                     <Mail className="h-3.5 w-3.5" /> Send via Email
                   </a>
                 )}
+
+                <button
+                  type="button"
+                  onClick={handleCopySummary}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-black/30 py-2.5 text-xs font-semibold text-zinc-200 hover:bg-white/10 cursor-pointer"
+                >
+                  {copiedSummary ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-400" /> Copied Order Summary!
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" /> Copy Order Summary
+                    </>
+                  )}
+                </button>
 
                 {paypalCheckoutUrl && (
                   <a
@@ -344,145 +345,98 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ licenses, settings }) =>
                   <span>Total</span>
                   <span className="font-mono-tech text-base">{formatMoney(summary.total)}</span>
                 </div>
+                <p className="text-[11px] text-zinc-400">
+                  Direct purchase • PayPal / Cash App / Apple Pay / Crypto via producer DM
+                </p>
               </div>
 
-              {/* Checkout Method Tabs */}
-              <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-white/10 bg-black/40 p-1">
-                <button
-                  type="button"
-                  onClick={() => setCheckoutTab('direct')}
-                  className={`rounded-xl py-2 text-xs font-semibold transition-all cursor-pointer ${
-                    checkoutTab === 'direct'
-                      ? 'bg-white text-zinc-950'
-                      : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  Direct Order (DM/Email)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCheckoutTab('instant')}
-                  className={`rounded-xl py-2 text-xs font-semibold transition-all cursor-pointer ${
-                    checkoutTab === 'instant'
-                      ? 'bg-white text-zinc-950'
-                      : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  PayPal / Stripe
-                </button>
-              </div>
+              {/* Checkout Form */}
+              <form onSubmit={handleCheckoutSubmit} className="space-y-3">
+                {error && (
+                  <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                    {error}
+                  </div>
+                )}
 
-              {checkoutTab === 'direct' ? (
-                <form onSubmit={handleCheckoutSubmit} className="space-y-3">
-                  {error && (
-                    <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
-                      {error}
-                    </div>
-                  )}
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-300">
+                    Artist / Stage Name *
+                  </label>
+                  <input
+                    required
+                    value={artistName}
+                    onChange={(e) => setArtistName(e.target.value)}
+                    placeholder="Your artist name"
+                    className="w-full rounded-xl border border-white/10 bg-[#141417] px-3 py-2 text-sm text-white outline-none focus:border-white/40"
+                  />
+                </div>
 
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-300">
+                    Email (for Clean Files &amp; License PDF) *
+                  </label>
+                  <input
+                    required
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="artist@gmail.com"
+                    className="w-full rounded-xl border border-white/10 bg-[#141417] px-3 py-2 text-sm text-white outline-none focus:border-white/40"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
                   <div>
                     <label className="mb-1 block text-xs font-medium text-zinc-300">
-                      Artist / Stage Name *
+                      IG / TG Handle
                     </label>
                     <input
-                      required
-                      value={artistName}
-                      onChange={(e) => setArtistName(e.target.value)}
-                      placeholder="Your artist name"
+                      value={socialHandle}
+                      onChange={(e) => setSocialHandle(e.target.value)}
+                      placeholder="@handle"
                       className="w-full rounded-xl border border-white/10 bg-[#141417] px-3 py-2 text-sm text-white outline-none focus:border-white/40"
                     />
                   </div>
-
                   <div>
                     <label className="mb-1 block text-xs font-medium text-zinc-300">
-                      Email (for WAV / Stems &amp; License PDF) *
+                      Preferred DM
                     </label>
-                    <input
-                      required
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="artist@gmail.com"
-                      className="w-full rounded-xl border border-white/10 bg-[#141417] px-3 py-2 text-sm text-white outline-none focus:border-white/40"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-zinc-300">
-                        IG / TG Handle
-                      </label>
-                      <input
-                        value={socialHandle}
-                        onChange={(e) => setSocialHandle(e.target.value)}
-                        placeholder="@handle"
-                        className="w-full rounded-xl border border-white/10 bg-[#141417] px-3 py-2 text-sm text-white outline-none focus:border-white/40"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-zinc-300">
-                        Preferred Channel
-                      </label>
-                      <select
-                        value={contactChannel}
-                        onChange={(e) =>
-                          setContactChannel(e.target.value as 'telegram' | 'instagram' | 'email')
-                        }
-                        className="w-full rounded-xl border border-white/10 bg-[#141417] px-3 py-2 text-sm text-white outline-none focus:border-white/40 cursor-pointer"
-                      >
-                        <option value="telegram">Telegram DM</option>
-                        <option value="instagram">Instagram DM</option>
-                        <option value="email">Email</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-zinc-300">
-                      Notes (optional)
-                    </label>
-                    <input
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      placeholder="Any custom request or payment note..."
-                      className="w-full rounded-xl border border-white/10 bg-[#141417] px-3 py-2 text-sm text-white outline-none focus:border-white/40"
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="w-full rounded-xl bg-white py-3 text-sm font-bold text-zinc-950 transition-all hover:bg-zinc-200 disabled:opacity-50 cursor-pointer"
-                  >
-                    {submitting
-                      ? 'Creating Order...'
-                      : `Place Order • ${formatMoney(summary.total)}`}
-                  </button>
-                </form>
-              ) : (
-                <div className="space-y-3 rounded-2xl border border-white/10 bg-[#141417] p-4">
-                  <p className="text-xs text-zinc-300 leading-relaxed">
-                    Submit your Direct Order first to generate your <span className="font-mono-tech text-white">#MRY</span> reference code, or pay immediately via PayPal.me and include your email in the payment note.
-                  </p>
-                  {paypalCheckoutUrl && (
-                    <a
-                      href={paypalCheckoutUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0070BA] py-3 text-xs font-bold text-white hover:bg-[#005ea6]"
+                    <select
+                      value={contactChannel}
+                      onChange={(e) =>
+                        setContactChannel(e.target.value as 'telegram' | 'instagram' | 'email')
+                      }
+                      className="w-full rounded-xl border border-white/10 bg-[#141417] px-3 py-2 text-sm text-white outline-none focus:border-white/40 cursor-pointer"
                     >
-                      <CreditCard className="h-4 w-4" />
-                      Pay {formatMoney(summary.total)} via PayPal.me
-                    </a>
-                  )}
-                  <div className="rounded-xl border border-dashed border-white/15 bg-black/30 p-3 text-[11px] text-zinc-400">
-                    <strong className="text-zinc-200">Stripe Checkout Ready:</strong>{' '}
-                    {settings.stripeEnabled
-                      ? 'Stripe Checkout session enabled.'
-                      : 'Add your Stripe Secret Key on the backend (/api/orders) when ready to automate card checkout.'}
+                      <option value="telegram">Telegram DM</option>
+                      <option value="instagram">Instagram DM</option>
+                      <option value="email">Email</option>
+                    </select>
                   </div>
                 </div>
-              )}
+
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-300">
+                    Preferred Payment Method / Note (optional)
+                  </label>
+                  <input
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="e.g. PayPal, Cash App, Apple Pay, Crypto..."
+                    className="w-full rounded-xl border border-white/10 bg-[#141417] px-3 py-2 text-sm text-white outline-none focus:border-white/40"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="w-full rounded-xl bg-white py-3 text-sm font-bold text-zinc-950 transition-all hover:bg-zinc-200 disabled:opacity-50 cursor-pointer"
+                >
+                  {submitting
+                    ? 'Creating Order...'
+                    : `Place Order & Get Payment Details • ${formatMoney(summary.total)}`}
+                </button>
+              </form>
             </>
           )}
         </div>

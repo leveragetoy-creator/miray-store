@@ -287,6 +287,26 @@ export async function clearDemoBeats(): Promise<{ ok: boolean; removedCount: num
   return handleJson<{ ok: boolean; removedCount: number }>(res);
 }
 
+export async function detectTelegramAdminChat(): Promise<{
+  ok: boolean;
+  chatId: string;
+  username: string;
+}> {
+  const res = await fetch('/api/admin/telegram/detect-chat', {
+    method: 'POST',
+    headers: adminAuthHeaders(),
+  });
+  return handleJson<{ ok: boolean; chatId: string; username: string }>(res);
+}
+
+export async function sendTestTelegramAlert(): Promise<{ ok: boolean }> {
+  const res = await fetch('/api/admin/telegram/test', {
+    method: 'POST',
+    headers: adminAuthHeaders(),
+  });
+  return handleJson<{ ok: boolean }>(res);
+}
+
 export async function fetchContractPreview(
   licenseKey: LicenseKey,
   beatId?: string

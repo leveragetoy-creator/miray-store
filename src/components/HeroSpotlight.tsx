@@ -1,5 +1,5 @@
-import React from 'react';
-import { Pause, Play, Search, ShoppingBag } from 'lucide-react';
+import React, { useEffect, useRef } from 'react';
+import { Pause, Play, Search, ShoppingBag, X } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 import type { Beat, StoreSettings } from '../types/store';
 import { formatDuration } from '../utils/audioPeaks';
@@ -26,6 +26,19 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
   onOpenLicenseModal,
 }) => {
   const { currentBeat, isPlaying, currentTime, duration, playBeat, seekTo } = usePlayer();
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const isSpotlightActive = spotlightBeat && currentBeat?.id === spotlightBeat.id;
   const isSpotlightPlaying = Boolean(isSpotlightActive && isPlaying);
@@ -57,12 +70,28 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
           <div className="relative max-w-xl">
             <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
             <input
+              ref={searchInputRef}
+              id="beat-search-input"
               type="text"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Search beats by title, artist type, BPM or key..."
-              className="w-full rounded-2xl border border-white/10 bg-[#121215] py-3.5 pl-11 pr-4 text-sm text-white placeholder-zinc-500 outline-none transition-all focus:border-white/30"
+              className="w-full rounded-2xl border border-white/10 bg-[#121215] py-3.5 pl-11 pr-14 text-sm text-white placeholder-zinc-500 outline-none transition-all focus:border-white/30"
             />
+            {searchQuery ? (
+              <button
+                type="button"
+                onClick={() => onSearchChange('')}
+                aria-label="Clear search"
+                className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            ) : (
+              <kbd className="pointer-events-none absolute right-3.5 top-1/2 hidden -translate-y-1/2 rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono-tech text-[10px] text-zinc-500 sm:inline-block">
+                Ctrl K
+              </kbd>
+            )}
           </div>
 
           {/* Quick Genre Chips */}

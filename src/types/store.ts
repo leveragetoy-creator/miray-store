@@ -35,6 +35,7 @@ export interface AdminAuthConfig {
   brevoApiKeySet?: boolean;
   telegramBotUsername: string;
   telegramBotTokenSet: boolean;
+  telegramAdminChatId?: string;
   instagramClientId: string;
   instagramClientSecretSet: boolean;
   instagramRedirectUri: string;
@@ -101,6 +102,7 @@ export interface StoreSettings {
   whatsappNumber: string;
   contactEmail: string;
   paypalMeUrl: string;
+  paymentInstructions?: string;
   stripeEnabled: boolean;
   bulkDeal: BulkDealType;
   heroAnnouncement: string;
