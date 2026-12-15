@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Instagram, Lock, Mail, Send, ShieldCheck, UserPlus, X } from 'lucide-react';
+import { ArrowLeft, Lock, Mail, Send, ShieldCheck, UserPlus, X } from 'lucide-react';
 import { useAuth, type AuthModalMode } from '../context/AuthContext';
 
 export const AuthModal: React.FC = () => {
@@ -150,10 +150,6 @@ export const AuthModal: React.FC = () => {
     )}`;
   };
 
-  const handleInstagramRedirect = () => {
-    window.location.href = '/api/auth/instagram/start';
-  };
-
   const inputClass =
     'w-full rounded-xl border border-white/10 bg-black/50 px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-white/40';
 
@@ -199,25 +195,17 @@ export const AuthModal: React.FC = () => {
           </p>
         )}
 
-        {/* Direct 1-Click OAuth Redirects: Telegram & Instagram */}
+        {/* Direct 1-Click Telegram OAuth Redirect */}
         {step === 'form' && (
           <>
-            <div className="mt-5 grid grid-cols-2 gap-2.5">
+            <div className="mt-5">
               <button
                 type="button"
                 onClick={handleTelegramRedirect}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-3 py-2.5 text-xs font-semibold text-white transition-all hover:border-white/30 hover:bg-white/10 cursor-pointer"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-4 py-2.5 text-xs font-semibold text-white transition-all hover:border-white/30 hover:bg-white/10 cursor-pointer"
               >
                 <Send className="h-3.5 w-3.5" />
-                Telegram
-              </button>
-              <button
-                type="button"
-                onClick={handleInstagramRedirect}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-3 py-2.5 text-xs font-semibold text-white transition-all hover:border-white/30 hover:bg-white/10 cursor-pointer"
-              >
-                <Instagram className="h-3.5 w-3.5" />
-                Instagram
+                Continue with Telegram
               </button>
             </div>
 

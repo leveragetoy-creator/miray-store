@@ -20,7 +20,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const [licenseList, setLicenseList] = useState<LicenseTier[]>(licenses);
   const [newPassword, setNewPassword] = useState('');
 
-  // SMTP / Telegram / Instagram OAuth settings
+  // SMTP & Telegram OAuth settings
   const [smtpHost, setSmtpHost] = useState(authConfig?.smtpHost || '');
   const [smtpPort, setSmtpPort] = useState(String(authConfig?.smtpPort || 465));
   const [smtpUser, setSmtpUser] = useState(authConfig?.smtpUser || '');
@@ -28,11 +28,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const [smtpFrom, setSmtpFrom] = useState(authConfig?.smtpFrom || '');
   const [tgBotUsername, setTgBotUsername] = useState(authConfig?.telegramBotUsername || '');
   const [tgBotToken, setTgBotToken] = useState('');
-  const [igClientId, setIgClientId] = useState(authConfig?.instagramClientId || '');
-  const [igClientSecret, setIgClientSecret] = useState('');
-  const [igRedirectUri, setIgRedirectUri] = useState(
-    authConfig?.instagramRedirectUri || 'http://localhost:5173/api/auth/instagram/callback'
-  );
 
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -61,15 +56,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           smtpFrom,
           telegramBotUsername: tgBotUsername,
           telegramBotToken: tgBotToken.trim() || undefined,
-          instagramClientId: igClientId,
-          instagramClientSecret: igClientSecret.trim() || undefined,
-          instagramRedirectUri: igRedirectUri,
         },
       });
       setNewPassword('');
       setSmtpPass('');
       setTgBotToken('');
-      setIgClientSecret('');
       setSavedNotice(true);
       setTimeout(() => setSavedNotice(false), 2000);
       onSaved();
@@ -195,14 +186,14 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         </div>
       </div>
 
-      {/* Email Verification SMTP + Telegram & Instagram OAuth */}
+      {/* Email Verification SMTP + Telegram OAuth */}
       <div className="rounded-3xl border border-white/10 bg-[#101013] p-6 space-y-5">
         <div>
           <h3 className="font-display text-lg font-bold text-white">
-            Auth &amp; Verification Integrations (SMTP / Telegram / Instagram)
+            Auth &amp; Verification Integrations (SMTP / Telegram)
           </h3>
           <p className="mt-1 text-xs text-zinc-400">
-            Configure SMTP (e.g. Gmail App Password) to send real 5-digit email codes, and add Telegram Bot / Instagram App keys for live one-click OAuth.
+            Configure SMTP (e.g. Gmail App Password) to send real 5-digit email codes, and add Telegram Bot credentials for one-click Telegram login.
           </p>
         </div>
 
@@ -286,42 +277,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 value={tgBotToken}
                 onChange={(e) => setTgBotToken(e.target.value)}
                 placeholder={authConfig?.telegramBotTokenSet ? 'Leave blank to keep saved' : '123456:ABC-DEF...'}
-                className={inputClass}
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Instagram OAuth */}
-        <div className="space-y-3 border-t border-white/10 pt-4">
-          <p className="font-mono-tech text-xs text-zinc-300 uppercase">Instagram OAuth (Meta Developer App)</p>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-300">Instagram App ID</label>
-              <input
-                value={igClientId}
-                onChange={(e) => setIgClientId(e.target.value)}
-                placeholder="App Client ID"
-                className={inputClass}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-300">
-                App Secret {authConfig?.instagramClientSecretSet ? '(saved)' : ''}
-              </label>
-              <input
-                type="password"
-                value={igClientSecret}
-                onChange={(e) => setIgClientSecret(e.target.value)}
-                placeholder={authConfig?.instagramClientSecretSet ? 'Leave blank to keep saved' : 'Client Secret'}
-                className={inputClass}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-300">Redirect URI</label>
-              <input
-                value={igRedirectUri}
-                onChange={(e) => setIgRedirectUri(e.target.value)}
                 className={inputClass}
               />
             </div>

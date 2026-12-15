@@ -38,10 +38,7 @@ function mapOAuthErrorMessage(code: string): string {
   if (code === 'telegram_not_configured') {
     return 'Telegram login is not connected yet. Add your Telegram Bot Token in Producer Admin → Store Settings.';
   }
-  if (code === 'instagram_not_configured') {
-    return 'Instagram login is not connected yet. Add your Instagram App ID & Secret in Producer Admin → Store Settings.';
-  }
-  return 'Social sign-in could not be completed. Please try again or use email.';
+  return 'Telegram sign-in could not be completed. Please try again or use email.';
 }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
