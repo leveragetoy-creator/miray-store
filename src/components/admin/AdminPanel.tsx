@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Edit3,
+  Layers,
   Lock,
   LogOut,
   Music,
@@ -13,6 +14,7 @@ import {
 import {
   adminLogin,
   adminLogout,
+  bulkDeleteBeats,
   clearDemoBeats,
   deleteBeat,
   fetchAdminOverview,
@@ -22,6 +24,7 @@ import type { AdminOverviewData, Beat } from '../../types/store';
 import { formatDuration } from '../../utils/audioPeaks';
 import { formatMoney } from '../../utils/cartDeals';
 import { BeatFormModal } from './BeatFormModal';
+import { BulkUploadModal } from './BulkUploadModal';
 import { OrdersTab } from './OrdersTab';
 import { SettingsTab } from './SettingsTab';
 
@@ -39,6 +42,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
   const [activeTab, setActiveTab] = useState<'beats' | 'orders' | 'users' | 'settings'>('beats');
   const [editingBeat, setEditingBeat] = useState<Beat | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showBulkModal, setShowBulkModal] = useState(false);
+  const [selectedBeatIds, setSelectedBeatIds] = useState<string[]>([]);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   const loadOverview = useCallback(async () => {
     if (!getAdminToken()) return;
@@ -80,8 +86,44 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
   const handleDeleteBeat = async (beat: Beat) => {
     if (!window.confirm(`Permanently delete "${beat.title}"?`)) return;
     await deleteBeat(beat.id);
+    setSelectedBeatIds((prev) => prev.filter((id) => id !== beat.id));
     await loadOverview();
     onStoreUpdated();
+  };
+
+  const toggleSelectBeat = (beatId: string) => {
+    setSelectedBeatIds((prev) =>
+      prev.includes(beatId) ? prev.filter((id) => id !== beatId) : [...prev, beatId]
+    );
+  };
+
+  const toggleSelectAllBeats = () => {
+    const allIds = overview?.beats.map((b) => b.id) || [];
+    if (allIds.length > 0 && selectedBeatIds.length === allIds.length) {
+      setSelectedBeatIds([]);
+    } else {
+      setSelectedBeatIds(allIds);
+    }
+  };
+
+  const handleBulkDeleteBeats = async () => {
+    if (selectedBeatIds.length === 0) return;
+    if (
+      !window.confirm(
+        `Permanently delete ${selectedBeatIds.length} selected beat(s) from the catalog and cloud storage?`
+      )
+    ) {
+      return;
+    }
+    setBulkDeleting(true);
+    try {
+      await bulkDeleteBeats(selectedBeatIds);
+      setSelectedBeatIds([]);
+      await loadOverview();
+      onStoreUpdated();
+    } finally {
+      setBulkDeleting(false);
+    }
   };
 
   const hasDemoBeats = Boolean(
@@ -174,10 +216,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
             </button>
           )}
           <button
-            onClick={() => setShowCreateModal(true)}
+            onClick={() => setShowBulkModal(true)}
             className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-zinc-950 hover:bg-zinc-200 cursor-pointer"
           >
-            <Plus className="h-4 w-4" /> Upload Beat
+            <Layers className="h-4 w-4" /> Bulk Upload
+          </button>
+          <button
+            onClick={() => setShowCreateModal(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-white/15 cursor-pointer"
+          >
+            <Plus className="h-4 w-4" /> Upload Single
           </button>
           <button
             onClick={handleLogout}
@@ -275,12 +323,58 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
           <div className="py-12 text-center text-sm text-zinc-400">Loading studio data...</div>
         ) : overview && activeTab === 'beats' ? (
           <div className="space-y-2.5">
+            {overview.beats.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#0D0D11] px-3.5 py-2.5">
+                <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={
+                      overview.beats.length > 0 &&
+                      selectedBeatIds.length === overview.beats.length
+                    }
+                    onChange={toggleSelectAllBeats}
+                    className="accent-white"
+                  />
+                  <span>
+                    {selectedBeatIds.length > 0
+                      ? `${selectedBeatIds.length} of ${overview.beats.length} selected`
+                      : `Select all (${overview.beats.length})`}
+                  </span>
+                </label>
+
+                {selectedBeatIds.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={bulkDeleting}
+                    onClick={handleBulkDeleteBeats}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    {bulkDeleting
+                      ? 'Deleting...'
+                      : `Delete Selected (${selectedBeatIds.length})`}
+                  </button>
+                )}
+              </div>
+            )}
+
             {overview.beats.map((b) => (
               <div
                 key={b.id}
-                className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-[#101015] p-3.5"
+                className={`flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-3.5 transition-colors ${
+                  selectedBeatIds.includes(b.id)
+                    ? 'border-white/30 bg-white/[0.06]'
+                    : 'border-white/10 bg-[#101015]'
+                }`}
               >
                 <div className="flex items-center gap-3.5 min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={selectedBeatIds.includes(b.id)}
+                    onChange={() => toggleSelectBeat(b.id)}
+                    aria-label={`Select ${b.title}`}
+                    className="h-4 w-4 shrink-0 accent-white cursor-pointer"
+                  />
                   <img
                     src={b.coverUrl}
                     alt={b.title}
@@ -398,6 +492,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
           />
         ) : null}
       </div>
+
+      {/* Bulk Upload Modal */}
+      {showBulkModal && overview && (
+        <BulkUploadModal
+          licenses={overview.licenses}
+          defaultProducer={overview.settings.storeName}
+          onClose={() => setShowBulkModal(false)}
+          onCompleted={async () => {
+            await loadOverview();
+            onStoreUpdated();
+          }}
+        />
+      )}
 
       {/* Create / Edit Beat Modal */}
       {(showCreateModal || editingBeat) && overview && (

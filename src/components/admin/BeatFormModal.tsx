@@ -3,6 +3,7 @@ import { ImagePlus, Music2, Upload, X } from 'lucide-react';
 import { createBeat, updateBeat } from '../../api/client';
 import type { Beat, BeatStatus, LicenseTier } from '../../types/store';
 import { extractAudioPeaks, formatDuration, generateFallbackWaveform } from '../../utils/audioPeaks';
+import { GENRES, MUSICAL_KEYS, parseBeatFilename } from '../../utils/beatFilenameParser';
 import { WaveformCanvas } from '../WaveformCanvas';
 
 interface BeatFormModalProps {
@@ -12,14 +13,6 @@ interface BeatFormModalProps {
   onClose: () => void;
   onSaved: () => void;
 }
-
-const MUSICAL_KEYS = [
-  'C Min', 'C Maj', 'C# Min', 'D Min', 'D Maj', 'D# Min',
-  'E Min', 'F Min', 'F# Min', 'G Min', 'G# Min', 'A Min',
-  'A# Min', 'B Min',
-];
-
-const GENRES = ['Dark Trap', 'Rage', 'Drill', 'Melodic Trap', 'Pluggnb', 'Boom Bap', 'R&B', 'Afro'];
 
 export const BeatFormModal: React.FC<BeatFormModalProps> = ({
   beat,
@@ -73,9 +66,13 @@ export const BeatFormModal: React.FC<BeatFormModalProps> = ({
   const handleAudioChange = async (file: File | null) => {
     if (!file) return;
     setAudioFile(file);
+    const parsed = parseBeatFilename(file.name);
     if (!title.trim()) {
-      const cleanName = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
-      setTitle(cleanName.toUpperCase());
+      setTitle(parsed.title);
+    }
+    if (!isEditing) {
+      if (parsed.bpm) setBpm(String(parsed.bpm));
+      if (parsed.musicalKey) setMusicalKey(parsed.musicalKey);
     }
     setAnalyzingAudio(true);
     try {

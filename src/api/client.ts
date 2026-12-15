@@ -250,6 +250,15 @@ export async function deleteBeat(id: string): Promise<void> {
   await handleJson<{ ok: boolean }>(res);
 }
 
+export async function bulkDeleteBeats(ids: string[]): Promise<{ ok: boolean; removedCount: number }> {
+  const res = await fetch('/api/beats/bulk-delete', {
+    method: 'POST',
+    headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ ids }),
+  });
+  return handleJson<{ ok: boolean; removedCount: number }>(res);
+}
+
 export async function updateOrderStatus(id: string, status: OrderStatus): Promise<{ order: Order }> {
   const res = await fetch(`/api/orders/${encodeURIComponent(id)}`, {
     method: 'PATCH',

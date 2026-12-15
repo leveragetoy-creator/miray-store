@@ -1300,8 +1300,15 @@ app.post(
     };
 
     const uploadedAudioUrl = await persistUploadedFile(audioFile, 'audio');
+    const existingCoverUrl = String(body.existingCoverUrl || '').trim();
+    const isValidExistingCover =
+      existingCoverUrl.startsWith('/uploads/') ||
+      existingCoverUrl.startsWith('https://') ||
+      existingCoverUrl.startsWith('http://');
     const coverUrl = coverFile
       ? await persistUploadedFile(coverFile, 'covers')
+      : isValidExistingCover
+      ? existingCoverUrl
       : await generateAutoCoverSvg(title, genre, bpm, musicalKey);
 
     const newBeat = {
@@ -1460,6 +1467,36 @@ app.delete('/api/beats/:id', requireAdmin, async (req, res) => {
     return res.status(404).json({ error: 'Beat not found.' });
   }
   return res.json({ ok: true, id });
+});
+
+app.post('/api/beats/bulk-delete', requireAdmin, async (req, res) => {
+  const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
+  const idSet = new Set(rawIds.map((id) => String(id).trim()).filter(Boolean));
+  if (idSet.size === 0) {
+    return res.status(400).json({ error: 'No beat IDs provided.' });
+  }
+
+  let removedCount = 0;
+  await mutateStore((store) => {
+    const keep = [];
+    const removed = [];
+    for (const beat of store.beats) {
+      if (idSet.has(beat.id)) {
+        removed.push(beat);
+      } else {
+        keep.push(beat);
+      }
+    }
+    store.beats = keep;
+    removedCount = removed.length;
+    for (const b of removed) {
+      cleanupUploadIfUnused(b.audioUrl, store.beats);
+      cleanupUploadIfUnused(b.coverUrl, store.beats);
+    }
+    return store;
+  });
+
+  return res.json({ ok: true, removedCount });
 });
 
 app.delete('/api/admin/demo-beats', requireAdmin, async (_req, res) => {
