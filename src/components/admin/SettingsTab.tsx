@@ -26,6 +26,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const [smtpUser, setSmtpUser] = useState(authConfig?.smtpUser || '');
   const [smtpPass, setSmtpPass] = useState('');
   const [smtpFrom, setSmtpFrom] = useState(authConfig?.smtpFrom || '');
+  const [emailWebhookUrl, setEmailWebhookUrl] = useState(authConfig?.emailWebhookUrl || '');
   const [tgBotUsername, setTgBotUsername] = useState(authConfig?.telegramBotUsername || '');
   const [tgBotToken, setTgBotToken] = useState('');
 
@@ -54,6 +55,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           smtpUser,
           smtpPass: smtpPass.trim() || undefined,
           smtpFrom,
+          emailWebhookUrl: emailWebhookUrl.trim(),
           telegramBotUsername: tgBotUsername,
           telegramBotToken: tgBotToken.trim() || undefined,
         },
@@ -197,9 +199,22 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           </p>
         </div>
 
-        {/* SMTP */}
+        {/* SMTP & HTTPS Relay */}
         <div className="space-y-3 border-t border-white/10 pt-4">
-          <p className="font-mono-tech text-xs text-zinc-300 uppercase">Email SMTP (5-Digit Code Delivery)</p>
+          <p className="font-mono-tech text-xs text-zinc-300 uppercase">
+            Email Delivery (HTTPS Webhook for Render Free / or SMTP)
+          </p>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-300">
+              HTTPS Email Webhook URL (Recommended on Render Free — bypasses port 465 block)
+            </label>
+            <input
+              value={emailWebhookUrl}
+              onChange={(e) => setEmailWebhookUrl(e.target.value)}
+              placeholder="https://script.google.com/macros/s/.../exec"
+              className={inputClass}
+            />
+          </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label className="mb-1 block text-xs font-medium text-zinc-300">SMTP Host</label>

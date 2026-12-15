@@ -271,6 +271,7 @@ export async function updateStoreSettings(payload: {
   newAdminPassword?: string;
   authConfig?: Partial<AdminAuthConfig> & {
     smtpPass?: string;
+    brevoApiKey?: string;
     telegramBotToken?: string;
     instagramClientSecret?: string;
   };

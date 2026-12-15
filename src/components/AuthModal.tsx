@@ -1,8 +1,26 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Lock, Mail, Send, ShieldCheck, UserPlus, X } from 'lucide-react';
 import { useAuth, type AuthModalMode } from '../context/AuthContext';
+import type { AuthProvidersInfo } from '../types/store';
 
-export const AuthModal: React.FC = () => {
+interface AuthModalProps {
+  authProviders?: AuthProvidersInfo;
+}
+
+declare global {
+  interface Window {
+    Telegram?: {
+      Login?: {
+        auth: (
+          options: { bot_id: string; lang?: string; request_access?: string },
+          callback: (authData: Record<string, string | number> | false) => void
+        ) => void;
+      };
+    };
+  }
+}
+
+export const AuthModal: React.FC<AuthModalProps> = ({ authProviders }) => {
   const {
     authModalOpen,
     authModalMode,
@@ -10,6 +28,7 @@ export const AuthModal: React.FC = () => {
     closeAuthModal,
     requestRegisterCode,
     verifyRegisterCode,
+    completeTelegramOAuth,
     login,
   } = useAuth();
 
@@ -144,7 +163,33 @@ export const AuthModal: React.FC = () => {
     }
   };
 
-  const handleTelegramRedirect = () => {
+  const handleTelegramLogin = () => {
+    setError(null);
+    const botId = authProviders?.telegramBotId;
+    if (!authProviders?.telegramOAuthReady || !botId) {
+      setError(
+        'Telegram login is not connected yet. Add TELEGRAM_BOT_TOKEN in Admin Settings or Render Environment.'
+      );
+      return;
+    }
+
+    if (window.Telegram?.Login?.auth) {
+      window.Telegram.Login.auth({ bot_id: botId, lang: 'en' }, async (authData) => {
+        if (!authData) return;
+        setSubmitting(true);
+        setError(null);
+        try {
+          await completeTelegramOAuth(authData);
+        } catch (err) {
+          setError(err instanceof Error ? err.message : 'Telegram sign-in failed.');
+        } finally {
+          setSubmitting(false);
+        }
+      });
+      return;
+    }
+
+    // Fallback redirect if Telegram script was blocked by browser extension
     window.location.href = `/api/auth/telegram/start?origin=${encodeURIComponent(
       window.location.origin
     )}`;
@@ -201,11 +246,12 @@ export const AuthModal: React.FC = () => {
             <div className="mt-5">
               <button
                 type="button"
-                onClick={handleTelegramRedirect}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-4 py-2.5 text-xs font-semibold text-white transition-all hover:border-white/30 hover:bg-white/10 cursor-pointer"
+                disabled={submitting}
+                onClick={handleTelegramLogin}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-4 py-2.5 text-xs font-semibold text-white transition-all hover:border-white/30 hover:bg-white/10 disabled:opacity-50 cursor-pointer"
               >
                 <Send className="h-3.5 w-3.5" />
-                Continue with Telegram
+                {submitting ? 'Verifying Telegram...' : 'Continue with Telegram'}
               </button>
             </div>
 

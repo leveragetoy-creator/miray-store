@@ -142,6 +142,8 @@ export function createDefaultStore() {
       smtpUser: '',
       smtpPass: '',
       smtpFrom: '',
+      emailWebhookUrl: '',
+      brevoApiKey: '',
       telegramBotUsername: '',
       telegramBotToken: '',
       instagramClientId: '',
@@ -202,6 +204,8 @@ export function resolveAuthConfig(store, requestOrigin = '') {
     smtpUser: process.env.SMTP_USER || cfg.smtpUser || '',
     smtpPass: process.env.SMTP_PASS || cfg.smtpPass || '',
     smtpFrom: process.env.SMTP_FROM || cfg.smtpFrom || '',
+    emailWebhookUrl: process.env.EMAIL_WEBHOOK_URL || cfg.emailWebhookUrl || '',
+    brevoApiKey: process.env.BREVO_API_KEY || cfg.brevoApiKey || '',
     telegramBotUsername: (process.env.TELEGRAM_BOT_USERNAME || cfg.telegramBotUsername || '').replace(
       /^@/,
       ''
@@ -218,10 +222,15 @@ export function resolveAuthConfig(store, requestOrigin = '') {
 
 export function sanitizePublicAuthProviders(store) {
   const cfg = resolveAuthConfig(store);
+  const rawBotId = String(cfg.telegramBotToken || '').split(':')[0].trim();
+  const telegramBotId = /^\d+$/.test(rawBotId) ? rawBotId : '';
   return {
-    smtpConfigured: Boolean(cfg.smtpHost && cfg.smtpUser && cfg.smtpPass),
-    telegramOAuthReady: Boolean(cfg.telegramBotUsername && cfg.telegramBotToken),
+    smtpConfigured: Boolean(
+      cfg.emailWebhookUrl || cfg.brevoApiKey || (cfg.smtpHost && cfg.smtpUser && cfg.smtpPass)
+    ),
+    telegramOAuthReady: Boolean(telegramBotId && cfg.telegramBotToken),
     telegramBotUsername: cfg.telegramBotUsername || '',
+    telegramBotId,
     instagramOAuthReady: Boolean(cfg.instagramClientId && cfg.instagramClientSecret),
   };
 }
@@ -235,6 +244,8 @@ export function sanitizeAdminAuthConfig(store) {
     smtpUser: cfg.smtpUser || '',
     smtpFrom: cfg.smtpFrom || '',
     smtpPassSet: Boolean(cfg.smtpPass || process.env.SMTP_PASS),
+    emailWebhookUrl: cfg.emailWebhookUrl || process.env.EMAIL_WEBHOOK_URL || '',
+    brevoApiKeySet: Boolean(cfg.brevoApiKey || process.env.BREVO_API_KEY),
     telegramBotUsername: cfg.telegramBotUsername || '',
     telegramBotTokenSet: Boolean(cfg.telegramBotToken || process.env.TELEGRAM_BOT_TOKEN),
     instagramClientId: cfg.instagramClientId || '',

@@ -28,6 +28,7 @@ interface AuthContextValue {
     password: string;
   }) => Promise<RequestCodeResponse>;
   verifyRegisterCode: (payload: { email: string; code: string }) => Promise<User>;
+  completeTelegramOAuth: (tgPayload: Record<string, string | number>) => Promise<User>;
   login: (payload: { email: string; password: string }) => Promise<User>;
   logout: () => void;
 }
@@ -41,6 +42,17 @@ function mapOAuthErrorMessage(code: string): string {
   return 'Telegram sign-in could not be completed. Please try again or use email.';
 }
 
+function decodeBase64UrlUtf8(encoded: string): string {
+  let b64 = encoded.replace(/-/g, '+').replace(/_/g, '/');
+  const pad = b64.length % 4;
+  if (pad > 1) {
+    b64 += '='.repeat(4 - pad);
+  }
+  const binary = atob(b64);
+  const bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
+  return new TextDecoder('utf-8').decode(bytes);
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
@@ -52,14 +64,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     const initAuth = async () => {
-      // 1. Handle Telegram OAuth return hash (#tgAuthResult=<base64json>)
+      // 1. Handle Telegram OAuth return hash (#tgAuthResult=<base64json>) with proper UTF-8 decoding
       if (window.location.hash.includes('tgAuthResult=')) {
-        const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-        const encoded = hashParams.get('tgAuthResult');
+        const match = window.location.hash.match(/[#?&]tgAuthResult=([A-Za-z0-9\-_=]+)/);
+        const encoded = match?.[1] || '';
         window.history.replaceState({}, '', window.location.pathname + window.location.search);
         if (encoded) {
           try {
-            const jsonStr = atob(encoded.replace(/-/g, '+').replace(/_/g, '/'));
+            const jsonStr = decodeBase64UrlUtf8(encoded);
             const tgPayload = JSON.parse(jsonStr);
             const { user: tgUser } = await loginWithTelegramOAuth(tgPayload);
             setUser(tgUser);
@@ -77,7 +89,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
-      // 2. Handle Instagram OAuth redirect query (?auth_token=... or ?auth_error=...)
+      // 2. Handle OAuth redirect query (?auth_token=... or ?auth_error=...)
       const params = new URLSearchParams(window.location.search);
       const oauthToken = params.get('auth_token');
       const authError = params.get('auth_error');
@@ -172,6 +184,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [finishAuth]
   );
 
+  const completeTelegramOAuth = useCallback(
+    async (tgPayload: Record<string, string | number>) => {
+      const { user: tgUser } = await loginWithTelegramOAuth(tgPayload);
+      finishAuth(tgUser);
+      return tgUser;
+    },
+    [finishAuth]
+  );
+
   const login = useCallback(
     async (payload: { email: string; password: string }) => {
       const { user: loggedInUser } = await loginUser(payload);
@@ -200,6 +221,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         requireAuth,
         requestRegisterCode,
         verifyRegisterCode,
+        completeTelegramOAuth,
         login,
         logout,
       }}

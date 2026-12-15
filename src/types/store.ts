@@ -20,6 +20,7 @@ export interface AuthProvidersInfo {
   smtpConfigured: boolean;
   telegramOAuthReady: boolean;
   telegramBotUsername: string;
+  telegramBotId?: string;
   instagramOAuthReady: boolean;
 }
 
@@ -30,6 +31,8 @@ export interface AdminAuthConfig {
   smtpUser: string;
   smtpFrom: string;
   smtpPassSet: boolean;
+  emailWebhookUrl?: string;
+  brevoApiKeySet?: boolean;
   telegramBotUsername: string;
   telegramBotTokenSet: boolean;
   instagramClientId: string;

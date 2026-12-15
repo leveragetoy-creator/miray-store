@@ -338,8 +338,68 @@ async function validateRealEmail(rawEmail) {
 
 async function sendVerificationEmail(store, toEmail, artistName, code) {
   const cfg = resolveAuthConfig(store);
-  const smtpReady = Boolean(cfg.smtpHost && cfg.smtpUser && cfg.smtpPass);
+  const subject = `${code} — Your ${store.settings.storeName} verification code`;
+  const text = `Hi ${artistName},\n\nYour 5-digit verification code for ${store.settings.storeName} is: ${code}\n\nThis code expires in 10 minutes.\n`;
+  const html = `
+      <div style="background:#0A0A0B;color:#F4F4F5;padding:32px;font-family:Inter,system-ui,sans-serif;border-radius:16px;">
+        <p style="font-size:12px;letter-spacing:2px;color:#A1A1AA;text-transform:uppercase;margin:0 0 12px;">${store.settings.storeName}</p>
+        <h2 style="margin:0 0 12px;font-size:22px;color:#FFFFFF;">Verify your email</h2>
+        <p style="margin:0 0 20px;font-size:14px;color:#D4D4D8;">Hi ${artistName}, enter this 5-digit code on the site to finish creating your account:</p>
+        <div style="display:inline-block;padding:14px 28px;border:1px solid #27272A;border-radius:12px;background:#141417;font-family:monospace;font-size:28px;font-weight:700;letter-spacing:8px;color:#FFFFFF;">
+          ${code}
+        </div>
+        <p style="margin:20px 0 0;font-size:12px;color:#71717A;">This code expires in 10 minutes.</p>
+      </div>
+    `;
 
+  // 1. HTTPS Webhook Relay (e.g. Google Apps Script over HTTPS 443 — works on Render Free!)
+  if (cfg.emailWebhookUrl) {
+    const res = await fetch(cfg.emailWebhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        to: toEmail,
+        subject,
+        text,
+        html,
+        storeName: store.settings.storeName,
+      }),
+      redirect: 'follow',
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!res.ok) {
+      throw new Error(`HTTPS Email Webhook returned HTTP ${res.status}`);
+    }
+    return { deliveryMode: 'email' };
+  }
+
+  // 2. Brevo HTTPS API over port 443 (works on Render Free!)
+  if (cfg.brevoApiKey) {
+    const senderEmail = cfg.smtpUser || store.settings.contactEmail || 'noreply@miraystore.com';
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'api-key': cfg.brevoApiKey,
+      },
+      body: JSON.stringify({
+        sender: { name: store.settings.storeName, email: senderEmail },
+        to: [{ email: toEmail, name: artistName }],
+        subject,
+        textContent: text,
+        htmlContent: html,
+      }),
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => '');
+      throw new Error(`Brevo HTTPS API error (${res.status}): ${errBody.slice(0, 120)}`);
+    }
+    return { deliveryMode: 'email' };
+  }
+
+  // 3. Direct SMTP (works locally & on paid hosts; Render Free blocks outbound 25/465/587)
+  const smtpReady = Boolean(cfg.smtpHost && cfg.smtpUser && cfg.smtpPass);
   if (!smtpReady) {
     console.log(
       `[MIRAY STORE AUTH] Local dev 5-digit verification code for ${toEmail}: ${code}`
@@ -351,6 +411,9 @@ async function sendVerificationEmail(store, toEmail, artistName, code) {
     host: cfg.smtpHost,
     port: cfg.smtpPort,
     secure: cfg.smtpSecure,
+    connectionTimeout: 7000,
+    greetingTimeout: 7000,
+    socketTimeout: 10000,
     auth: {
       user: cfg.smtpUser,
       pass: cfg.smtpPass,
@@ -358,25 +421,24 @@ async function sendVerificationEmail(store, toEmail, artistName, code) {
   });
 
   const fromAddress = cfg.smtpFrom || `"${store.settings.storeName}" <${cfg.smtpUser}>`;
-  await transporter.sendMail({
-    from: fromAddress,
-    to: toEmail,
-    subject: `${code} — Your ${store.settings.storeName} verification code`,
-    text: `Hi ${artistName},\n\nYour 5-digit verification code for ${store.settings.storeName} is: ${code}\n\nThis code expires in 10 minutes.\n`,
-    html: `
-      <div style="background:#0A0A0B;color:#F4F4F5;padding:32px;font-family:Inter,system-ui,sans-serif;border-radius:16px;">
-        <p style="font-size:12px;letter-spacing:2px;color:#A1A1AA;text-transform:uppercase;margin:0 0 12px;">${store.settings.storeName}</p>
-        <h2 style="margin:0 0 12px;font-size:22px;color:#FFFFFF;">Verify your email</h2>
-        <p style="margin:0 0 20px;font-size:14px;color:#D4D4D8;">Hi ${artistName}, enter this 5-digit code on the site to finish creating your account:</p>
-        <div style="display:inline-block;padding:14px 28px;border:1px solid #27272A;border-radius:12px;background:#141417;font-family:monospace;font-size:28px;font-weight:700;letter-spacing:8px;color:#FFFFFF;">
-          ${code}
-        </div>
-        <p style="margin:20px 0 0;font-size:12px;color:#71717A;">This code expires in 10 minutes.</p>
-      </div>
-    `,
-  });
-
-  return { deliveryMode: 'email' };
+  try {
+    await transporter.sendMail({
+      from: fromAddress,
+      to: toEmail,
+      subject,
+      text,
+      html,
+    });
+    return { deliveryMode: 'email' };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/timeout|ETIMEDOUT|ECONNREFUSED|ESOCKET/i.test(msg)) {
+      throw new Error(
+        'SMTP port 465/587 is blocked by Render Free firewall. Add EMAIL_WEBHOOK_URL (HTTPS Gmail Script) in Render Environment to send emails over HTTPS.'
+      );
+    }
+    throw err;
+  }
 }
 
 function verifyTelegramWidgetHash(data, botToken) {
@@ -582,7 +644,6 @@ app.get('/api/auth/telegram/start', (req, res) => {
   authUrl.searchParams.set('bot_id', botId);
   authUrl.searchParams.set('origin', origin);
   authUrl.searchParams.set('embed', '0');
-  authUrl.searchParams.set('request_access', 'write');
   authUrl.searchParams.set('return_to', `${origin}/`);
 
   return res.redirect(authUrl.toString());
@@ -1193,6 +1254,14 @@ app.put('/api/settings', requireAdmin, async (req, res) => {
           nextAuthConfig.smtpPass && String(nextAuthConfig.smtpPass).trim()
             ? String(nextAuthConfig.smtpPass).trim()
             : curr.smtpPass,
+        emailWebhookUrl:
+          nextAuthConfig.emailWebhookUrl !== undefined
+            ? String(nextAuthConfig.emailWebhookUrl).trim()
+            : curr.emailWebhookUrl,
+        brevoApiKey:
+          nextAuthConfig.brevoApiKey && String(nextAuthConfig.brevoApiKey).trim()
+            ? String(nextAuthConfig.brevoApiKey).trim()
+            : curr.brevoApiKey,
         telegramBotUsername:
           nextAuthConfig.telegramBotUsername !== undefined
             ? String(nextAuthConfig.telegramBotUsername).trim().replace(/^@/, '')

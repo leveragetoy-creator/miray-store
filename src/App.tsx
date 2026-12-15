@@ -431,7 +431,7 @@ function StorefrontContent() {
 
       <CartDrawer licenses={storeData.licenses} settings={storeData.settings} />
 
-      <AuthModal />
+      <AuthModal authProviders={storeData.authProviders} />
 
       <AccountModal
         open={accountOpen}
