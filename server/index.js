@@ -2,10 +2,21 @@ import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import cors from 'cors';
 import express from 'express';
 import multer from 'multer';
 import nodemailer from 'nodemailer';
+import {
+  buildCorsOptions,
+  clampText,
+  createEngagementGuard,
+  createRateLimiter,
+  escapeHtml,
+  getClientIp,
+  safeEqualStrings,
+  securityHeadersMiddleware,
+} from './security.js';
 import {
   AUDIO_DIR,
   COVERS_DIR,
@@ -34,15 +45,91 @@ import {
 
 ensureDirectories();
 
+const scryptAsync = promisify(crypto.scrypt);
+
 const app = express();
 const PORT = Number(process.env.PORT) || 3040;
 app.set('trust proxy', 1);
+app.disable('x-powered-by');
 
-// Active admin tokens in memory (token -> timestamp)
+// Active admin tokens in memory (token -> expiresAt timestamp, 12h sliding TTL)
+const ADMIN_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const MAX_ADMIN_SESSIONS = 100;
 const activeTokens = new Map();
 
-app.use(cors());
-app.use(express.json({ limit: '5mb' }));
+function isValidAdminToken(token) {
+  if (!token) return false;
+  const expiresAt = activeTokens.get(token);
+  if (!expiresAt) return false;
+  if (Date.now() > expiresAt) {
+    activeTokens.delete(token);
+    return false;
+  }
+  // Slide session TTL on active use
+  activeTokens.set(token, Date.now() + ADMIN_SESSION_TTL_MS);
+  return true;
+}
+
+function hasValidAdminBearer(req) {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  return Boolean(token && activeTokens.has(token) && Date.now() <= activeTokens.get(token));
+}
+
+app.use(securityHeadersMiddleware);
+app.use(cors(buildCorsOptions()));
+app.use(express.json({ limit: '100kb' }));
+
+// ==================== MULTI-TIER RATE LIMITERS & ANTI-ABUSE ====================
+
+const apiGeneralLimiter = createRateLimiter({
+  windowMs: 60_000,
+  max: 240,
+  message: 'Too many API requests from your IP. Please wait a minute.',
+  skip: (req) => req.path === '/health' || hasValidAdminBearer(req),
+});
+
+const adminLoginLimiter = createRateLimiter({
+  windowMs: 15 * 60_000,
+  max: 8,
+  message: 'Too many admin login attempts. Locked for 15 minutes.',
+});
+
+const userAuthLimiter = createRateLimiter({
+  windowMs: 10 * 60_000,
+  max: 15,
+  message: 'Too many sign-in or verification attempts. Please wait 10 minutes.',
+});
+
+const emailCodeIpLimiter = createRateLimiter({
+  windowMs: 15 * 60_000,
+  max: 5,
+  message: 'Too many verification code requests from your network. Please wait 15 minutes.',
+});
+
+const pdfLimiter = createRateLimiter({
+  windowMs: 5 * 60_000,
+  max: 25,
+  message: 'Too many PDF contract downloads. Please wait a few minutes.',
+  skip: (req) => hasValidAdminBearer(req),
+});
+
+const promoLimiter = createRateLimiter({
+  windowMs: 5 * 60_000,
+  max: 15,
+  message: 'Too many promo code checks. Please wait 5 minutes.',
+});
+
+const orderLimiter = createRateLimiter({
+  windowMs: 10 * 60_000,
+  max: 8,
+  message: 'Order rate limit reached. Please wait a few minutes before placing another order.',
+  keyGenerator: (req) => `${getClientIp(req)}:${req.user?.id || 'anon'}`,
+});
+
+const shouldCountEngagement = createEngagementGuard({ cooldownMs: 45_000 });
+
+app.use('/api', apiGeneralLimiter);
 
 // Static serving for uploaded audio & covers (supports HTTP Range 206 seeking)
 app.use(
@@ -99,7 +186,7 @@ const upload = multer({
 function requireAdmin(req, res, next) {
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  if (!token || !activeTokens.has(token)) {
+  if (!isValidAdminToken(token)) {
     return res.status(401).json({ error: 'Unauthorized. Please log in to Admin Panel.' });
   }
   return next();
@@ -228,16 +315,18 @@ function cleanupUploadIfUnused(url, beats) {
   }
 }
 
-function hashPassword(password) {
+async function hashPassword(password) {
+  const safePw = String(password ?? '').slice(0, 128);
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(String(password), salt, 64).toString('hex');
-  return `${salt}:${derived}`;
+  const derivedBuf = await scryptAsync(safePw, salt, 64);
+  return `${salt}:${Buffer.from(derivedBuf).toString('hex')}`;
 }
 
-function verifyPassword(password, storedHash) {
+async function verifyPassword(password, storedHash) {
   if (!storedHash || !storedHash.includes(':')) return false;
+  const safePw = String(password ?? '').slice(0, 128);
   const [salt, keyHex] = storedHash.split(':');
-  const derivedBuf = crypto.scryptSync(String(password), salt, 64);
+  const derivedBuf = Buffer.from(await scryptAsync(safePw, salt, 64));
   const keyBuf = Buffer.from(keyHex, 'hex');
   if (derivedBuf.length !== keyBuf.length) return false;
   return crypto.timingSafeEqual(derivedBuf, keyBuf);
@@ -322,9 +411,24 @@ const BLOCKED_EMAIL_DOMAINS = new Set([
   'mohmal.com',
 ]);
 
-// Pending OTPs & OAuth states in memory (key -> record)
+// Pending OTPs & OAuth states in memory (key -> record) with bounded cleanup
+const MAX_PENDING_MAP_SIZE = 1000;
 const pendingEmailOtps = new Map();
 const pendingOAuthStates = new Map();
+
+const memoryGcTimer = setInterval(() => {
+  const now = Date.now();
+  for (const [k, rec] of pendingEmailOtps) {
+    if (now > rec.expiresAt) pendingEmailOtps.delete(k);
+  }
+  for (const [k, exp] of pendingOAuthStates) {
+    if (now > exp) pendingOAuthStates.delete(k);
+  }
+  for (const [tok, exp] of activeTokens) {
+    if (now > exp) activeTokens.delete(tok);
+  }
+}, 60_000);
+if (typeof memoryGcTimer.unref === 'function') memoryGcTimer.unref();
 
 function generateFiveDigitCode() {
   return String(crypto.randomInt(10000, 100000));
@@ -473,15 +577,17 @@ async function sendStoreEmail(store, { to, recipientName = '', subject, text, ht
 }
 
 async function sendVerificationEmail(store, toEmail, artistName, code) {
+  const safeStore = escapeHtml(store.settings.storeName);
+  const safeArtist = escapeHtml(artistName);
   const subject = `${code} — Your ${store.settings.storeName} verification code`;
   const text = `Hi ${artistName},\n\nYour 5-digit verification code for ${store.settings.storeName} is: ${code}\n\nThis code expires in 10 minutes.\n`;
   const html = `
       <div style="background:#0A0A0B;color:#F4F4F5;padding:32px;font-family:Inter,system-ui,sans-serif;border-radius:16px;">
-        <p style="font-size:12px;letter-spacing:2px;color:#A1A1AA;text-transform:uppercase;margin:0 0 12px;">${store.settings.storeName}</p>
+        <p style="font-size:12px;letter-spacing:2px;color:#A1A1AA;text-transform:uppercase;margin:0 0 12px;">${safeStore}</p>
         <h2 style="margin:0 0 12px;font-size:22px;color:#FFFFFF;">Verify your email</h2>
-        <p style="margin:0 0 20px;font-size:14px;color:#D4D4D8;">Hi ${artistName}, enter this 5-digit code on the site to finish creating your account:</p>
+        <p style="margin:0 0 20px;font-size:14px;color:#D4D4D8;">Hi ${safeArtist}, enter this 5-digit code on the site to finish creating your account:</p>
         <div style="display:inline-block;padding:14px 28px;border:1px solid #27272A;border-radius:12px;background:#141417;font-family:monospace;font-size:28px;font-weight:700;letter-spacing:8px;color:#FFFFFF;">
-          ${code}
+          ${escapeHtml(code)}
         </div>
         <p style="margin:20px 0 0;font-size:12px;color:#71717A;">This code expires in 10 minutes.</p>
       </div>
@@ -673,12 +779,12 @@ app.post('/api/auth/register', (_req, res) => {
   });
 });
 
-app.post('/api/auth/register/request-code', async (req, res) => {
+app.post('/api/auth/register/request-code', emailCodeIpLimiter, async (req, res) => {
   const { artistName, email, password, socialHandle = '' } = req.body || {};
 
-  const cleanName = String(artistName || '').trim();
-  const cleanSocial = String(socialHandle || '').trim();
-  const rawPassword = String(password || '');
+  const cleanName = clampText(artistName, 80);
+  const cleanSocial = clampText(socialHandle, 80);
+  const rawPassword = String(password || '').slice(0, 128);
 
   if (cleanName.length < 2) {
     return res.status(400).json({ error: 'Artist / Stage Name must be at least 2 characters.' });
@@ -709,10 +815,14 @@ app.post('/api/auth/register/request-code', async (req, res) => {
   }
 
   const code = generateFiveDigitCode();
-  const passwordHash = hashPassword(rawPassword);
+  const passwordHash = await hashPassword(rawPassword);
 
   try {
     const delivery = await sendVerificationEmail(store, cleanEmail, cleanName, code);
+    if (pendingEmailOtps.size >= MAX_PENDING_MAP_SIZE && !pendingEmailOtps.has(cleanEmail)) {
+      const oldestKey = pendingEmailOtps.keys().next().value;
+      if (oldestKey !== undefined) pendingEmailOtps.delete(oldestKey);
+    }
     pendingEmailOtps.set(cleanEmail, {
       artistName: cleanName,
       email: cleanEmail,
@@ -738,7 +848,7 @@ app.post('/api/auth/register/request-code', async (req, res) => {
   }
 });
 
-app.post('/api/auth/register/verify-code', async (req, res) => {
+app.post('/api/auth/register/verify-code', userAuthLimiter, async (req, res) => {
   const { email, code } = req.body || {};
   const cleanEmail = String(email || '').trim().toLowerCase();
   const cleanCode = String(code || '').replace(/\s+/g, '');
@@ -806,14 +916,14 @@ app.post('/api/auth/register/verify-code', async (req, res) => {
   });
 });
 
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', userAuthLimiter, async (req, res) => {
   const { email, password } = req.body || {};
-  const cleanEmail = String(email || '').trim().toLowerCase();
-  const rawPassword = String(password || '');
+  const cleanEmail = clampText(email, 160).toLowerCase();
+  const rawPassword = String(password || '').slice(0, 128);
 
   const store = readStore();
   const user = store.users.find((u) => u.email && u.email.toLowerCase() === cleanEmail);
-  if (!user || !user.passwordHash || !verifyPassword(rawPassword, user.passwordHash)) {
+  if (!user || !user.passwordHash || !(await verifyPassword(rawPassword, user.passwordHash))) {
     return res.status(401).json({ error: 'Invalid email or password.' });
   }
 
@@ -851,7 +961,7 @@ app.get('/api/auth/telegram/start', (req, res) => {
 });
 
 // Official Telegram OAuth verification (HMAC-SHA256)
-app.post('/api/auth/telegram', async (req, res) => {
+app.post('/api/auth/telegram', userAuthLimiter, async (req, res) => {
   const store = readStore();
   const cfg = resolveAuthConfig(store);
   if (!cfg.telegramBotToken) {
@@ -917,6 +1027,10 @@ app.get('/api/auth/instagram/start', (req, res) => {
   }
 
   const state = crypto.randomBytes(16).toString('hex');
+  if (pendingOAuthStates.size >= MAX_PENDING_MAP_SIZE) {
+    const oldestKey = pendingOAuthStates.keys().next().value;
+    if (oldestKey !== undefined) pendingOAuthStates.delete(oldestKey);
+  }
   pendingOAuthStates.set(state, Date.now() + 10 * 60 * 1000);
 
   const authUrl = new URL('https://www.instagram.com/oauth/authorize');
@@ -1037,7 +1151,7 @@ app.get('/api/contracts/preview', (req, res) => {
   return res.json({ contract });
 });
 
-app.get('/api/contracts/preview.pdf', async (req, res) => {
+app.get('/api/contracts/preview.pdf', pdfLimiter, async (req, res) => {
   const store = readStore();
   const licenseKey = String(req.query.licenseKey || 'mp3');
   const beatId = String(req.query.beatId || '');
@@ -1063,14 +1177,14 @@ app.get('/api/contracts/preview.pdf', async (req, res) => {
   }
 });
 
-app.get('/api/orders/:orderId/contract/:itemIndex.pdf', async (req, res) => {
+app.get('/api/orders/:orderId/contract/:itemIndex.pdf', pdfLimiter, async (req, res) => {
   const store = readStore();
   const authHeader = req.headers.authorization || '';
   const bearerToken = authHeader.startsWith('Bearer ')
     ? authHeader.slice(7).trim()
     : String(req.query.token || '').trim();
 
-  const isAdmin = Boolean(bearerToken && activeTokens.has(bearerToken));
+  const isAdmin = isValidAdminToken(bearerToken);
   const authedUser = !isAdmin && bearerToken
     ? (() => {
         const uid = verifyUserToken(bearerToken, store.authSecret);
@@ -1163,15 +1277,24 @@ app.get('/api/store', (req, res) => {
 
 app.post('/api/beats/:id/play', async (req, res) => {
   const { id } = req.params;
+  const store = readStore();
+  const existing = store.beats.find((b) => b.id === id);
+  if (!existing) {
+    return res.status(404).json({ error: 'Beat not found' });
+  }
+  if (!shouldCountEngagement(req, 'play', id)) {
+    return res.json({ id: existing.id, plays: Number(existing.plays) || 0 });
+  }
+
   let updatedBeat = null;
   await mutateStore(
-    (store) => {
-      const beat = store.beats.find((b) => b.id === id);
+    (s) => {
+      const beat = s.beats.find((b) => b.id === id);
       if (beat) {
         beat.plays = (Number(beat.plays) || 0) + 1;
         updatedBeat = beat;
       }
-      return store;
+      return s;
     },
     { syncRemote: false }
   );
@@ -1183,6 +1306,9 @@ app.post('/api/beats/:id/play', async (req, res) => {
 
 app.post('/api/beats/:id/cart-add', async (req, res) => {
   const { id } = req.params;
+  if (!shouldCountEngagement(req, 'cart', id)) {
+    return res.json({ ok: true });
+  }
   let found = false;
   await mutateStore(
     (store) => {
@@ -1240,10 +1366,10 @@ app.post('/api/auth/favorites/:beatId', requireUser, async (req, res) => {
   return res.json({ beatId, favorited, likesCount, favoriteBeatIds });
 });
 
-app.post('/api/promos/validate', (req, res) => {
+app.post('/api/promos/validate', promoLimiter, (req, res) => {
   const { code, subtotal } = req.body || {};
   const store = readStore();
-  const result = evaluatePromoCode(store, code, subtotal);
+  const result = evaluatePromoCode(store, clampText(code, 32), subtotal);
   if (!result.ok) {
     return res.status(400).json({ error: result.error });
   }
@@ -1257,7 +1383,7 @@ app.post('/api/promos/validate', (req, res) => {
   });
 });
 
-app.post('/api/orders', requireUser, async (req, res) => {
+app.post('/api/orders', requireUser, orderLimiter, async (req, res) => {
   const {
     type = 'order',
     artistName,
@@ -1273,9 +1399,9 @@ app.post('/api/orders', requireUser, async (req, res) => {
     customBrief = null,
   } = req.body || {};
 
-  const finalArtistName = String(artistName || req.user.artistName || '').trim();
-  const finalEmail = String(email || req.user.email || '').trim();
-  const finalSocial = String(socialHandle || req.user.socialHandle || '').trim();
+  const finalArtistName = clampText(artistName || req.user.artistName, 80);
+  const finalEmail = clampText(email || req.user.email, 160);
+  const finalSocial = clampText(socialHandle || req.user.socialHandle, 80);
   const normalizedType =
     type === 'exclusive_offer'
       ? 'exclusive_offer'
@@ -1294,11 +1420,11 @@ app.post('/api/orders', requireUser, async (req, res) => {
   let sanitizedBrief = null;
 
   if (normalizedType === 'custom_beat') {
-    const style = String(customBrief?.style || '').trim();
-    const bpmMood = String(customBrief?.bpmMood || '').trim();
-    const references = String(customBrief?.references || '').trim();
-    const budget = String(customBrief?.budget || '').trim();
-    const deadline = String(customBrief?.deadline || '').trim();
+    const style = clampText(customBrief?.style, 160);
+    const bpmMood = clampText(customBrief?.bpmMood, 100);
+    const references = clampText(customBrief?.references, 500);
+    const budget = clampText(customBrief?.budget, 100);
+    const deadline = clampText(customBrief?.deadline, 100);
     if (!style) {
       return res.status(400).json({ error: 'Please describe the desired beat style / vibe.' });
     }
@@ -1318,12 +1444,15 @@ app.post('/api/orders', requireUser, async (req, res) => {
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ error: 'Order must contain at least one beat.' });
     }
-    normalizedItems = items.map((item) => ({
-      beatId: String(item.beatId || ''),
-      beatTitle: String(item.beatTitle || 'Untitled Beat'),
-      licenseKey: String(item.licenseKey || 'mp3'),
-      licenseName: String(item.licenseName || 'MP3 Lease'),
-      price: Number(item.price) || 0,
+    if (items.length > 30) {
+      return res.status(400).json({ error: 'Order cannot exceed 30 items at once.' });
+    }
+    normalizedItems = items.slice(0, 30).map((item) => ({
+      beatId: clampText(item.beatId, 80),
+      beatTitle: clampText(item.beatTitle || 'Untitled Beat', 120),
+      licenseKey: clampText(item.licenseKey || 'mp3', 24),
+      licenseName: clampText(item.licenseName || 'MP3 Lease', 60),
+      price: Math.max(0, Math.min(100_000, Number(item.price) || 0)),
       isFreeBogo: Boolean(item.isFreeBogo),
     }));
   }
@@ -1366,8 +1495,8 @@ app.post('/api/orders', requireUser, async (req, res) => {
     artistName: finalArtistName,
     email: finalEmail,
     socialHandle: finalSocial,
-    contactChannel: String(contactChannel).trim() || 'telegram',
-    notes: String(notes).trim(),
+    contactChannel: clampText(contactChannel, 32) || 'telegram',
+    notes: clampText(notes, 1000),
     items: normalizedItems,
     subtotal: computedSubtotal,
     discount: finalDiscount,
@@ -1405,15 +1534,20 @@ app.post('/api/orders', requireUser, async (req, res) => {
 
 // ==================== ADMIN AUTH & ROUTES ====================
 
-app.post('/api/admin/login', (req, res) => {
+app.post('/api/admin/login', adminLoginLimiter, (req, res) => {
   const { password } = req.body || {};
+  const candidate = String(password ?? '').slice(0, 128);
   const store = readStore();
-  const expectedPassword = process.env.ADMIN_PASSWORD || store.settings.adminPassword;
-  if (!password || password !== expectedPassword) {
+  const expectedPassword = String(process.env.ADMIN_PASSWORD || store.settings.adminPassword || '');
+  if (!candidate || !expectedPassword || !safeEqualStrings(candidate, expectedPassword)) {
     return res.status(401).json({ error: 'Invalid admin password.' });
   }
+  if (activeTokens.size >= MAX_ADMIN_SESSIONS) {
+    const oldest = activeTokens.keys().next().value;
+    if (oldest !== undefined) activeTokens.delete(oldest);
+  }
   const token = crypto.randomBytes(24).toString('hex');
-  activeTokens.set(token, Date.now());
+  activeTokens.set(token, Date.now() + ADMIN_SESSION_TTL_MS);
   return res.json({ token });
 });
 
@@ -1952,8 +2086,8 @@ app.post('/api/orders/:id/deliver', requireAdmin, async (req, res) => {
 
       return `
         <div style="margin:14px 0;padding:16px;border:1px solid #27272A;border-radius:12px;background:#141417;">
-          <div style="font-size:15px;font-weight:700;color:#FFFFFF;">${item.beatTitle}</div>
-          <div style="font-size:12px;color:#A1A1AA;margin-top:4px;">License: ${item.licenseName}</div>
+          <div style="font-size:15px;font-weight:700;color:#FFFFFF;">${escapeHtml(item.beatTitle)}</div>
+          <div style="font-size:12px;color:#A1A1AA;margin-top:4px;">License: ${escapeHtml(item.licenseName)}</div>
           <div style="margin-top:12px;">${linksHtml || '<span style="font-size:12px;color:#A1A1AA;">Files attached / sent directly by producer.</span>'}</div>
         </div>
       `;
@@ -1974,16 +2108,22 @@ app.post('/api/orders/:id/deliver', requireAdmin, async (req, res) => {
     })
     .join('\n\n');
 
+  const safeStoreName = escapeHtml(store.settings.storeName);
+  const safeOrderCode = escapeHtml(order.orderCode);
+  const safeArtistName = escapeHtml(order.artistName);
+  const safeCustomNote = escapeHtml(customNote);
+  const safeOrigin = escapeHtml(origin);
+
   const subject = `Your Beat Files & License PDF — Order #${order.orderCode} (${store.settings.storeName})`;
   const text = `Hi ${order.artistName},\n\nThank you for your order #${order.orderCode} at ${store.settings.storeName}!\n\n${itemLinesText}\n\nYou can also sign in at ${origin} and open your account to download your personalized License Agreement PDF and files anytime.\n${customNote ? `\nNote from producer: ${customNote}\n` : ''}`;
   const html = `
     <div style="background:#0A0A0B;color:#F4F4F5;padding:32px;font-family:Inter,system-ui,sans-serif;border-radius:16px;">
-      <p style="font-size:11px;letter-spacing:2px;color:#A1A1AA;text-transform:uppercase;margin:0 0 8px;">${store.settings.storeName} // ORDER #${order.orderCode}</p>
+      <p style="font-size:11px;letter-spacing:2px;color:#A1A1AA;text-transform:uppercase;margin:0 0 8px;">${safeStoreName} // ORDER #${safeOrderCode}</p>
       <h2 style="margin:0 0 12px;font-size:22px;color:#FFFFFF;">Your Files &amp; License Are Ready</h2>
-      <p style="margin:0 0 18px;font-size:14px;color:#D4D4D8;">Hi ${order.artistName}, thank you for purchasing from ${store.settings.storeName}. Download your clean studio files below:</p>
+      <p style="margin:0 0 18px;font-size:14px;color:#D4D4D8;">Hi ${safeArtistName}, thank you for purchasing from ${safeStoreName}. Download your clean studio files below:</p>
       ${itemLinesHtml}
-      ${customNote ? `<p style="margin:16px 0;padding:12px;border-left:2px solid #FFFFFF;background:#141417;font-size:13px;color:#E4E4E7;">${customNote}</p>` : ''}
-      <p style="margin:20px 0 0;font-size:12px;color:#A1A1AA;">Sign in anytime at <a href="${origin}" style="color:#FFFFFF;">${origin}</a> and open your profile to download your signed License Agreement PDF.</p>
+      ${safeCustomNote ? `<p style="margin:16px 0;padding:12px;border-left:2px solid #FFFFFF;background:#141417;font-size:13px;color:#E4E4E7;">${safeCustomNote}</p>` : ''}
+      <p style="margin:20px 0 0;font-size:12px;color:#A1A1AA;">Sign in anytime at <a href="${safeOrigin}" style="color:#FFFFFF;">${safeOrigin}</a> and open your profile to download your signed License Agreement PDF.</p>
     </div>
   `;
 
@@ -2228,7 +2368,11 @@ app.use((err, _req, res, _next) => {
     return res.status(400).json({ error: `Upload error: ${err.message}` });
   }
   if (err) {
-    return res.status(400).json({ error: err.message || 'Server request failed' });
+    const status =
+      typeof err.status === 'number' && err.status >= 400 && err.status < 600
+        ? err.status
+        : 400;
+    return res.status(status).json({ error: err.message || 'Server request failed' });
   }
   return res.status(500).json({ error: 'Internal server error' });
 });
