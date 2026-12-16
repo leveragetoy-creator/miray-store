@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Check, Download, Pause, Play, Share2, ShoppingBag } from 'lucide-react';
+import { Check, Download, Heart, Pause, Play, Share2, ShoppingBag } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { usePlayer } from '../context/PlayerContext';
 import type { Beat } from '../types/store';
@@ -13,6 +14,7 @@ interface BeatRowProps {
   queue: Beat[];
   onSelectTag: (tag: string) => void;
   onOpenLicenseModal: (beat: Beat) => void;
+  onLikesChanged?: (beatId: string, likesCount: number) => void;
 }
 
 export const BeatRow: React.FC<BeatRowProps> = ({
@@ -21,7 +23,9 @@ export const BeatRow: React.FC<BeatRowProps> = ({
   queue,
   onSelectTag,
   onOpenLicenseModal,
+  onLikesChanged,
 }) => {
+  const { isFavorite, toggleFavorite } = useAuth();
   const { currentBeat, isPlaying, currentTime, duration, playBeat, seekTo } = usePlayer();
   const { isInCart } = useCart();
   const [copied, setCopied] = useState(false);
@@ -31,6 +35,7 @@ export const BeatRow: React.FC<BeatRowProps> = ({
   const progress = isCurrent && duration > 0 ? Math.min(1, currentTime / duration) : 0;
   const cartEntry = isInCart(beat.id);
   const isSold = beat.status === 'sold';
+  const liked = isFavorite(beat.id);
 
   const handleShare = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -43,7 +48,7 @@ export const BeatRow: React.FC<BeatRowProps> = ({
   return (
     <div
       onClick={() => playBeat(beat, queue)}
-      className={`group grid grid-cols-[auto_1fr_auto] md:grid-cols-[44px_minmax(190px,1.4fr)_minmax(180px,1.8fr)_72px_76px_64px_168px] items-center gap-3 rounded-2xl border px-3 py-2.5 transition-all cursor-pointer ${
+      className={`group grid grid-cols-[auto_1fr_auto] md:grid-cols-[44px_minmax(190px,1.4fr)_minmax(180px,1.8fr)_72px_76px_64px_204px] items-center gap-3 rounded-2xl border px-3 py-2.5 transition-all cursor-pointer ${
         isCurrent
           ? 'border-white/35 bg-white/[0.06]'
           : 'border-white/[0.07] bg-[#101013] hover:border-white/20 hover:bg-[#151518]'
@@ -161,6 +166,20 @@ export const BeatRow: React.FC<BeatRowProps> = ({
             <Download className="h-3.5 w-3.5" />
           </a>
         )}
+
+        <button
+          type="button"
+          onClick={() => toggleFavorite(beat.id, (cnt) => onLikesChanged?.(beat.id, cnt))}
+          title={liked ? 'Remove from Favorites' : 'Save to Favorites'}
+          aria-label={liked ? 'Remove from Favorites' : 'Save to Favorites'}
+          className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition-colors cursor-pointer ${
+            liked
+              ? 'border-rose-500/40 bg-rose-500/15 text-rose-400'
+              : 'border-white/10 bg-white/[0.04] text-zinc-400 hover:bg-white/10 hover:text-white'
+          }`}
+        >
+          <Heart className={`h-3.5 w-3.5 ${liked ? 'fill-rose-400' : ''}`} />
+        </button>
 
         <button
           type="button"

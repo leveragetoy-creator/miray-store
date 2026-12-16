@@ -11,6 +11,7 @@ interface NavbarProps {
   view: 'store' | 'admin';
   onChangeView: (view: 'store' | 'admin') => void;
   onOpenAccount: () => void;
+  onOpenCustomBeat: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -19,6 +20,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   view,
   onChangeView,
   onOpenAccount,
+  onOpenCustomBeat,
 }) => {
   const { user, openAuthModal, requireAuth } = useAuth();
   const { items, setIsOpen } = useCart();
@@ -87,6 +89,13 @@ export const Navbar: React.FC<NavbarProps> = ({
             className="hover:text-white transition-colors cursor-pointer"
           >
             Licensing
+          </button>
+          <button
+            type="button"
+            onClick={onOpenCustomBeat}
+            className="hover:text-white transition-colors cursor-pointer"
+          >
+            Custom Beat
           </button>
           <button
             type="button"

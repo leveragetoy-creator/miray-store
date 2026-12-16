@@ -8,10 +8,11 @@ import {
   Mail,
   Send,
   ShoppingBag,
+  Tag,
   Trash2,
   X,
 } from 'lucide-react';
-import { submitOrder } from '../api/client';
+import { submitOrder, validatePromoCode, type ValidatePromoResponse } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import type { LicenseKey, LicenseTier, Order, StoreSettings } from '../types/store';
@@ -40,6 +41,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ licenses, settings }) =>
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
 
+  // Promo code state
+  const [promoInput, setPromoInput] = useState('');
+  const [appliedPromo, setAppliedPromo] = useState<ValidatePromoResponse | null>(null);
+  const [promoError, setPromoError] = useState<string | null>(null);
+  const [validatingPromo, setValidatingPromo] = useState(false);
+
   useEffect(() => {
     if (user) {
       setArtistName((prev) => prev || user.artistName);
@@ -48,9 +55,59 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ licenses, settings }) =>
     }
   }, [user]);
 
+  const summary = calculateCartSummary(items, licenses, settings.bulkDeal);
+
+  // Re-validate promo automatically if cart subtotal changes while a promo is applied
+  useEffect(() => {
+    if (!appliedPromo) return;
+    if (summary.subtotal <= 0) {
+      setAppliedPromo(null);
+      return;
+    }
+    let active = true;
+    validatePromoCode(appliedPromo.code, summary.subtotal)
+      .then((res) => {
+        if (active) setAppliedPromo(res);
+      })
+      .catch((err) => {
+        if (active) {
+          setAppliedPromo(null);
+          setPromoError(err instanceof Error ? err.message : 'Promo no longer valid.');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [summary.subtotal, appliedPromo?.code]);
+
   if (!isOpen) return null;
 
-  const summary = calculateCartSummary(items, licenses, settings.bulkDeal);
+  const promoDiscount = appliedPromo ? appliedPromo.discountAmount : 0;
+  const finalTotal = Math.max(0, Number((summary.subtotal - promoDiscount).toFixed(2)));
+
+  const handleApplyPromo = async () => {
+    const clean = promoInput.trim().toUpperCase();
+    if (!clean) return;
+    setPromoError(null);
+    setValidatingPromo(true);
+    try {
+      const res = await validatePromoCode(clean, summary.subtotal);
+      setAppliedPromo(res);
+      setPromoInput(res.code);
+    } catch (err) {
+      setAppliedPromo(null);
+      setPromoError(err instanceof Error ? err.message : 'Invalid promo code.');
+    } finally {
+      setValidatingPromo(false);
+    }
+  };
+
+  const handleRemovePromo = () => {
+    setAppliedPromo(null);
+    setPromoInput('');
+    setPromoError(null);
+  };
+
   const leaseTiers = licenses.filter(
     (l): l is LicenseTier & { key: Exclude<LicenseKey, 'exclusive'> } => l.key !== 'exclusive'
   );
@@ -79,11 +136,15 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ licenses, settings }) =>
         notes,
         items: orderItems,
         subtotal: summary.subtotal,
-        discount: 0,
-        total: summary.total,
+        discount: promoDiscount,
+        total: finalTotal,
+        promoCode: appliedPromo?.code,
       });
 
       setConfirmedOrder(order);
+      setAppliedPromo(null);
+      setPromoInput('');
+      setPromoError(null);
       clearCart();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Checkout failed.');
@@ -102,6 +163,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ licenses, settings }) =>
         subtotal: confirmedOrder.subtotal,
         discount: confirmedOrder.discount,
         total: confirmedOrder.total,
+        promoCode: confirmedOrder.promoCode,
         storeName: settings.storeName,
         notes: confirmedOrder.notes,
       })
@@ -110,7 +172,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ licenses, settings }) =>
   const links = confirmedOrder ? buildChannelLinks(settings, orderSummaryText) : null;
   const paypalCheckoutUrl =
     settings.paypalMeUrl && settings.paypalMeUrl.trim()
-      ? `${settings.paypalMeUrl.replace(/\/$/, '')}/${(confirmedOrder ? confirmedOrder.total : summary.total).toFixed(2)}`
+      ? `${settings.paypalMeUrl.replace(/\/$/, '')}/${(confirmedOrder ? confirmedOrder.total : finalTotal).toFixed(2)}`
       : null;
 
   const handleCopySummary = () => {
@@ -339,11 +401,87 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ licenses, settings }) =>
                 ))}
               </div>
 
+              {/* Promo Code Input */}
+              <div className="rounded-2xl border border-white/10 bg-[#141417] p-3.5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
+                    <Tag className="h-3.5 w-3.5 text-zinc-400" /> Promo Code
+                  </span>
+                  {appliedPromo && (
+                    <button
+                      type="button"
+                      onClick={handleRemovePromo}
+                      className="text-[11px] text-zinc-400 hover:text-rose-300 cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+
+                {appliedPromo ? (
+                  <div className="flex items-center justify-between rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs">
+                    <span className="font-mono-tech font-bold text-emerald-300">
+                      {appliedPromo.code}{' '}
+                      <span className="font-normal text-emerald-200/80">
+                        (
+                        {appliedPromo.discountType === 'percent'
+                          ? `${appliedPromo.value}% OFF`
+                          : `${formatMoney(appliedPromo.value)} OFF`}
+                        )
+                      </span>
+                    </span>
+                    <span className="font-mono-tech font-bold text-emerald-300">
+                      -{formatMoney(appliedPromo.discountAmount)}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="flex gap-2">
+                    <input
+                      value={promoInput}
+                      onChange={(e) => {
+                        setPromoInput(e.target.value.toUpperCase());
+                        if (promoError) setPromoError(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleApplyPromo();
+                        }
+                      }}
+                      placeholder="Enter code (e.g. MIRAY20)"
+                      className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/45 px-3 py-2 font-mono-tech text-xs text-white uppercase outline-none focus:border-white/40"
+                    />
+                    <button
+                      type="button"
+                      disabled={validatingPromo || !promoInput.trim()}
+                      onClick={handleApplyPromo}
+                      className="rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/20 disabled:opacity-40 cursor-pointer"
+                    >
+                      {validatingPromo ? '...' : 'Apply'}
+                    </button>
+                  </div>
+                )}
+
+                {promoError && <p className="text-[11px] text-rose-300">{promoError}</p>}
+              </div>
+
               {/* Totals */}
               <div className="space-y-1.5 rounded-2xl border border-white/10 bg-black/40 p-4 text-xs">
+                {promoDiscount > 0 && (
+                  <>
+                    <div className="flex justify-between text-zinc-400">
+                      <span>Subtotal</span>
+                      <span className="font-mono-tech">{formatMoney(summary.subtotal)}</span>
+                    </div>
+                    <div className="flex justify-between text-emerald-400">
+                      <span>Promo ({appliedPromo?.code})</span>
+                      <span className="font-mono-tech">-{formatMoney(promoDiscount)}</span>
+                    </div>
+                  </>
+                )}
                 <div className="flex justify-between text-sm font-bold text-white">
                   <span>Total</span>
-                  <span className="font-mono-tech text-base">{formatMoney(summary.total)}</span>
+                  <span className="font-mono-tech text-base">{formatMoney(finalTotal)}</span>
                 </div>
                 <p className="text-[11px] text-zinc-400">
                   Direct purchase • PayPal / Cash App / Apple Pay / Crypto via producer DM
@@ -434,7 +572,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ licenses, settings }) =>
                 >
                   {submitting
                     ? 'Creating Order...'
-                    : `Place Order & Get Payment Details • ${formatMoney(summary.total)}`}
+                    : `Place Order & Get Payment Details • ${formatMoney(finalTotal)}`}
                 </button>
               </form>
             </>

@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { recordBeatCartAdd } from '../api/client';
 import type { Beat, CartItem, LicenseKey } from '../types/store';
 
 type LeaseLicenseKey = Exclude<LicenseKey, 'exclusive'>;
@@ -49,6 +50,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         next[idx] = { beat, licenseKey, addedAt: Date.now() };
         return next;
       }
+      recordBeatCartAdd(beat.id);
       return [...prev, { beat, licenseKey, addedAt: Date.now() }];
     });
   }, []);

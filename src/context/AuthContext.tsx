@@ -6,6 +6,7 @@ import {
   loginWithTelegramOAuth,
   requestEmailRegisterCode,
   setUserToken,
+  toggleFavoriteBeatApi,
   verifyEmailRegisterCode,
   type RequestCodeResponse,
 } from '../api/client';
@@ -31,6 +32,8 @@ interface AuthContextValue {
   completeTelegramOAuth: (tgPayload: Record<string, string | number>) => Promise<User>;
   login: (payload: { email: string; password: string }) => Promise<User>;
   logout: () => void;
+  isFavorite: (beatId: string) => boolean;
+  toggleFavorite: (beatId: string, onSynced?: (likesCount: number) => void) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -208,6 +211,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     pendingActionRef.current = null;
   }, []);
 
+  const isFavorite = useCallback(
+    (beatId: string) => Boolean(user?.favoriteBeatIds?.includes(beatId)),
+    [user]
+  );
+
+  const toggleFavorite = useCallback(
+    (beatId: string, onSynced?: (likesCount: number) => void) => {
+      const performToggle = () => {
+        // Optimistic update
+        setUser((prev) => {
+          if (!prev) return prev;
+          const existing = prev.favoriteBeatIds || [];
+          const next = existing.includes(beatId)
+            ? existing.filter((id) => id !== beatId)
+            : [...existing, beatId];
+          return { ...prev, favoriteBeatIds: next };
+        });
+
+        toggleFavoriteBeatApi(beatId)
+          .then((res) => {
+            setUser((prev) => (prev ? { ...prev, favoriteBeatIds: res.favoriteBeatIds } : prev));
+            onSynced?.(res.likesCount);
+          })
+          .catch(() => {
+            // Re-sync on failure
+            fetchCurrentUser()
+              .then((r) => setUser(r.user))
+              .catch(() => {});
+          });
+      };
+
+      if (!user) {
+        requireAuth('Sign in or register to save favorite beats to your account.', performToggle);
+        return;
+      }
+      performToggle();
+    },
+    [user, requireAuth]
+  );
+
   return (
     <AuthContext.Provider
       value={{
@@ -224,6 +267,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         completeTelegramOAuth,
         login,
         logout,
+        isFavorite,
+        toggleFavorite,
       }}
     >
       {children}

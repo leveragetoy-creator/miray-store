@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Heart,
   Pause,
   Play,
   Repeat,
@@ -9,6 +10,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { usePlayer } from '../context/PlayerContext';
 import type { Beat } from '../types/store';
 import { formatDuration } from '../utils/audioPeaks';
@@ -17,9 +19,14 @@ import { WaveformCanvas } from './WaveformCanvas';
 
 interface StickyPlayerProps {
   onOpenLicenseModal: (beat: Beat) => void;
+  onLikesChanged?: (beatId: string, likesCount: number) => void;
 }
 
-export const StickyPlayer: React.FC<StickyPlayerProps> = ({ onOpenLicenseModal }) => {
+export const StickyPlayer: React.FC<StickyPlayerProps> = ({
+  onOpenLicenseModal,
+  onLikesChanged,
+}) => {
+  const { isFavorite, toggleFavorite } = useAuth();
   const {
     currentBeat,
     isPlaying,
@@ -72,10 +79,28 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({ onOpenLicenseModal }
             alt={currentBeat.title}
             className="h-11 w-11 shrink-0 rounded-xl border border-white/10 object-cover"
           />
-          <div className="min-w-0">
-            <p className="font-display truncate text-sm font-bold text-white">
-              {currentBeat.title}
-            </p>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <p className="font-display truncate text-sm font-bold text-white">
+                {currentBeat.title}
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  toggleFavorite(currentBeat.id, (cnt) => onLikesChanged?.(currentBeat.id, cnt))
+                }
+                aria-label={isFavorite(currentBeat.id) ? 'Remove from Favorites' : 'Save to Favorites'}
+                className={`hidden sm:inline-flex shrink-0 p-1 rounded-md transition-colors cursor-pointer ${
+                  isFavorite(currentBeat.id)
+                    ? 'text-rose-400'
+                    : 'text-zinc-500 hover:text-white'
+                }`}
+              >
+                <Heart
+                  className={`h-3.5 w-3.5 ${isFavorite(currentBeat.id) ? 'fill-rose-400' : ''}`}
+                />
+              </button>
+            </div>
             <p className="font-mono-tech truncate text-[11px] text-zinc-400">
               <span className="md:hidden">
                 {formatDuration(currentTime)} / {formatDuration(duration || currentBeat.duration)}

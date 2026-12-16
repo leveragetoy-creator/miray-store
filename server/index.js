@@ -522,12 +522,63 @@ async function sendTelegramMessage(botToken, chatId, text) {
   return data;
 }
 
+function evaluatePromoCode(store, rawCode, subtotal) {
+  const cleanCode = String(rawCode || '').trim().toUpperCase();
+  if (!cleanCode) {
+    return { ok: false, error: 'Please enter a promo code.' };
+  }
+  const promo = (store.promoCodes || []).find(
+    (p) => String(p.code || '').toUpperCase() === cleanCode
+  );
+  if (!promo || !promo.active) {
+    return { ok: false, error: 'Invalid or inactive promo code.' };
+  }
+  if (promo.expiresAt) {
+    const expTime = new Date(`${promo.expiresAt}T23:59:59.999Z`).getTime();
+    if (Number.isFinite(expTime) && Date.now() > expTime) {
+      return { ok: false, error: 'This promo code has expired.' };
+    }
+  }
+  if (promo.maxUses !== null && promo.maxUses !== undefined && promo.maxUses > 0) {
+    if ((Number(promo.usedCount) || 0) >= Number(promo.maxUses)) {
+      return { ok: false, error: 'This promo code has reached its usage limit.' };
+    }
+  }
+  const sub = Math.max(0, Number(subtotal) || 0);
+  const minSub = Math.max(0, Number(promo.minSubtotal) || 0);
+  if (minSub > 0 && sub < minSub) {
+    return {
+      ok: false,
+      error: `Minimum cart total of $${minSub.toFixed(2)} required for ${promo.code}.`,
+    };
+  }
+
+  let discountAmount = 0;
+  if (promo.discountType === 'fixed') {
+    discountAmount = Math.min(sub, Math.max(0, Number(promo.value) || 0));
+  } else {
+    const pct = Math.min(95, Math.max(1, Number(promo.value) || 0));
+    discountAmount = (sub * pct) / 100;
+  }
+  discountAmount = Math.round(discountAmount * 100) / 100;
+  const finalTotal = Math.max(0, Math.round((sub - discountAmount) * 100) / 100);
+
+  return {
+    ok: true,
+    promo,
+    discountAmount,
+    finalTotal,
+  };
+}
+
 async function sendTelegramOrderAlert(store, order, origin) {
   const cfg = resolveAuthConfig(store);
   if (!cfg.telegramBotToken || !cfg.telegramAdminChatId) return;
 
   const header =
-    order.type === 'exclusive_offer'
+    order.type === 'custom_beat'
+      ? `🎛️ NEW CUSTOM BEAT INQUIRY #${order.orderCode}`
+      : order.type === 'exclusive_offer'
       ? `👑 NEW EXCLUSIVE OFFER #${order.orderCode}`
       : `🔥 NEW BEAT ORDER #${order.orderCode}`;
 
@@ -539,11 +590,27 @@ async function sendTelegramOrderAlert(store, order, origin) {
     `Email: ${order.email}`,
   ];
   if (order.socialHandle) lines.push(`Handle: ${order.socialHandle}`);
-  lines.push(`Preferred Channel: ${order.contactChannel}`, '', 'Tracks:');
-  for (const item of order.items || []) {
-    lines.push(`• ${item.beatTitle} [${item.licenseName}] — $${Number(item.price || 0).toFixed(2)}`);
+  lines.push(`Preferred Channel: ${order.contactChannel}`);
+
+  if (order.type === 'custom_beat' && order.customBrief) {
+    const b = order.customBrief;
+    lines.push('', 'Custom Beat Brief:');
+    if (b.style) lines.push(`• Style / Vibe: ${b.style}`);
+    if (b.bpmMood) lines.push(`• BPM / Mood: ${b.bpmMood}`);
+    if (b.budget) lines.push(`• Budget: ${b.budget}`);
+    if (b.deadline) lines.push(`• Deadline: ${b.deadline}`);
+    if (b.references) lines.push(`• References: ${b.references}`);
+  } else {
+    lines.push('', 'Tracks:');
+    for (const item of order.items || []) {
+      lines.push(`• ${item.beatTitle} [${item.licenseName}] — $${Number(item.price || 0).toFixed(2)}`);
+    }
+    if (order.promoCode && Number(order.discount) > 0) {
+      lines.push('', `Promo Code: ${order.promoCode} (-$${Number(order.discount).toFixed(2)})`);
+    }
+    lines.push('', `Total: $${Number(order.total || 0).toFixed(2)}`);
   }
-  lines.push('', `Total: $${Number(order.total || 0).toFixed(2)}`);
+
   if (order.notes) lines.push(`Notes: ${order.notes}`);
   if (origin) lines.push('', `Open Admin: ${origin}`);
 
@@ -1063,6 +1130,10 @@ app.get('/api/orders/:orderId/contract/:itemIndex.pdf', async (req, res) => {
 
 // ==================== PUBLIC ROUTES ====================
 
+app.head('/api/health', (_req, res) => {
+  res.status(200).end();
+});
+
 app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
@@ -1110,6 +1181,82 @@ app.post('/api/beats/:id/play', async (req, res) => {
   return res.json({ id: updatedBeat.id, plays: updatedBeat.plays });
 });
 
+app.post('/api/beats/:id/cart-add', async (req, res) => {
+  const { id } = req.params;
+  let found = false;
+  await mutateStore(
+    (store) => {
+      const beat = store.beats.find((b) => b.id === id);
+      if (beat) {
+        beat.cartAddsCount = (Number(beat.cartAddsCount) || 0) + 1;
+        found = true;
+      }
+      return store;
+    },
+    { syncRemote: false }
+  );
+  return res.json({ ok: found });
+});
+
+app.post('/api/auth/favorites/:beatId', requireUser, async (req, res) => {
+  const { beatId } = req.params;
+  let favorited = false;
+  let likesCount = 0;
+  let favoriteBeatIds = [];
+  let beatExists = false;
+
+  await mutateStore((store) => {
+    const beat = store.beats.find((b) => b.id === beatId);
+    if (!beat) return store;
+    beatExists = true;
+
+    const user = store.users.find((u) => u.id === req.user.id);
+    if (!user) return store;
+
+    const current = new Set(Array.isArray(user.favoriteBeatIds) ? user.favoriteBeatIds : []);
+    if (current.has(beatId)) {
+      current.delete(beatId);
+      favorited = false;
+    } else {
+      current.add(beatId);
+      favorited = true;
+    }
+    user.favoriteBeatIds = [...current];
+    favoriteBeatIds = user.favoriteBeatIds;
+
+    // Recalculate exact likesCount for this beat from users
+    likesCount = store.users.reduce(
+      (acc, u) =>
+        acc + (Array.isArray(u.favoriteBeatIds) && u.favoriteBeatIds.includes(beatId) ? 1 : 0),
+      0
+    );
+    beat.likesCount = likesCount;
+    return store;
+  });
+
+  if (!beatExists) {
+    return res.status(404).json({ error: 'Beat not found.' });
+  }
+  return res.json({ beatId, favorited, likesCount, favoriteBeatIds });
+});
+
+app.post('/api/promos/validate', (req, res) => {
+  const { code, subtotal } = req.body || {};
+  const store = readStore();
+  const result = evaluatePromoCode(store, code, subtotal);
+  if (!result.ok) {
+    return res.status(400).json({ error: result.error });
+  }
+  return res.json({
+    valid: true,
+    code: result.promo.code,
+    discountType: result.promo.discountType,
+    value: result.promo.value,
+    discountAmount: result.discountAmount,
+    finalTotal: result.finalTotal,
+  });
+});
+
 app.post('/api/orders', requireUser, async (req, res) => {
   const {
     type = 'order',
@@ -1122,11 +1269,19 @@ app.post('/api/orders', requireUser, async (req, res) => {
     subtotal = 0,
     discount = 0,
     total = 0,
+    promoCode = '',
+    customBrief = null,
   } = req.body || {};
 
   const finalArtistName = String(artistName || req.user.artistName || '').trim();
   const finalEmail = String(email || req.user.email || '').trim();
   const finalSocial = String(socialHandle || req.user.socialHandle || '').trim();
+  const normalizedType =
+    type === 'exclusive_offer'
+      ? 'exclusive_offer'
+      : type === 'custom_beat'
+      ? 'custom_beat'
+      : 'order';
 
   if (!finalArtistName) {
     return res.status(400).json({ error: 'Artist / Stage Name is required.' });
@@ -1134,8 +1289,69 @@ app.post('/api/orders', requireUser, async (req, res) => {
   if (!finalEmail) {
     return res.status(400).json({ error: 'Email is required for file delivery.' });
   }
-  if (!Array.isArray(items) || items.length === 0) {
-    return res.status(400).json({ error: 'Order must contain at least one beat.' });
+
+  let normalizedItems = [];
+  let sanitizedBrief = null;
+
+  if (normalizedType === 'custom_beat') {
+    const style = String(customBrief?.style || '').trim();
+    const bpmMood = String(customBrief?.bpmMood || '').trim();
+    const references = String(customBrief?.references || '').trim();
+    const budget = String(customBrief?.budget || '').trim();
+    const deadline = String(customBrief?.deadline || '').trim();
+    if (!style) {
+      return res.status(400).json({ error: 'Please describe the desired beat style / vibe.' });
+    }
+    sanitizedBrief = { style, bpmMood, references, budget, deadline };
+    const numericBudget = Number(String(budget).replace(/[^0-9.]/g, '')) || 0;
+    normalizedItems = [
+      {
+        beatId: 'custom',
+        beatTitle: `Custom Beat — ${style.slice(0, 48)}`,
+        licenseKey: 'exclusive',
+        licenseName: 'Custom Production',
+        price: numericBudget,
+        isFreeBogo: false,
+      },
+    ];
+  } else {
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ error: 'Order must contain at least one beat.' });
+    }
+    normalizedItems = items.map((item) => ({
+      beatId: String(item.beatId || ''),
+      beatTitle: String(item.beatTitle || 'Untitled Beat'),
+      licenseKey: String(item.licenseKey || 'mp3'),
+      licenseName: String(item.licenseName || 'MP3 Lease'),
+      price: Number(item.price) || 0,
+      isFreeBogo: Boolean(item.isFreeBogo),
+    }));
+  }
+
+  const computedSubtotal =
+    normalizedType === 'custom_beat'
+      ? normalizedItems[0]?.price || 0
+      : Math.round(
+          (Number(subtotal) || normalizedItems.reduce((sum, it) => sum + (Number(it.price) || 0), 0)) *
+            100
+        ) / 100;
+
+  let appliedPromoCode = '';
+  let finalDiscount = Math.max(0, Number(discount) || 0);
+  let finalTotal =
+    normalizedType === 'custom_beat'
+      ? computedSubtotal
+      : Math.max(0, Math.round((Number(total) || computedSubtotal - finalDiscount) * 100) / 100);
+
+  if (normalizedType === 'order' && String(promoCode || '').trim()) {
+    const currentStore = readStore();
+    const check = evaluatePromoCode(currentStore, promoCode, computedSubtotal);
+    if (!check.ok) {
+      return res.status(400).json({ error: check.error });
+    }
+    appliedPromoCode = check.promo.code;
+    finalDiscount = check.discountAmount;
+    finalTotal = check.finalTotal;
   }
 
   const orderCode = `MRY-${crypto.randomBytes(2).toString('hex').toUpperCase()}${Math.floor(
@@ -1146,23 +1362,18 @@ app.post('/api/orders', requireUser, async (req, res) => {
     id: crypto.randomUUID(),
     userId: req.user.id,
     orderCode,
-    type: type === 'exclusive_offer' ? 'exclusive_offer' : 'order',
+    type: normalizedType,
     artistName: finalArtistName,
     email: finalEmail,
     socialHandle: finalSocial,
     contactChannel: String(contactChannel).trim() || 'telegram',
     notes: String(notes).trim(),
-    items: items.map((item) => ({
-      beatId: String(item.beatId || ''),
-      beatTitle: String(item.beatTitle || 'Untitled Beat'),
-      licenseKey: String(item.licenseKey || 'mp3'),
-      licenseName: String(item.licenseName || 'MP3 Lease'),
-      price: Number(item.price) || 0,
-      isFreeBogo: Boolean(item.isFreeBogo),
-    })),
-    subtotal: Number(subtotal) || 0,
-    discount: Number(discount) || 0,
-    total: Number(total) || 0,
+    items: normalizedItems,
+    subtotal: computedSubtotal,
+    discount: finalDiscount,
+    total: finalTotal,
+    promoCode: appliedPromoCode || undefined,
+    customBrief: sanitizedBrief || undefined,
     status: 'new',
     createdAt: new Date().toISOString(),
   };
@@ -1170,6 +1381,14 @@ app.post('/api/orders', requireUser, async (req, res) => {
   let latestStore = null;
   await mutateStore((store) => {
     store.orders.unshift(newOrder);
+    if (appliedPromoCode) {
+      const p = (store.promoCodes || []).find(
+        (item) => String(item.code || '').toUpperCase() === appliedPromoCode
+      );
+      if (p) {
+        p.usedCount = (Number(p.usedCount) || 0) + 1;
+      }
+    }
     latestStore = store;
     return store;
   });
@@ -1208,16 +1427,63 @@ app.post('/api/admin/logout', (req, res) => {
 app.get('/api/admin/overview', requireAdmin, (_req, res) => {
   const store = readStore();
   const totalPlays = store.beats.reduce((sum, b) => sum + (Number(b.plays) || 0), 0);
+  const totalLikes = store.beats.reduce((sum, b) => sum + (Number(b.likesCount) || 0), 0);
+  const totalCartAdds = store.beats.reduce((sum, b) => sum + (Number(b.cartAddsCount) || 0), 0);
   const newOrdersCount = store.orders.filter((o) => o.status === 'new').length;
   const exclusiveOffersCount = store.orders.filter((o) => o.type === 'exclusive_offer').length;
-  const totalRevenue = store.orders
-    .filter((o) => o.status === 'paid' || o.status === 'delivered')
-    .reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+  const customInquiriesCount = store.orders.filter((o) => o.type === 'custom_beat').length;
+  const paidOrders = store.orders.filter((o) => o.status === 'paid' || o.status === 'delivered');
+  const totalRevenue = paidOrders.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+
+  // Per-beat order count & revenue analytics
+  const beatOrdersMap = new Map();
+  const beatRevenueMap = new Map();
+  for (const order of store.orders) {
+    const isPaid = order.status === 'paid' || order.status === 'delivered';
+    for (const item of order.items || []) {
+      if (!item.beatId || item.beatId === 'custom') continue;
+      beatOrdersMap.set(item.beatId, (beatOrdersMap.get(item.beatId) || 0) + 1);
+      if (isPaid) {
+        beatRevenueMap.set(
+          item.beatId,
+          (beatRevenueMap.get(item.beatId) || 0) + (Number(item.price) || 0)
+        );
+      }
+    }
+  }
+
+  const topBeats = store.beats
+    .map((b) => {
+      const plays = Number(b.plays) || 0;
+      const likesCount = Number(b.likesCount) || 0;
+      const cartAddsCount = Number(b.cartAddsCount) || 0;
+      const ordersCount = beatOrdersMap.get(b.id) || 0;
+      const revenue = Math.round((beatRevenueMap.get(b.id) || 0) * 100) / 100;
+      return {
+        id: b.id,
+        title: b.title,
+        coverUrl: b.coverUrl,
+        bpm: b.bpm,
+        musicalKey: b.musicalKey,
+        genre: b.genre,
+        plays,
+        likesCount,
+        cartAddsCount,
+        ordersCount,
+        revenue,
+      };
+    })
+    .sort((a, b) => {
+      const scoreA = a.ordersCount * 20 + a.cartAddsCount * 5 + a.likesCount * 3 + a.plays;
+      const scoreB = b.ordersCount * 20 + b.cartAddsCount * 5 + b.likesCount * 3 + b.plays;
+      return scoreB - scoreA;
+    });
 
   res.json({
     settings: sanitizePublicSettings(store.settings),
     authConfig: sanitizeAdminAuthConfig(store),
     licenses: store.licenses,
+    promoCodes: store.promoCodes || [],
     beats: [...store.beats].sort(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     ),
@@ -1227,12 +1493,144 @@ app.get('/api/admin/overview', requireAdmin, (_req, res) => {
       totalBeats: store.beats.length,
       activeBeats: store.beats.filter((b) => b.status === 'active').length,
       totalPlays,
+      totalLikes,
+      totalCartAdds,
       newOrdersCount,
       exclusiveOffersCount,
+      customInquiriesCount,
+      paidOrdersCount: paidOrders.length,
       totalRevenue,
       totalUsers: store.users.length,
     },
+    analytics: {
+      totalPlays,
+      totalLikes,
+      totalCartAdds,
+      totalOrders: store.orders.length,
+      paidOrdersCount: paidOrders.length,
+      customInquiriesCount,
+      topBeats,
+    },
   });
+});
+
+// ==================== ADMIN PROMO CODES ====================
+
+app.post('/api/admin/promos', requireAdmin, async (req, res) => {
+  const {
+    code,
+    discountType = 'percent',
+    value,
+    minSubtotal = 0,
+    maxUses = null,
+    expiresAt = null,
+  } = req.body || {};
+
+  const cleanCode = String(code || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '');
+
+  if (cleanCode.length < 2 || cleanCode.length > 24) {
+    return res
+      .status(400)
+      .json({ error: 'Promo code must be 2–24 characters (letters, numbers, - or _).' });
+  }
+
+  const normalizedType = discountType === 'fixed' ? 'fixed' : 'percent';
+  const numValue = Number(value);
+  if (!Number.isFinite(numValue) || numValue <= 0) {
+    return res.status(400).json({ error: 'Discount value must be greater than 0.' });
+  }
+  if (normalizedType === 'percent' && numValue > 95) {
+    return res.status(400).json({ error: 'Percent discount cannot exceed 95%.' });
+  }
+
+  const store = readStore();
+  if ((store.promoCodes || []).some((p) => String(p.code).toUpperCase() === cleanCode)) {
+    return res.status(409).json({ error: `Promo code "${cleanCode}" already exists.` });
+  }
+
+  const parsedMaxUses =
+    maxUses !== null && maxUses !== undefined && String(maxUses).trim() !== ''
+      ? Math.max(1, Math.floor(Number(maxUses)))
+      : null;
+
+  const cleanExpires =
+    expiresAt && /^\d{4}-\d{2}-\d{2}$/.test(String(expiresAt).trim())
+      ? String(expiresAt).trim()
+      : null;
+
+  const promo = {
+    id: crypto.randomUUID(),
+    code: cleanCode,
+    discountType: normalizedType,
+    value: Math.round(numValue * 100) / 100,
+    minSubtotal: Math.max(0, Math.round((Number(minSubtotal) || 0) * 100) / 100),
+    maxUses: parsedMaxUses,
+    usedCount: 0,
+    expiresAt: cleanExpires,
+    active: true,
+    createdAt: new Date().toISOString(),
+  };
+
+  await mutateStore((s) => {
+    s.promoCodes = [promo, ...(s.promoCodes || [])];
+    return s;
+  });
+
+  return res.status(201).json({ promo });
+});
+
+app.patch('/api/admin/promos/:id', requireAdmin, async (req, res) => {
+  const { id } = req.params;
+  let updated = null;
+
+  await mutateStore((s) => {
+    const promo = (s.promoCodes || []).find((p) => p.id === id);
+    if (!promo) return s;
+    if (req.body?.active !== undefined) promo.active = Boolean(req.body.active);
+    if (req.body?.value !== undefined) {
+      const v = Number(req.body.value);
+      if (Number.isFinite(v) && v > 0) promo.value = Math.round(v * 100) / 100;
+    }
+    if (req.body?.maxUses !== undefined) {
+      promo.maxUses =
+        req.body.maxUses === null || req.body.maxUses === ''
+          ? null
+          : Math.max(1, Math.floor(Number(req.body.maxUses)));
+    }
+    if (req.body?.expiresAt !== undefined) {
+      promo.expiresAt =
+        req.body.expiresAt && /^\d{4}-\d{2}-\d{2}$/.test(String(req.body.expiresAt).trim())
+          ? String(req.body.expiresAt).trim()
+          : null;
+    }
+    updated = promo;
+    return s;
+  });
+
+  if (!updated) {
+    return res.status(404).json({ error: 'Promo code not found.' });
+  }
+  return res.json({ promo: updated });
+});
+
+app.delete('/api/admin/promos/:id', requireAdmin, async (req, res) => {
+  const { id } = req.params;
+  let removed = false;
+
+  await mutateStore((s) => {
+    const before = (s.promoCodes || []).length;
+    s.promoCodes = (s.promoCodes || []).filter((p) => p.id !== id);
+    removed = s.promoCodes.length !== before;
+    return s;
+  });
+
+  if (!removed) {
+    return res.status(404).json({ error: 'Promo code not found.' });
+  }
+  return res.json({ ok: true });
 });
 
 app.post(

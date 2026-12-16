@@ -13,6 +13,7 @@ export interface User {
   socialHandle: string;
   provider?: 'email' | 'telegram' | 'instagram';
   emailVerified?: boolean;
+  favoriteBeatIds?: string[];
   createdAt: string;
 }
 
@@ -74,6 +75,8 @@ export interface Beat {
   freeDownload: boolean;
   status: BeatStatus;
   plays: number;
+  likesCount?: number;
+  cartAddsCount?: number;
   createdAt: string;
 }
 
@@ -155,11 +158,32 @@ export interface ContractData {
   clauses: Array<{ title: string; body: string }>;
 }
 
+export interface CustomBeatBrief {
+  style: string;
+  bpmMood: string;
+  references: string;
+  budget: string;
+  deadline: string;
+}
+
+export interface PromoCode {
+  id: string;
+  code: string;
+  discountType: 'percent' | 'fixed';
+  value: number;
+  minSubtotal: number;
+  maxUses: number | null;
+  usedCount: number;
+  expiresAt: string | null;
+  active: boolean;
+  createdAt: string;
+}
+
 export interface Order {
   id: string;
   userId?: string;
   orderCode: string;
-  type: 'order' | 'exclusive_offer';
+  type: 'order' | 'exclusive_offer' | 'custom_beat';
   artistName: string;
   email: string;
   socialHandle: string;
@@ -169,16 +193,46 @@ export interface Order {
   subtotal: number;
   discount: number;
   total: number;
+  promoCode?: string;
+  customBrief?: CustomBeatBrief;
   status: OrderStatus;
   createdAt: string;
+}
+
+export interface BeatAnalyticsRow {
+  id: string;
+  title: string;
+  coverUrl: string;
+  bpm: number;
+  musicalKey: string;
+  genre: string;
+  plays: number;
+  likesCount: number;
+  cartAddsCount: number;
+  ordersCount: number;
+  revenue: number;
+}
+
+export interface AdminAnalytics {
+  totalPlays: number;
+  totalLikes: number;
+  totalCartAdds: number;
+  totalOrders: number;
+  paidOrdersCount: number;
+  customInquiriesCount: number;
+  topBeats: BeatAnalyticsRow[];
 }
 
 export interface AdminStats {
   totalBeats: number;
   activeBeats: number;
   totalPlays: number;
+  totalLikes?: number;
+  totalCartAdds?: number;
   newOrdersCount: number;
   exclusiveOffersCount: number;
+  customInquiriesCount?: number;
+  paidOrdersCount?: number;
   totalRevenue: number;
   totalUsers?: number;
 }
@@ -186,6 +240,8 @@ export interface AdminStats {
 export interface AdminOverviewData extends StoreData {
   orders: Order[];
   users?: User[];
+  promoCodes?: PromoCode[];
   authConfig?: AdminAuthConfig;
   stats: AdminStats;
+  analytics?: AdminAnalytics;
 }

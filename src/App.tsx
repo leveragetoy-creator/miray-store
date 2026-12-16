@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Flame, Instagram, Lock, Mail, Send } from 'lucide-react';
+import { Flame, Instagram, Lock, Mail, Send, Sliders } from 'lucide-react';
 import { fetchStoreData } from './api/client';
 import { AccountModal } from './components/AccountModal';
 import { AuthModal } from './components/AuthModal';
 import { BeatCard } from './components/BeatCard';
 import { BeatRow } from './components/BeatRow';
 import { CartDrawer } from './components/CartDrawer';
+import { CustomBeatModal } from './components/CustomBeatModal';
 import { FilterBar, type BpmRange, type SortBy, type ViewMode } from './components/FilterBar';
 import { HeroSpotlight } from './components/HeroSpotlight';
 import { LicenseModal } from './components/LicenseModal';
@@ -36,11 +37,13 @@ function StorefrontContent() {
   const [bpmRange, setBpmRange] = useState<BpmRange>('all');
   const [sortBy, setSortBy] = useState<SortBy>('newest');
   const [activeTag, setActiveTag] = useState<string | null>(null);
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('hybrid');
 
-  // License / Exclusive Modal
+  // License / Exclusive / Custom Beat Modals
   const [modalBeat, setModalBeat] = useState<Beat | null>(null);
   const [modalInitialTab, setModalInitialTab] = useState<'lease' | 'exclusive'>('lease');
+  const [customModalOpen, setCustomModalOpen] = useState(false);
 
   const loadStore = useCallback(async () => {
     try {
@@ -78,7 +81,37 @@ function StorefrontContent() {
     clearCart();
     setCartOpen(false);
     setModalBeat(null);
+    setFavoritesOnly(false);
+    setCustomModalOpen(false);
   };
+
+  const handleOpenCustomBeat = useCallback(() => {
+    requireAuth(
+      'Create an account or sign in first to submit a Custom Beat request.',
+      () => setCustomModalOpen(true)
+    );
+  }, [requireAuth]);
+
+  const handleToggleFavoritesOnly = useCallback(() => {
+    if (!user) {
+      requireAuth('Sign in or register to view your saved favorite beats.', () => {
+        setFavoritesOnly(true);
+      });
+      return;
+    }
+    setFavoritesOnly((prev) => !prev);
+  }, [user, requireAuth]);
+
+  const handleBeatLikesChanged = useCallback((beatId: string, likesCount: number) => {
+    setStoreData((prev) =>
+      prev
+        ? {
+            ...prev,
+            beats: prev.beats.map((b) => (b.id === beatId ? { ...b, likesCount } : b)),
+          }
+        : prev
+    );
+  }, []);
 
   // Deep link support: ?beat=<id>
   useEffect(() => {
@@ -118,6 +151,11 @@ function StorefrontContent() {
       if (bpmRange === '136_150' && (beat.bpm < 136 || beat.bpm > 150)) return false;
       if (bpmRange === 'over150' && beat.bpm <= 150) return false;
 
+      if (favoritesOnly) {
+        const favs = user?.favoriteBeatIds || [];
+        if (!favs.includes(beat.id)) return false;
+      }
+
       if (activeTag && !beat.tags.some((t) => t.toLowerCase() === activeTag.toLowerCase())) {
         return false;
       }
@@ -144,7 +182,17 @@ function StorefrontContent() {
       if (sortBy === 'price_asc') return a.prices.mp3 - b.prices.mp3;
       return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     });
-  }, [storeData, searchQuery, selectedGenre, selectedKey, bpmRange, activeTag, sortBy]);
+  }, [
+    storeData,
+    searchQuery,
+    selectedGenre,
+    selectedKey,
+    bpmRange,
+    activeTag,
+    favoritesOnly,
+    user?.favoriteBeatIds,
+    sortBy,
+  ]);
 
   const featuredBeats = useMemo(() => {
     if (!storeData) return [];
@@ -159,6 +207,7 @@ function StorefrontContent() {
     selectedGenre !== 'All' ||
     selectedKey !== 'All' ||
     bpmRange !== 'all' ||
+    favoritesOnly ||
     Boolean(activeTag);
 
   const resetFilters = () => {
@@ -166,6 +215,7 @@ function StorefrontContent() {
     setSelectedGenre('All');
     setSelectedKey('All');
     setBpmRange('all');
+    setFavoritesOnly(false);
     setActiveTag(null);
   };
 
@@ -208,6 +258,7 @@ function StorefrontContent() {
         view={view}
         onChangeView={setView}
         onOpenAccount={() => setAccountOpen(true)}
+        onOpenCustomBeat={handleOpenCustomBeat}
       />
 
       {view === 'admin' ? (
@@ -249,6 +300,7 @@ function StorefrontContent() {
                       queue={storeData.beats}
                       onSelectTag={(t) => setActiveTag(t)}
                       onOpenLicenseModal={(b) => handleOpenLicenseModal(b, 'lease')}
+                      onLikesChanged={handleBeatLikesChanged}
                     />
                   ))}
                 </div>
@@ -281,6 +333,9 @@ function StorefrontContent() {
                 onSortChange={setSortBy}
                 activeTag={activeTag}
                 onClearTag={() => setActiveTag(null)}
+                favoritesOnly={favoritesOnly}
+                favoritesCount={user?.favoriteBeatIds?.length || 0}
+                onToggleFavoritesOnly={handleToggleFavoritesOnly}
                 viewMode={viewMode}
                 onViewModeChange={setViewMode}
                 resultCount={filteredBeats.length}
@@ -313,13 +368,14 @@ function StorefrontContent() {
                       queue={filteredBeats}
                       onSelectTag={(t) => setActiveTag(t)}
                       onOpenLicenseModal={(b) => handleOpenLicenseModal(b, 'lease')}
+                      onLikesChanged={handleBeatLikesChanged}
                     />
                   ))}
                 </div>
               ) : (
                 <div className="space-y-2.5">
                   {/* Table Header on desktop */}
-                  <div className="hidden md:grid grid-cols-[44px_minmax(190px,1.4fr)_minmax(180px,1.8fr)_72px_76px_64px_168px] items-center gap-3 px-3 pb-1 font-mono-tech text-[10px] tracking-wider text-zinc-500 uppercase">
+                  <div className="hidden md:grid grid-cols-[44px_minmax(190px,1.4fr)_minmax(180px,1.8fr)_72px_76px_64px_204px] items-center gap-3 px-3 pb-1 font-mono-tech text-[10px] tracking-wider text-zinc-500 uppercase">
                     <span>#</span>
                     <span>Title &amp; Tags</span>
                     <span className="px-2">Waveform</span>
@@ -337,6 +393,7 @@ function StorefrontContent() {
                       queue={filteredBeats}
                       onSelectTag={(t) => setActiveTag(t)}
                       onOpenLicenseModal={(b) => handleOpenLicenseModal(b, 'lease')}
+                      onLikesChanged={handleBeatLikesChanged}
                     />
                   ))}
                 </div>
@@ -354,6 +411,30 @@ function StorefrontContent() {
               }
             }}
           />
+
+          {/* Custom Beat Production CTA Banner */}
+          <section className="mx-auto max-w-7xl px-4 pb-14 sm:px-6 lg:px-8">
+            <div className="flex flex-col items-start justify-between gap-6 rounded-3xl border border-white/10 bg-[#101013] p-6 sm:flex-row sm:items-center sm:p-8">
+              <div className="max-w-xl">
+                <span className="inline-flex items-center gap-1.5 font-mono-tech text-[11px] tracking-[0.2em] text-zinc-400 uppercase">
+                  <Sliders className="h-3.5 w-3.5" /> BESPOKE PRODUCTION
+                </span>
+                <h3 className="font-display mt-2 text-2xl font-bold text-white">
+                  Need a Custom Beat Built Around Your Sound?
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
+                  Send 1–2 reference tracks, target BPM/vibe, and your budget. Get a tailored 1-of-1 instrumental with full stems and direct producer communication.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleOpenCustomBeat}
+                className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-white px-5 py-3 text-xs font-bold text-zinc-950 transition-all hover:bg-zinc-200 cursor-pointer"
+              >
+                <Sliders className="h-4 w-4" /> Order Custom Beat
+              </button>
+            </div>
+          </section>
 
           {/* Contact & Footer */}
           <footer id="contact" className="border-t border-white/10 bg-[#080809] py-12">
@@ -419,6 +500,7 @@ function StorefrontContent() {
 
       <StickyPlayer
         onOpenLicenseModal={(beat) => handleOpenLicenseModal(beat, 'lease')}
+        onLikesChanged={handleBeatLikesChanged}
       />
 
       <LicenseModal
@@ -427,6 +509,12 @@ function StorefrontContent() {
         settings={storeData.settings}
         initialTab={modalInitialTab}
         onClose={() => setModalBeat(null)}
+      />
+
+      <CustomBeatModal
+        isOpen={customModalOpen}
+        settings={storeData.settings}
+        onClose={() => setCustomModalOpen(false)}
       />
 
       <CartDrawer licenses={storeData.licenses} settings={storeData.settings} />

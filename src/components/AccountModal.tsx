@@ -114,54 +114,67 @@ export const AccountModal: React.FC<AccountModalProps> = ({ open, onClose, onSig
                             </span>
                           </div>
 
-                          <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                            <a
-                              href={getOrderContractPdfUrl(order.id, idx, false)}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 hover:bg-white/10"
-                            >
-                              <FileText className="h-3 w-3" /> License PDF
-                            </a>
+                          {order.type !== 'custom_beat' && (
+                            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                              <a
+                                href={getOrderContractPdfUrl(order.id, idx, false)}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 hover:bg-white/10"
+                              >
+                                <FileText className="h-3 w-3" /> License PDF
+                              </a>
 
-                            {isUnlocked && it.downloads?.mp3Url && (
-                              <a
-                                href={it.downloads.mp3Url}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-bold text-zinc-950 hover:bg-zinc-200"
-                              >
-                                <Download className="h-3 w-3" /> Untagged MP3
-                              </a>
-                            )}
-                            {isUnlocked && it.downloads?.wavUrl && (
-                              <a
-                                href={it.downloads.wavUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-bold text-zinc-950 hover:bg-zinc-200"
-                              >
-                                <Download className="h-3 w-3" /> 24-Bit WAV
-                              </a>
-                            )}
-                            {isUnlocked && it.downloads?.stemsUrl && (
-                              <a
-                                href={it.downloads.stemsUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-bold text-zinc-950 hover:bg-zinc-200"
-                              >
-                                <Download className="h-3 w-3" /> Stems ZIP
-                              </a>
-                            )}
-                          </div>
+                              {isUnlocked && it.downloads?.mp3Url && (
+                                <a
+                                  href={it.downloads.mp3Url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-bold text-zinc-950 hover:bg-zinc-200"
+                                >
+                                  <Download className="h-3 w-3" /> Untagged MP3
+                                </a>
+                              )}
+                              {isUnlocked && it.downloads?.wavUrl && (
+                                <a
+                                  href={it.downloads.wavUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-bold text-zinc-950 hover:bg-zinc-200"
+                                >
+                                  <Download className="h-3 w-3" /> 24-Bit WAV
+                                </a>
+                              )}
+                              {isUnlocked && it.downloads?.stemsUrl && (
+                                <a
+                                  href={it.downloads.stemsUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-bold text-zinc-950 hover:bg-zinc-200"
+                                >
+                                  <Download className="h-3 w-3" /> Stems ZIP
+                                </a>
+                              )}
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>
 
+                    {order.promoCode && order.discount > 0 && (
+                      <div className="mt-2 flex justify-between font-mono-tech text-[11px] text-emerald-400">
+                        <span>Promo ({order.promoCode})</span>
+                        <span>-{formatMoney(order.discount)}</span>
+                      </div>
+                    )}
+
                     <div className="mt-3 flex justify-between border-t border-white/10 pt-2 font-mono-tech text-white font-semibold">
-                      <span>Total</span>
-                      <span>{formatMoney(order.total)}</span>
+                      <span>{order.type === 'custom_beat' ? 'Estimated Budget' : 'Total'}</span>
+                      <span>
+                        {order.type === 'custom_beat' && order.customBrief?.budget
+                          ? order.customBrief.budget
+                          : formatMoney(order.total)}
+                      </span>
                     </div>
                   </div>
                 );

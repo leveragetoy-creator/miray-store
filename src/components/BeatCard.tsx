@@ -1,5 +1,6 @@
 import React from 'react';
-import { Check, Pause, Play, ShoppingBag } from 'lucide-react';
+import { Check, Heart, Pause, Play, ShoppingBag } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { usePlayer } from '../context/PlayerContext';
 import type { Beat } from '../types/store';
@@ -10,6 +11,7 @@ interface BeatCardProps {
   queue: Beat[];
   onSelectTag: (tag: string) => void;
   onOpenLicenseModal: (beat: Beat) => void;
+  onLikesChanged?: (beatId: string, likesCount: number) => void;
 }
 
 export const BeatCard: React.FC<BeatCardProps> = ({
@@ -17,7 +19,9 @@ export const BeatCard: React.FC<BeatCardProps> = ({
   queue,
   onSelectTag,
   onOpenLicenseModal,
+  onLikesChanged,
 }) => {
+  const { isFavorite, toggleFavorite } = useAuth();
   const { currentBeat, isPlaying, playBeat } = usePlayer();
   const { isInCart } = useCart();
 
@@ -25,6 +29,7 @@ export const BeatCard: React.FC<BeatCardProps> = ({
   const isThisPlaying = isCurrent && isPlaying;
   const cartEntry = isInCart(beat.id);
   const isSold = beat.status === 'sold';
+  const liked = isFavorite(beat.id);
 
   return (
     <div
@@ -79,13 +84,29 @@ export const BeatCard: React.FC<BeatCardProps> = ({
       {/* Info */}
       <div className="flex flex-1 flex-col justify-between p-4">
         <div>
-          <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center justify-between gap-2">
             <h3
               onClick={() => playBeat(beat, queue)}
               className="font-display truncate text-sm font-bold text-white hover:text-zinc-300 cursor-pointer"
             >
               {beat.title}
             </h3>
+            <button
+              type="button"
+              onClick={() => toggleFavorite(beat.id, (cnt) => onLikesChanged?.(beat.id, cnt))}
+              title={liked ? 'Remove from Favorites' : 'Save to Favorites'}
+              aria-label={liked ? 'Remove from Favorites' : 'Save to Favorites'}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] transition-colors cursor-pointer ${
+                liked
+                  ? 'text-rose-400 bg-rose-500/10'
+                  : 'text-zinc-500 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              <Heart className={`h-3.5 w-3.5 ${liked ? 'fill-rose-400' : ''}`} />
+              {(beat.likesCount || 0) > 0 && (
+                <span className="font-mono-tech text-[10px]">{beat.likesCount}</span>
+              )}
+            </button>
           </div>
           <p className="mt-0.5 text-xs text-zinc-400">
             {beat.genre} • {beat.mood}

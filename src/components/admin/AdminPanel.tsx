@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  BarChart3,
   Edit3,
   Layers,
   Lock,
@@ -8,6 +9,7 @@ import {
   Plus,
   Settings,
   ShoppingBag,
+  Tag,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -23,9 +25,11 @@ import {
 import type { AdminOverviewData, Beat } from '../../types/store';
 import { formatDuration } from '../../utils/audioPeaks';
 import { formatMoney } from '../../utils/cartDeals';
+import { AnalyticsTab } from './AnalyticsTab';
 import { BeatFormModal } from './BeatFormModal';
 import { BulkUploadModal } from './BulkUploadModal';
 import { OrdersTab } from './OrdersTab';
+import { PromosTab } from './PromosTab';
 import { SettingsTab } from './SettingsTab';
 
 interface AdminPanelProps {
@@ -39,7 +43,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
   const [loading, setLoading] = useState(false);
 
   const [overview, setOverview] = useState<AdminOverviewData | null>(null);
-  const [activeTab, setActiveTab] = useState<'beats' | 'orders' | 'users' | 'settings'>('beats');
+  const [activeTab, setActiveTab] = useState<
+    'beats' | 'orders' | 'promos' | 'analytics' | 'users' | 'settings'
+  >('beats');
   const [editingBeat, setEditingBeat] = useState<Beat | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showBulkModal, setShowBulkModal] = useState(false);
@@ -273,7 +279,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
       )}
 
       {/* Tabs */}
-      <div className="mt-7 flex items-center gap-2 border-b border-white/10 pb-3">
+      <div className="mt-7 flex flex-wrap items-center gap-2 border-b border-white/10 pb-3">
         <button
           onClick={() => setActiveTab('beats')}
           className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-all cursor-pointer ${
@@ -294,6 +300,26 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
         >
           <ShoppingBag className="h-3.5 w-3.5" /> Orders &amp; Offers (
           {overview?.orders.length || 0})
+        </button>
+        <button
+          onClick={() => setActiveTab('promos')}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-all cursor-pointer ${
+            activeTab === 'promos'
+              ? 'bg-white text-zinc-950'
+              : 'text-zinc-400 hover:bg-white/5 hover:text-white'
+          }`}
+        >
+          <Tag className="h-3.5 w-3.5" /> Promos ({overview?.promoCodes?.length || 0})
+        </button>
+        <button
+          onClick={() => setActiveTab('analytics')}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-all cursor-pointer ${
+            activeTab === 'analytics'
+              ? 'bg-white text-zinc-950'
+              : 'text-zinc-400 hover:bg-white/5 hover:text-white'
+          }`}
+        >
+          <BarChart3 className="h-3.5 w-3.5" /> Analytics
         </button>
         <button
           onClick={() => setActiveTab('users')}
@@ -436,6 +462,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
             settings={overview.settings}
             onRefresh={loadOverview}
           />
+        ) : overview && activeTab === 'promos' ? (
+          <PromosTab
+            promoCodes={overview.promoCodes || []}
+            onRefresh={loadOverview}
+          />
+        ) : overview && activeTab === 'analytics' && overview.analytics ? (
+          <AnalyticsTab analytics={overview.analytics} />
         ) : overview && activeTab === 'users' ? (
           <div className="space-y-2.5">
             {!overview.users || overview.users.length === 0 ? (

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Copy, Crown, FileText, Send, ShoppingBag, Trash2 } from 'lucide-react';
+import { Check, Copy, Crown, FileText, Send, ShoppingBag, Sliders, Tag, Trash2 } from 'lucide-react';
 import {
   deleteOrder,
   deliverOrder,
@@ -76,6 +76,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ orders, settings, onRefres
       subtotal: order.subtotal,
       discount: order.discount,
       total: order.total,
+      promoCode: order.promoCode,
       storeName: settings.storeName,
       notes: order.notes,
     });
@@ -109,13 +110,22 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ orders, settings, onRefres
                 <span className="font-mono-tech text-xs font-bold text-white">
                   #{order.orderCode}
                 </span>
-                {order.type === 'exclusive_offer' ? (
+                {order.type === 'custom_beat' ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/20 px-2.5 py-0.5 text-[10px] font-bold text-indigo-200 uppercase">
+                    <Sliders className="h-3 w-3" /> Custom Beat
+                  </span>
+                ) : order.type === 'exclusive_offer' ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold text-white uppercase">
                     <Crown className="h-3 w-3" /> Exclusive Offer
                   </span>
                 ) : (
                   <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-bold text-zinc-300 uppercase">
                     Lease Order
+                  </span>
+                )}
+                {order.promoCode && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-0.5 font-mono-tech text-[10px] font-bold text-emerald-300 uppercase">
+                    <Tag className="h-2.5 w-2.5" /> {order.promoCode} (-{formatMoney(order.discount)})
                   </span>
                 )}
                 <span
@@ -195,28 +205,52 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ orders, settings, onRefres
             </div>
           )}
 
-          {/* Items + License PDF */}
-          <div className="mt-3 flex flex-wrap gap-2 border-t border-white/10 pt-3">
-            {order.items.map((item, idx) => (
-              <div
-                key={idx}
-                className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-black/40 px-3 py-1.5 text-xs text-zinc-200"
-              >
-                <span>
-                  <strong>{item.beatTitle}</strong> • {item.licenseName} ({formatMoney(item.price)})
-                </span>
-                <a
-                  href={getOrderContractPdfUrl(order.id, idx, true)}
-                  target="_blank"
-                  rel="noreferrer"
-                  title="Download License Agreement PDF"
-                  className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold text-white hover:bg-white/20"
+          {/* Custom Beat Brief Details */}
+          {order.type === 'custom_beat' && order.customBrief ? (
+            <div className="mt-3 space-y-1.5 rounded-xl border border-white/10 bg-black/40 p-3.5 text-xs text-zinc-300">
+              <p>
+                <span className="text-zinc-500">Style / Vibe:</span>{' '}
+                <strong className="text-white">{order.customBrief.style}</strong>
+              </p>
+              {order.customBrief.bpmMood && (
+                <p>
+                  <span className="text-zinc-500">BPM / Mood:</span> {order.customBrief.bpmMood}
+                </p>
+              )}
+              <p>
+                <span className="text-zinc-500">Budget:</span> {order.customBrief.budget || 'Open'}
+                {order.customBrief.deadline ? ` • Timeline: ${order.customBrief.deadline}` : ''}
+              </p>
+              {order.customBrief.references && (
+                <p className="break-all">
+                  <span className="text-zinc-500">References:</span> {order.customBrief.references}
+                </p>
+              )}
+            </div>
+          ) : (
+            /* Items + License PDF */
+            <div className="mt-3 flex flex-wrap gap-2 border-t border-white/10 pt-3">
+              {order.items.map((item, idx) => (
+                <div
+                  key={idx}
+                  className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-black/40 px-3 py-1.5 text-xs text-zinc-200"
                 >
-                  <FileText className="h-3 w-3" /> PDF
-                </a>
-              </div>
-            ))}
-          </div>
+                  <span>
+                    <strong>{item.beatTitle}</strong> • {item.licenseName} ({formatMoney(item.price)})
+                  </span>
+                  <a
+                    href={getOrderContractPdfUrl(order.id, idx, true)}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Download License Agreement PDF"
+                    className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold text-white hover:bg-white/20"
+                  >
+                    <FileText className="h-3 w-3" /> PDF
+                  </a>
+                </div>
+              ))}
+            </div>
+          )}
 
           {order.notes && (
             <p className="mt-2 text-xs text-zinc-400 italic">Note: {order.notes}</p>

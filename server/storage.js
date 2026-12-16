@@ -145,6 +145,7 @@ export function createDefaultStore() {
     beats: [],
     orders: [],
     users: [],
+    promoCodes: [],
     authConfig: {
       smtpHost: '',
       smtpPort: 465,
@@ -181,6 +182,7 @@ function normalizeStoreShape(parsed) {
     beats: Array.isArray(parsed?.beats) ? parsed.beats : [],
     orders: Array.isArray(parsed?.orders) ? parsed.orders : [],
     users: Array.isArray(parsed?.users) ? parsed.users : [],
+    promoCodes: Array.isArray(parsed?.promoCodes) ? parsed.promoCodes : [],
     authConfig: { ...defaults.authConfig, ...(parsed?.authConfig || {}) },
     authSecret,
   };
@@ -415,11 +417,17 @@ export function sanitizeGuestSettings(settings) {
 export function sanitizeUser(user) {
   if (!user) return null;
   const { passwordHash: _omit, ...safe } = user;
-  return safe;
+  return {
+    ...safe,
+    favoriteBeatIds: Array.isArray(safe.favoriteBeatIds) ? safe.favoriteBeatIds : [],
+  };
 }
 
 export function sanitizePublicBeat(beat) {
   if (!beat) return null;
   const { deliveryLinks: _private, ...pub } = beat;
-  return pub;
+  return {
+    ...pub,
+    likesCount: Number(pub.likesCount) || 0,
+  };
 }

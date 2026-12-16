@@ -1,5 +1,5 @@
 import React from 'react';
-import { LayoutGrid, List, Layers, X } from 'lucide-react';
+import { Heart, LayoutGrid, List, Layers, X } from 'lucide-react';
 
 export type ViewMode = 'hybrid' | 'list' | 'cards';
 export type SortBy = 'newest' | 'popular' | 'bpm_asc' | 'price_asc';
@@ -18,6 +18,9 @@ interface FilterBarProps {
   onSortChange: (s: SortBy) => void;
   activeTag: string | null;
   onClearTag: () => void;
+  favoritesOnly: boolean;
+  favoritesCount: number;
+  onToggleFavoritesOnly: () => void;
   viewMode: ViewMode;
   onViewModeChange: (m: ViewMode) => void;
   resultCount: number;
@@ -38,6 +41,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onSortChange,
   activeTag,
   onClearTag,
+  favoritesOnly,
+  favoritesCount,
+  onToggleFavoritesOnly,
   viewMode,
   onViewModeChange,
   resultCount,
@@ -101,6 +107,19 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           <option value="bpm_asc">Sort: BPM Low → High</option>
           <option value="price_asc">Sort: Price Low → High</option>
         </select>
+
+        <button
+          type="button"
+          onClick={onToggleFavoritesOnly}
+          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-all cursor-pointer ${
+            favoritesOnly
+              ? 'border-rose-500/45 bg-rose-500/15 text-rose-300'
+              : 'border-white/10 bg-[#121215] text-zinc-300 hover:border-white/25 hover:text-white'
+          }`}
+        >
+          <Heart className={`h-3.5 w-3.5 ${favoritesOnly ? 'fill-rose-400 text-rose-400' : ''}`} />
+          <span>Saved{favoritesCount > 0 ? ` (${favoritesCount})` : ''}</span>
+        </button>
 
         {activeTag && (
           <button

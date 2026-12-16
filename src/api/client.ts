@@ -3,11 +3,13 @@ import type {
   AdminOverviewData,
   Beat,
   ContractData,
+  CustomBeatBrief,
   LicenseKey,
   LicenseTier,
   Order,
   OrderItem,
   OrderStatus,
+  PromoCode,
   StoreData,
   StoreSettings,
   User,
@@ -171,8 +173,53 @@ export async function recordBeatPlay(beatId: string): Promise<{ id: string; play
   return handleJson<{ id: string; plays: number }>(res);
 }
 
+export async function recordBeatCartAdd(beatId: string): Promise<void> {
+  await fetch(`/api/beats/${encodeURIComponent(beatId)}/cart-add`, {
+    method: 'POST',
+  }).catch(() => {});
+}
+
+export async function toggleFavoriteBeatApi(beatId: string): Promise<{
+  beatId: string;
+  favorited: boolean;
+  likesCount: number;
+  favoriteBeatIds: string[];
+}> {
+  const res = await fetch(`/api/auth/favorites/${encodeURIComponent(beatId)}`, {
+    method: 'POST',
+    headers: userAuthHeaders(),
+  });
+  return handleJson<{
+    beatId: string;
+    favorited: boolean;
+    likesCount: number;
+    favoriteBeatIds: string[];
+  }>(res);
+}
+
+export interface ValidatePromoResponse {
+  valid: boolean;
+  code: string;
+  discountType: 'percent' | 'fixed';
+  value: number;
+  discountAmount: number;
+  finalTotal: number;
+}
+
+export async function validatePromoCode(
+  code: string,
+  subtotal: number
+): Promise<ValidatePromoResponse> {
+  const res = await fetch('/api/promos/validate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code, subtotal }),
+  });
+  return handleJson<ValidatePromoResponse>(res);
+}
+
 export interface SubmitOrderPayload {
-  type: 'order' | 'exclusive_offer';
+  type: 'order' | 'exclusive_offer' | 'custom_beat';
   artistName: string;
   email: string;
   socialHandle: string;
@@ -182,6 +229,8 @@ export interface SubmitOrderPayload {
   subtotal: number;
   discount: number;
   total: number;
+  promoCode?: string;
+  customBrief?: CustomBeatBrief;
 }
 
 export async function submitOrder(payload: SubmitOrderPayload): Promise<{ order: Order }> {
@@ -314,6 +363,42 @@ export async function sendTestTelegramAlert(): Promise<{ ok: boolean }> {
     headers: adminAuthHeaders(),
   });
   return handleJson<{ ok: boolean }>(res);
+}
+
+export async function createPromoCode(payload: {
+  code: string;
+  discountType: 'percent' | 'fixed';
+  value: number;
+  minSubtotal?: number;
+  maxUses?: number | null;
+  expiresAt?: string | null;
+}): Promise<{ promo: PromoCode }> {
+  const res = await fetch('/api/admin/promos', {
+    method: 'POST',
+    headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleJson<{ promo: PromoCode }>(res);
+}
+
+export async function updatePromoCode(
+  id: string,
+  payload: Partial<Pick<PromoCode, 'active' | 'value' | 'maxUses' | 'expiresAt'>>
+): Promise<{ promo: PromoCode }> {
+  const res = await fetch(`/api/admin/promos/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleJson<{ promo: PromoCode }>(res);
+}
+
+export async function deletePromoCode(id: string): Promise<void> {
+  const res = await fetch(`/api/admin/promos/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: adminAuthHeaders(),
+  });
+  await handleJson<{ ok: boolean }>(res);
 }
 
 export async function fetchContractPreview(

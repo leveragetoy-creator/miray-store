@@ -66,6 +66,7 @@ export function buildOrderSummaryText(params: {
   subtotal: number;
   discount: number;
   total: number;
+  promoCode?: string;
   storeName: string;
   notes?: string;
 }): string {
@@ -86,7 +87,11 @@ export function buildOrderSummaryText(params: {
   lines.push('');
   if (params.discount > 0) {
     lines.push(`Subtotal: ${formatMoney(params.subtotal)}`);
-    lines.push(`Bundle Discount: -${formatMoney(params.discount)}`);
+    lines.push(
+      params.promoCode
+        ? `Promo (${params.promoCode}): -${formatMoney(params.discount)}`
+        : `Discount: -${formatMoney(params.discount)}`
+    );
   }
   lines.push(`Total: ${formatMoney(params.total)}`);
   if (params.notes) {
