@@ -319,7 +319,7 @@ function StorefrontContent() {
               ) : (
                 <div className="space-y-2.5">
                   {/* Table Header on desktop */}
-                  <div className="hidden md:grid grid-cols-[44px_minmax(190px,1.4fr)_minmax(180px,1.8fr)_72px_76px_64px_auto] items-center gap-3 px-3 pb-1 font-mono-tech text-[10px] tracking-wider text-zinc-500 uppercase">
+                  <div className="hidden md:grid grid-cols-[44px_minmax(190px,1.4fr)_minmax(180px,1.8fr)_72px_76px_64px_168px] items-center gap-3 px-3 pb-1 font-mono-tech text-[10px] tracking-wider text-zinc-500 uppercase">
                     <span>#</span>
                     <span>Title &amp; Tags</span>
                     <span className="px-2">Waveform</span>

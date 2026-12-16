@@ -71,7 +71,7 @@ export const BeatCard: React.FC<BeatCardProps> = ({
           ) : null}
         </div>
 
-        <div className="absolute bottom-2.5 left-2.5 rounded-md bg-black/75 px-2 py-0.5 font-mono-tech text-[10px] font-medium text-zinc-200 backdrop-blur-md">
+        <div className="absolute right-2.5 top-2.5 rounded-md border border-white/10 bg-black/75 px-2 py-0.5 font-mono-tech text-[10px] font-medium text-zinc-200 backdrop-blur-md">
           {beat.bpm} BPM • {beat.musicalKey}
         </div>
       </div>

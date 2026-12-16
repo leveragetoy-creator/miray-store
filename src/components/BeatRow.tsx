@@ -43,7 +43,7 @@ export const BeatRow: React.FC<BeatRowProps> = ({
   return (
     <div
       onClick={() => playBeat(beat, queue)}
-      className={`group grid grid-cols-[auto_1fr_auto] md:grid-cols-[44px_minmax(190px,1.4fr)_minmax(180px,1.8fr)_72px_76px_64px_auto] items-center gap-3 rounded-2xl border px-3 py-2.5 transition-all cursor-pointer ${
+      className={`group grid grid-cols-[auto_1fr_auto] md:grid-cols-[44px_minmax(190px,1.4fr)_minmax(180px,1.8fr)_72px_76px_64px_168px] items-center gap-3 rounded-2xl border px-3 py-2.5 transition-all cursor-pointer ${
         isCurrent
           ? 'border-white/35 bg-white/[0.06]'
           : 'border-white/[0.07] bg-[#101013] hover:border-white/20 hover:bg-[#151518]'
