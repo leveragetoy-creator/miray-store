@@ -242,15 +242,11 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
             <div className="lg:col-span-5 grid grid-cols-2 gap-3">
               <div className="rounded-2xl border border-white/[0.08] bg-[#101014] p-4">
                 <p className="font-mono-tech text-2xl font-bold text-[#B9FF38]">{activeBeats.length}</p>
-                <p className="mt-1 text-xs text-zinc-400">
-                  {language === 'ru' ? 'Активных битов в каталоге' : 'Active Catalog Beats'}
-                </p>
+                <p className="mt-1 text-xs text-zinc-400">{t.sections.aboutStatBeats}</p>
               </div>
               <div className="rounded-2xl border border-white/[0.08] bg-[#101014] p-4">
                 <p className="font-mono-tech text-2xl font-bold text-white">24-bit</p>
-                <p className="mt-1 text-xs text-zinc-400">
-                  {language === 'ru' ? 'WAV и Stems с PDF-лицензией' : 'WAV & Stems + Signed PDF'}
-                </p>
+                <p className="mt-1 text-xs text-zinc-400">{t.sections.aboutStatQuality}</p>
               </div>
             </div>
           </div>
@@ -428,7 +424,7 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
 
             <div>
               <p className="font-mono-tech text-[10px] font-semibold tracking-wider text-zinc-500 uppercase mb-3">
-                Navigation
+                {t.sections.footerNavigation}
               </p>
               <ul className="space-y-2 text-xs text-zinc-400">
                 <li>
@@ -461,7 +457,7 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
 
             <div>
               <p className="font-mono-tech text-[10px] font-semibold tracking-wider text-zinc-500 uppercase mb-3">
-                Legal Agreements
+                {t.sections.footerLegal}
               </p>
               <ul className="space-y-2 text-xs text-zinc-400">
                 {(['mp3', 'wav', 'stems', 'unlimited', 'exclusive'] as LicenseKey[]).map((key) => (
@@ -484,7 +480,7 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
             <span>
               © {new Date().getFullYear()} {settings.storeName} • {settings.producerLegalName || 'MIRAY'}
             </span>
-            <span>All beats professionally mastered &amp; legally licensed.</span>
+            <span>{t.sections.footerRights}</span>
           </div>
         </div>
       </footer>

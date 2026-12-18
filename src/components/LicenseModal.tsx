@@ -18,6 +18,7 @@ import { useToast } from '../context/ToastContext';
 import type { Beat, LicenseKey, LicenseTier, Order, StoreSettings } from '../types/store';
 import { buildChannelLinks, buildOrderSummaryText, formatMoney } from '../utils/cartDeals';
 import { ContractPreviewModal } from './ContractPreviewModal';
+import { ModalPortal } from './ModalPortal';
 
 interface LicenseModalProps {
   beat: Beat | null;
@@ -35,34 +36,45 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
   onClose,
 }) => {
   const { user } = useAuth();
-  const { addItem, setIsOpen, isInCart, getSelectedLicense, setSelectedLicense } = useCart();
+  const { addItem, setIsOpen, isInCart, globalLicense, getSelectedLicense, setSelectedLicense } =
+    useCart();
   const { t } = useLanguage();
   const { showToast } = useToast();
 
   const [tab, setTab] = useState<'lease' | 'exclusive'>(initialTab);
-  const [selectedLease, setSelectedLeaseState] = useState<LeaseLicenseKey>('mp3');
+  const [selectedKey, setSelectedKey] = useState<LeaseLicenseKey>('mp3');
   const [showCompare, setShowCompare] = useState(false);
-  const [previewContractKey, setPreviewContractKey] = useState<LicenseKey | null>(null);
+  const [contractPreviewKey, setContractPreviewKey] = useState<LicenseKey | null>(null);
 
-  // Exclusive offer form state (guest or user — no registration wall!)
+  // Exclusive offer state (guest-friendly)
   const [artistName, setArtistName] = useState(user?.artistName || '');
   const [email, setEmail] = useState(user?.email || '');
   const [socialHandle, setSocialHandle] = useState(user?.socialHandle || '');
   const [offerAmount, setOfferAmount] = useState('500');
   const [notes, setNotes] = useState('');
-  const [website, setWebsite] = useState(''); // honeypot
+  const [honeypot, setHoneypot] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [submittedOrder, setSubmittedOrder] = useState<Order | null>(null);
+  const [offerError, setOfferError] = useState<string | null>(null);
+  const [confirmedOffer, setConfirmedOffer] = useState<Order | null>(null);
 
   useEffect(() => {
-    setTab(initialTab);
-    setSubmittedOrder(null);
-    setError(null);
-    if (beat) {
-      setSelectedLeaseState(getSelectedLicense(beat.id));
+    if (!beat) return;
+    const inCart = isInCart(beat.id);
+    if (inCart) {
+      setSelectedKey(inCart.licenseKey);
+      setTab(initialTab);
+    } else if (initialTab === 'exclusive' || globalLicense === 'exclusive') {
+      setTab('exclusive');
+      setSelectedKey(getSelectedLicense(beat.id));
+    } else {
+      setTab('lease');
+      setSelectedKey(getSelectedLicense(beat.id));
     }
-  }, [initialTab, beat, getSelectedLicense]);
+    setConfirmedOffer(null);
+    setOfferError(null);
+    setShowCompare(false);
+    setHoneypot('');
+  }, [beat, initialTab, globalLicense, isInCart, getSelectedLicense]);
 
   useEffect(() => {
     if (user) {
@@ -72,439 +84,497 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
     }
   }, [user]);
 
-  useEffect(() => {
-    if (!beat) return;
-    const onEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onEsc);
-    return () => window.removeEventListener('keydown', onEsc);
-  }, [beat, onClose]);
-
   if (!beat) return null;
 
-  const leaseTiers = licenses.filter(
-    (l): l is LicenseTier & { key: LeaseLicenseKey } => l.key !== 'exclusive'
-  );
-  const existingCartItem = isInCart(beat.id);
+  const leaseTiers = licenses.filter((l) => l.key !== 'exclusive');
+  const cartEntry = isInCart(beat.id);
+  const isSold = beat.status === 'sold';
 
-  const handleSelectLeaseTier = (key: LeaseLicenseKey) => {
-    setSelectedLeaseState(key);
-    // Persist user's chosen license immediately so catalog displays the matching tier price!
+  const getTierPrice = (key: LeaseLicenseKey) => {
+    const fromBeat = beat.prices?.[key];
+    const fromTier = licenses.find((l) => l.key === key)?.price;
+    return Number(fromBeat ?? fromTier ?? 29.99);
+  };
+
+  const handleSelectTier = (key: LeaseLicenseKey) => {
+    setSelectedKey(key);
     setSelectedLicense(beat.id, key);
   };
 
-  const handleAddLease = () => {
-    addItem(beat, selectedLease);
-    const tierName = leaseTiers.find((l) => l.key === selectedLease)?.name || selectedLease.toUpperCase();
-    showToast(`${beat.title} (${tierName}) — ${t.catalog.addedToCart}`, 'success');
+  const handleAddToCart = () => {
+    if (isSold) {
+      showToast(t.catalog.licenseUnavailable, 'error');
+      return;
+    }
+    addItem(beat, selectedKey);
+    showToast(`${t.catalog.addedToCart}: ${beat.title} (${selectedKey.toUpperCase()})`, 'success');
     onClose();
     setIsOpen(true);
   };
 
-  const handleSubmitOffer = async (e: React.FormEvent) => {
+  const handleExclusiveSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
+    setOfferError(null);
+    const numOffer = Number(offerAmount);
+    if (!Number.isFinite(numOffer) || numOffer < 50) {
+      setOfferError('Minimum exclusive offer is $50.');
+      return;
+    }
     setSubmitting(true);
     try {
-      const parsedOffer = Math.max(50, Number(offerAmount) || 0);
       const { order } = await submitOrder({
         type: 'exclusive_offer',
-        artistName,
-        email,
-        socialHandle,
+        artistName: artistName.trim(),
+        email: email.trim(),
+        socialHandle: socialHandle.trim(),
         contactChannel: 'telegram',
-        notes: notes || `Exclusive rights inquiry for "${beat.title}"`,
+        notes: notes.trim(),
+        website: honeypot,
+        idempotencyKey: `excl-${beat.id}-${Date.now()}`,
         items: [
           {
             beatId: beat.id,
             beatTitle: beat.title,
             licenseKey: 'exclusive',
-            licenseName: 'Exclusive Rights Offer',
-            price: parsedOffer,
+            licenseName: 'Exclusive Rights',
+            price: numOffer,
             isFreeBogo: false,
           },
         ],
-        subtotal: parsedOffer,
+        subtotal: numOffer,
         discount: 0,
-        total: parsedOffer,
-        idempotencyKey: `excl-${beat.id}-${email.trim().toLowerCase()}-${parsedOffer}`,
-        website,
+        total: numOffer,
       });
-      setSubmittedOrder(order);
-      showToast('Exclusive offer sent!', 'success');
+      setConfirmedOffer(order);
+      showToast(t.licensing.offerSentTitle, 'success');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to send offer.');
+      setOfferError(err instanceof Error ? err.message : 'Failed to submit exclusive offer.');
     } finally {
       setSubmitting(false);
     }
   };
 
-  const summaryText = submittedOrder
+  const offerSummaryText = confirmedOffer
     ? buildOrderSummaryText({
-        orderCode: submittedOrder.orderCode,
-        artistName: submittedOrder.artistName,
-        email: submittedOrder.email,
-        socialHandle: submittedOrder.socialHandle,
-        items: submittedOrder.items,
-        subtotal: submittedOrder.subtotal,
-        discount: submittedOrder.discount,
-        total: submittedOrder.total,
         storeName: settings.storeName,
-        notes: submittedOrder.notes,
+        orderCode: confirmedOffer.orderCode,
+        artistName: confirmedOffer.artistName,
+        email: confirmedOffer.email,
+        socialHandle: confirmedOffer.socialHandle,
+        items: confirmedOffer.items,
+        subtotal: confirmedOffer.subtotal,
+        discount: 0,
+        total: confirmedOffer.total,
+        notes: confirmedOffer.notes,
       })
     : '';
-  const channelLinks = submittedOrder ? buildChannelLinks(settings, summaryText) : null;
+  const offerLinks = confirmedOffer ? buildChannelLinks(settings, offerSummaryText) : null;
+
+  const inputClass =
+    'w-full rounded-xl border border-white/10 bg-black/50 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#B9FF38]/50';
 
   return (
-    <div
-      onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-4 backdrop-blur-md"
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="relative max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-white/12 bg-[#101014] p-5 sm:p-6 shadow-2xl"
-      >
-        <button
-          type="button"
+    <>
+      <ModalPortal isOpen={Boolean(beat)} onClose={onClose} zIndexClass="z-[120]">
+        <div
           onClick={onClose}
-          aria-label="Close modal"
-          className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-400 hover:text-white cursor-pointer"
+          className="flex h-[100dvh] w-full items-end sm:items-center justify-center bg-black/82 sm:p-4 backdrop-blur-md"
         >
-          <X className="h-4 w-4" />
-        </button>
-
-        {/* Beat header */}
-        <div className="flex items-center gap-4 pr-10">
-          <img
-            src={beat.coverUrl}
-            alt={beat.title}
-            className="h-16 w-16 shrink-0 rounded-2xl border border-white/10 object-cover"
-          />
-          <div className="min-w-0">
-            <h3 className="font-display truncate text-xl font-bold text-white">{beat.title}</h3>
-            <p className="font-mono-tech text-xs text-zinc-400">
-              {beat.bpm} BPM • {beat.musicalKey} • {beat.genre}
-            </p>
-          </div>
-        </div>
-
-        {/* Tabs */}
-        <div className="mt-5 grid grid-cols-2 gap-2 rounded-2xl border border-white/10 bg-[#0A0A0D] p-1">
-          <button
-            type="button"
-            onClick={() => setTab('lease')}
-            className={`min-h-[40px] rounded-xl py-2 text-xs font-bold transition-all cursor-pointer ${
-              tab === 'lease'
-                ? 'bg-[#B9FF38] text-[#070709]'
-                : 'text-zinc-400 hover:text-white'
-            }`}
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={beat.title}
+            onClick={(e) => e.stopPropagation()}
+            className="relative flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl border border-white/12 bg-[#101014] shadow-2xl"
           >
-            {t.licensing.leaseTab}
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('exclusive')}
-            className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold transition-all cursor-pointer ${
-              tab === 'exclusive'
-                ? 'bg-[#B9FF38] text-[#070709]'
-                : 'text-zinc-400 hover:text-white'
-            }`}
-          >
-            <Crown className="h-3.5 w-3.5" /> {t.licensing.exclusiveTab}
-          </button>
-        </div>
+            {/* Sticky Header */}
+            <div className="flex items-center justify-between gap-3 border-b border-white/10 px-5 py-4 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <img
+                  src={beat.coverUrl}
+                  alt={beat.title}
+                  className="h-12 w-12 shrink-0 rounded-xl border border-white/10 object-cover"
+                />
+                <div className="min-w-0">
+                  <h3 className="font-display truncate text-base sm:text-lg font-bold text-white">
+                    {beat.title}
+                  </h3>
+                  <p className="font-mono-tech text-[11px] text-zinc-400">
+                    {beat.bpm} BPM • {beat.musicalKey} • {beat.genre}
+                  </p>
+                </div>
+              </div>
 
-        {tab === 'lease' ? (
-          <div className="mt-5 space-y-3">
-            <div className="space-y-2.5">
-              {leaseTiers.map((tier) => {
-                const price = beat.prices[tier.key] ?? tier.price ?? 29.99;
-                const active = selectedLease === tier.key;
-                return (
-                  <button
-                    key={tier.key}
-                    type="button"
-                    onClick={() => handleSelectLeaseTier(tier.key)}
-                    className={`w-full rounded-2xl border p-4 text-left transition-all cursor-pointer ${
-                      active
-                        ? 'border-[#B9FF38]/70 bg-[#B9FF38]/[0.07]'
-                        : 'border-white/10 bg-[#141419] hover:border-white/25'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <span
-                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
-                            active
-                              ? 'border-[#B9FF38] bg-[#B9FF38] text-[#070709]'
-                              : 'border-zinc-600'
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label={t.licensing.closeModal}
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-400 hover:text-white cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Tabs */}
+            <div className="px-5 pt-3.5 shrink-0">
+              <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-white/10 bg-black/45 p-1">
+                <button
+                  type="button"
+                  onClick={() => setTab('lease')}
+                  className={`h-9 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    tab === 'lease'
+                      ? 'bg-[#B9FF38] text-[#070709]'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {t.licensing.leaseTab}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('exclusive')}
+                  className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    tab === 'exclusive'
+                      ? 'bg-[#B9FF38] text-[#070709]'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  <Crown className="h-3.5 w-3.5" />
+                  <span>{t.licensing.exclusiveTab}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Scrollable Body */}
+            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+              {isSold && (
+                <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
+                  {t.catalog.licenseUnavailable}
+                </div>
+              )}
+
+              {tab === 'lease' ? (
+                <>
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    {leaseTiers.map((tier) => {
+                      const key = tier.key as LeaseLicenseKey;
+                      const price = getTierPrice(key);
+                      const isSelected = selectedKey === key;
+                      return (
+                        <div
+                          key={key}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => handleSelectTier(key)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              handleSelectTier(key);
+                            }
+                          }}
+                          className={`rounded-2xl border p-4 transition-all cursor-pointer ${
+                            isSelected
+                              ? 'border-[#B9FF38] bg-[#B9FF38]/[0.07]'
+                              : 'border-white/10 bg-black/35 hover:border-white/25'
                           }`}
                         >
-                          {active && <Check className="h-2.5 w-2.5 stroke-[3]" />}
-                        </span>
-                        <span className="font-display text-sm font-bold text-white">
-                          {tier.name}
-                        </span>
-                        {tier.popular && (
-                          <span className="rounded-full bg-[#B9FF38]/15 px-2 py-0.5 text-[10px] font-bold text-[#B9FF38]">
-                            POPULAR
-                          </span>
-                        )}
-                      </div>
-                      <span className="font-mono-tech text-base font-bold text-white">
-                        {formatMoney(price)}
-                      </span>
-                    </div>
-                    <p className="mt-1.5 pl-6 text-xs text-zinc-400">
-                      {tier.format} • {tier.streamsCap} • {tier.musicVideos}
-                    </p>
-                  </button>
-                );
-              })}
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <span
+                                className={`inline-block rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider ${
+                                  isSelected
+                                    ? 'bg-[#B9FF38] text-[#070709]'
+                                    : 'bg-white/10 text-zinc-400'
+                                }`}
+                              >
+                                {tier.badge}
+                              </span>
+                              <h4 className="font-display mt-1.5 text-sm font-bold text-white">
+                                {tier.name}
+                              </h4>
+                            </div>
+                            <span className="font-mono-tech text-lg font-bold text-[#B9FF38]">
+                              {formatMoney(price)}
+                            </span>
+                          </div>
 
-              {/* Quick Exclusive Option Row */}
-              <button
-                type="button"
-                onClick={() => setTab('exclusive')}
-                className="w-full rounded-2xl border border-dashed border-white/15 bg-black/30 p-3.5 text-left transition-all hover:border-white/30 cursor-pointer"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <Crown className="h-4 w-4 text-[#B9FF38]" />
-                    <span className="font-display text-sm font-bold text-white">
-                      Exclusive Rights
-                    </span>
+                          <p className="mt-1.5 font-mono-tech text-[11px] text-zinc-300">
+                            {tier.format}
+                          </p>
+
+                          <ul className="mt-3 space-y-1 text-[11px] text-zinc-400">
+                            {tier.features.slice(0, 3).map((f, idx) => (
+                              <li key={idx} className="flex items-center gap-1.5">
+                                <Check className="h-3 w-3 shrink-0 text-[#B9FF38]" />
+                                <span>{f}</span>
+                              </li>
+                            ))}
+                          </ul>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setContractPreviewKey(key);
+                            }}
+                            className="mt-3 inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 hover:text-white cursor-pointer"
+                          >
+                            <FileText className="h-3 w-3" /> {t.licensing.previewContract}
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
-                  <span className="font-mono-tech text-xs font-semibold text-[#B9FF38]">
-                    Make Offer →
+
+                  {/* Compare All Licenses Expandable */}
+                  <button
+                    type="button"
+                    onClick={() => setShowCompare((v) => !v)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-300 hover:text-[#B9FF38] cursor-pointer"
+                  >
+                    <span>
+                      {showCompare ? t.licensing.hideCompare : t.licensing.compareToggle}
+                    </span>
+                    {showCompare ? (
+                      <ChevronUp className="h-3.5 w-3.5" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+
+                  {showCompare && (
+                    <div className="overflow-x-auto rounded-2xl border border-white/10 bg-black/40">
+                      <table className="w-full min-w-[460px] text-left text-[11px]">
+                        <thead>
+                          <tr className="border-b border-white/10 text-zinc-400 font-mono-tech uppercase text-[10px]">
+                            <th className="px-3 py-2">{t.licensing.compareFeature}</th>
+                            {leaseTiers.map((tier) => (
+                              <th key={tier.key} className="px-3 py-2 text-white">
+                                {tier.name}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/[0.06] text-zinc-300">
+                          <tr>
+                            <td className="px-3 py-2 text-zinc-400">{t.licensing.comparePrice}</td>
+                            {leaseTiers.map((tier) => (
+                              <td
+                                key={tier.key}
+                                className="px-3 py-2 font-mono-tech font-bold text-[#B9FF38]"
+                              >
+                                {formatMoney(getTierPrice(tier.key as LeaseLicenseKey))}
+                              </td>
+                            ))}
+                          </tr>
+                          <tr>
+                            <td className="px-3 py-2 text-zinc-400">{t.licensing.compareStreams}</td>
+                            {leaseTiers.map((tier) => (
+                              <td key={tier.key} className="px-3 py-2">
+                                {tier.streamsCap}
+                              </td>
+                            ))}
+                          </tr>
+                          <tr>
+                            <td className="px-3 py-2 text-zinc-400">{t.licensing.compareVideos}</td>
+                            {leaseTiers.map((tier) => (
+                              <td key={tier.key} className="px-3 py-2">
+                                {tier.musicVideos}
+                              </td>
+                            ))}
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
+              ) : confirmedOffer ? (
+                <div className="space-y-4 rounded-2xl border border-[#B9FF38]/35 bg-[#B9FF38]/[0.06] p-4">
+                  <div>
+                    <span className="font-mono-tech text-xs font-bold text-[#B9FF38]">
+                      #{confirmedOffer.orderCode}
+                    </span>
+                    <h4 className="font-display mt-1 text-lg font-bold text-white">
+                      {t.licensing.offerSentTitle}
+                    </h4>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-black/45 p-3 font-mono-tech text-[11px] text-zinc-300 whitespace-pre-wrap">
+                    {offerSummaryText}
+                  </div>
+                  <div className="grid grid-cols-1 gap-2">
+                    {offerLinks?.telegramUrl && (
+                      <a
+                        href={offerLinks.telegramUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn-accent inline-flex items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold"
+                      >
+                        <Send className="h-3.5 w-3.5" /> {t.cart.sendTelegram}
+                      </a>
+                    )}
+                    {offerLinks?.instagramUrl && (
+                      <a
+                        href={offerLinks.instagramUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 py-2.5 text-xs font-semibold text-white"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" /> {t.cart.sendInstagram}
+                      </a>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <form id="exclusive-offer-form" onSubmit={handleExclusiveSubmit} className="space-y-3">
+                  <div className="rounded-2xl border border-[#B9FF38]/25 bg-[#B9FF38]/[0.05] p-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-display text-sm font-bold text-white">
+                        {t.licensing.exclusiveOfferTitle}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setContractPreviewKey('exclusive')}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#B9FF38] hover:underline cursor-pointer"
+                      >
+                        <FileText className="h-3 w-3" /> {t.licensing.samplePdf}
+                      </button>
+                    </div>
+                    <p className="mt-1 text-xs text-zinc-400">{t.licensing.exclusiveOfferDesc}</p>
+                  </div>
+
+                  {offerError && (
+                    <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                      {offerError}
+                    </div>
+                  )}
+
+                  <input
+                    type="text"
+                    name="website"
+                    value={honeypot}
+                    onChange={(e) => setHoneypot(e.target.value)}
+                    tabIndex={-1}
+                    autoComplete="off"
+                    className="hidden"
+                    aria-hidden="true"
+                  />
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-zinc-300">
+                        {t.cart.artistName}
+                      </label>
+                      <input
+                        required
+                        value={artistName}
+                        onChange={(e) => setArtistName(e.target.value)}
+                        placeholder={t.cart.artistPlaceholder}
+                        className={inputClass}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-zinc-300">
+                        {t.customModal.emailLabel}
+                      </label>
+                      <input
+                        required
+                        type="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder={t.cart.emailPlaceholder}
+                        className={inputClass}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-zinc-300">
+                        {t.cart.handleLabel}
+                      </label>
+                      <input
+                        value={socialHandle}
+                        onChange={(e) => setSocialHandle(e.target.value)}
+                        placeholder={t.cart.handlePlaceholder}
+                        className={inputClass}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-zinc-300">
+                        {t.licensing.offerAmountLabel}
+                      </label>
+                      <input
+                        required
+                        type="number"
+                        min={50}
+                        value={offerAmount}
+                        onChange={(e) => setOfferAmount(e.target.value)}
+                        className={`${inputClass} font-mono-tech`}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-zinc-300">
+                      {t.customModal.notesLabel}
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder={t.customModal.notesPlaceholder}
+                      className={inputClass}
+                    />
+                  </div>
+                </form>
+              )}
+            </div>
+
+            {/* Pinned Sticky Action Footer — ALWAYS above StickyPlayer & 100% clickable! */}
+            <div className="shrink-0 border-t border-white/10 bg-[#0D0D11] px-5 py-3.5 pb-safe">
+              {tab === 'lease' ? (
+                <button
+                  type="button"
+                  data-testid="license-add-to-cart-btn"
+                  disabled={isSold}
+                  onClick={handleAddToCart}
+                  className="btn-accent inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl text-sm font-bold disabled:opacity-40 cursor-pointer"
+                >
+                  <ShoppingBag className="h-4 w-4" />
+                  <span>
+                    {cartEntry
+                      ? `${t.licensing.updateCart} • ${formatMoney(getTierPrice(selectedKey))}`
+                      : `${t.licensing.addToCart} • ${formatMoney(getTierPrice(selectedKey))}`}
                   </span>
-                </div>
-              </button>
-            </div>
-
-            {/* Expandable License Comparison Table */}
-            <div className="rounded-2xl border border-white/10 bg-[#0A0A0D] overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setShowCompare((v) => !v)}
-                className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-semibold text-zinc-300 hover:text-white cursor-pointer"
-              >
-                <span>
-                  {showCompare ? t.licensing.hideCompare : t.licensing.compareToggle}
-                </span>
-                {showCompare ? (
-                  <ChevronUp className="h-4 w-4" />
-                ) : (
-                  <ChevronDown className="h-4 w-4" />
-                )}
-              </button>
-
-              {showCompare && (
-                <div className="overflow-x-auto border-t border-white/10 px-3 pb-3 pt-2">
-                  <table className="w-full text-left text-[11px]">
-                    <thead>
-                      <tr className="border-b border-white/10 font-mono-tech text-zinc-500">
-                        <th className="py-2 pr-3">Tier</th>
-                        <th className="py-2 pr-3">Files</th>
-                        <th className="py-2 pr-3">Streams</th>
-                        <th className="py-2 pr-3">Videos</th>
-                        <th className="py-2 text-right">Price</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/[0.06] text-zinc-300">
-                      {leaseTiers.map((tier) => (
-                        <tr key={tier.key}>
-                          <td className="py-2 pr-3 font-semibold text-white">{tier.name}</td>
-                          <td className="py-2 pr-3">{tier.format}</td>
-                          <td className="py-2 pr-3">{tier.streamsCap}</td>
-                          <td className="py-2 pr-3">{tier.musicVideos}</td>
-                          <td className="py-2 text-right font-mono-tech font-bold text-[#B9FF38]">
-                            {formatMoney(beat.prices[tier.key] ?? tier.price ?? 29.99)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-
-            <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-              <button
-                type="button"
-                onClick={() => setPreviewContractKey(selectedLease)}
-                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-4 py-3 text-xs font-semibold text-zinc-200 hover:bg-white/10 cursor-pointer"
-              >
-                <FileText className="h-4 w-4" /> {t.licensing.previewContract}
-              </button>
-              <button
-                type="button"
-                onClick={handleAddLease}
-                className="btn-accent inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold cursor-pointer"
-              >
-                <ShoppingBag className="h-4 w-4" />
-                {existingCartItem ? t.licensing.updateCart : t.licensing.addToCart} —{' '}
-                {leaseTiers.find((l) => l.key === selectedLease)?.name} (
-                {formatMoney(beat.prices[selectedLease] ?? 29.99)})
-              </button>
-            </div>
-          </div>
-        ) : submittedOrder ? (
-          <div className="mt-5 space-y-4 rounded-2xl border border-[#B9FF38]/35 bg-[#B9FF38]/[0.06] p-5">
-            <div>
-              <p className="font-mono-tech text-xs font-bold text-[#B9FF38]">
-                OFFER LOGGED • #{submittedOrder.orderCode}
-              </p>
-              <h4 className="font-display mt-1 text-lg font-bold text-white">
-                Exclusive Offer Submitted!
-              </h4>
-              <p className="mt-1 text-xs text-zinc-300">
-                For fastest response, send your offer summary directly via Telegram or Instagram DM:
-              </p>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              {channelLinks?.telegramUrl && (
-                <a
-                  href={channelLinks.telegramUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="btn-accent inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold"
+                </button>
+              ) : !confirmedOffer ? (
+                <button
+                  type="submit"
+                  form="exclusive-offer-form"
+                  disabled={submitting || isSold}
+                  className="btn-accent inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl text-sm font-bold disabled:opacity-40 cursor-pointer"
                 >
-                  <Send className="h-3.5 w-3.5" /> Open Telegram
-                </a>
-              )}
-              {channelLinks?.instagramUrl && (
-                <a
-                  href={channelLinks.instagramUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={() => navigator.clipboard?.writeText(summaryText).catch(() => {})}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-4 py-2.5 text-xs font-bold text-white hover:bg-white/20"
+                  <Crown className="h-4 w-4" />
+                  <span>{submitting ? t.licensing.sendingOffer : t.licensing.submitOffer}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="h-11 w-full rounded-xl border border-white/15 bg-white/5 text-xs font-semibold text-white hover:bg-white/10 cursor-pointer"
                 >
-                  <ExternalLink className="h-3.5 w-3.5" /> Copy &amp; Open IG DM
-                </a>
-              )}
-              {channelLinks?.emailUrl && (
-                <a
-                  href={channelLinks.emailUrl}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-4 py-2.5 text-xs font-bold text-white hover:bg-white/20"
-                >
-                  Email Producer
-                </a>
+                  {t.cart.continueBrowsing}
+                </button>
               )}
             </div>
           </div>
-        ) : (
-          <form onSubmit={handleSubmitOffer} className="mt-5 space-y-3.5">
-            <p className="text-xs text-zinc-400">
-              Submit an exclusive buyout offer for <strong className="text-white">{beat.title}</strong>.
-              Once accepted and paid, the beat is permanently retired from the store and all stems &amp; master rights transfer to you.
-            </p>
-
-            {/* Hidden anti-spam honeypot */}
-            <input
-              type="text"
-              tabIndex={-1}
-              autoComplete="off"
-              value={website}
-              onChange={(e) => setWebsite(e.target.value)}
-              className="hidden"
-              aria-hidden="true"
-            />
-
-            {error && (
-              <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
-                {error}
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-300">
-                  Artist / Label Name *
-                </label>
-                <input
-                  required
-                  value={artistName}
-                  onChange={(e) => setArtistName(e.target.value)}
-                  placeholder="e.g. Lil Nova"
-                  className="w-full rounded-xl border border-white/10 bg-[#0A0A0D] px-3 py-2.5 text-sm text-white outline-none focus:border-[#B9FF38]/60"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-300">
-                  Email for Contract &amp; Stems *
-                </label>
-                <input
-                  required
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="artist@gmail.com"
-                  className="w-full rounded-xl border border-white/10 bg-[#0A0A0D] px-3 py-2.5 text-sm text-white outline-none focus:border-[#B9FF38]/60"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-300">
-                  Your Offer (USD) *
-                </label>
-                <input
-                  required
-                  type="number"
-                  min={50}
-                  step="10"
-                  value={offerAmount}
-                  onChange={(e) => setOfferAmount(e.target.value)}
-                  className="w-full rounded-xl border border-white/10 bg-[#0A0A0D] px-3 py-2.5 font-mono-tech text-sm text-white outline-none focus:border-[#B9FF38]/60"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-300">
-                  Instagram or Telegram Handle
-                </label>
-                <input
-                  value={socialHandle}
-                  onChange={(e) => setSocialHandle(e.target.value)}
-                  placeholder="@yourhandle"
-                  className="w-full rounded-xl border border-white/10 bg-[#0A0A0D] px-3 py-2.5 text-sm text-white outline-none focus:border-[#B9FF38]/60"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-300">
-                Project Details / Release Timeline
-              </label>
-              <textarea
-                rows={2}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Tell us about your upcoming single, album, or custom edit requests..."
-                className="w-full rounded-xl border border-white/10 bg-[#0A0A0D] px-3 py-2 text-sm text-white outline-none focus:border-[#B9FF38]/60"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="btn-accent w-full min-h-[44px] rounded-xl py-3 text-sm font-bold disabled:opacity-50 cursor-pointer"
-            >
-              {submitting ? 'Submitting Offer...' : `Submit $${offerAmount || 0} Exclusive Offer`}
-            </button>
-          </form>
-        )}
-      </div>
+        </div>
+      </ModalPortal>
 
       <ContractPreviewModal
-        licenseKey={previewContractKey}
+        licenseKey={contractPreviewKey}
         beatId={beat.id}
-        onClose={() => setPreviewContractKey(null)}
+        onClose={() => setContractPreviewKey(null)}
       />
-    </div>
+    </>
   );
 };

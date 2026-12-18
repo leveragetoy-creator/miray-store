@@ -20,13 +20,24 @@ interface PromosTabProps {
 
 export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, settings, onRefresh }) => {
   // Bundle Deal State (off by default until admin enables)
-  const initialDeal: DealConfig = settings.dealConfig || {
+  const initialDeal: DealConfig = {
     type: 'BUY2GET1',
     active: false,
+    title: 'Buy 2 Get 1 Free',
+    bannerTextEn: 'BUY 2 GET 1 FREE — Add 3 beats to your cart.',
+    bannerTextRu: 'КУПИ 2 БИТА — ПОЛУЧИ 1 БЕСПЛАТНО — Добавь 3 бита в корзину.',
+    showBanner: true,
+    buyCount: 2,
+    freeCount: 1,
+    value: 0,
+    repeatable: true,
+    stackWithPromo: false,
+    newBuyersOnly: false,
     startDate: null,
     endDate: null,
     minSubtotal: 0,
     allowedLicenses: [],
+    ...(settings.dealConfig || {}),
   };
   const [deal, setDeal] = useState<DealConfig>(initialDeal);
   const [savingDeal, setSavingDeal] = useState(false);
@@ -152,7 +163,7 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, settings, onRe
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <label className="mb-1 block text-[11px] text-zinc-400">Bundle Type</label>
+            <label className="mb-1 block text-[11px] text-zinc-400">Promotion Type</label>
             <select
               value={deal.type}
               onChange={(e) => setDeal({ ...deal, type: e.target.value as BulkDealType })}
@@ -161,9 +172,81 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, settings, onRe
               <option value="BUY2GET1">Buy 2, Get 1 FREE</option>
               <option value="BUY3GET2">Buy 3, Get 2 FREE</option>
               <option value="BOGO">Buy 1, Get 1 FREE (BOGO)</option>
+              <option value="CUSTOM_BUNDLE">Custom Buy X Get Y</option>
+              <option value="PERCENT">Storewide % Discount</option>
+              <option value="FIXED">Storewide $ Fixed Discount</option>
               <option value="NONE">None</option>
             </select>
           </div>
+          <div>
+            <label className="mb-1 block text-[11px] text-zinc-400">Promotion Name</label>
+            <input
+              value={deal.title || ''}
+              onChange={(e) => setDeal({ ...deal, title: e.target.value })}
+              placeholder="Buy 2 Get 1 Free"
+              className={inputClass}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] text-zinc-400">Start Date (opt.)</label>
+            <input
+              type="date"
+              value={deal.startDate || ''}
+              onChange={(e) => setDeal({ ...deal, startDate: e.target.value || null })}
+              className={`${inputClass} font-mono-tech`}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] text-zinc-400">End Date / Countdown (opt.)</label>
+            <input
+              type="date"
+              value={deal.endDate || ''}
+              onChange={(e) => setDeal({ ...deal, endDate: e.target.value || null })}
+              className={`${inputClass} font-mono-tech`}
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {deal.type === 'CUSTOM_BUNDLE' && (
+            <>
+              <div>
+                <label className="mb-1 block text-[11px] text-zinc-400">Required Beats (Buy)</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={deal.buyCount ?? 2}
+                  onChange={(e) => setDeal({ ...deal, buyCount: Math.max(1, Number(e.target.value) || 2) })}
+                  className={`${inputClass} font-mono-tech`}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] text-zinc-400">Free Beats</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={deal.freeCount ?? 1}
+                  onChange={(e) => setDeal({ ...deal, freeCount: Math.max(1, Number(e.target.value) || 1) })}
+                  className={`${inputClass} font-mono-tech`}
+                />
+              </div>
+            </>
+          )}
+          {(deal.type === 'PERCENT' || deal.type === 'FIXED') && (
+            <div>
+              <label className="mb-1 block text-[11px] text-zinc-400">
+                {deal.type === 'PERCENT' ? 'Percent Off (%)' : 'Fixed Off ($)'}
+              </label>
+              <input
+                type="number"
+                min={1}
+                step="0.01"
+                value={deal.value ?? 15}
+                onChange={(e) => setDeal({ ...deal, value: Number(e.target.value) || 0 })}
+                className={`${inputClass} font-mono-tech`}
+              />
+            </div>
+          )}
           <div>
             <label className="mb-1 block text-[11px] text-zinc-400">Min Subtotal ($)</label>
             <input
@@ -177,23 +260,62 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, settings, onRe
             />
           </div>
           <div>
-            <label className="mb-1 block text-[11px] text-zinc-400">Start Date (opt.)</label>
+            <label className="mb-1 block text-[11px] text-zinc-400">Top Banner Text (EN)</label>
             <input
-              type="date"
-              value={deal.startDate || ''}
-              onChange={(e) => setDeal({ ...deal, startDate: e.target.value || null })}
-              className={`${inputClass} font-mono-tech`}
+              value={deal.bannerTextEn || ''}
+              onChange={(e) => setDeal({ ...deal, bannerTextEn: e.target.value })}
+              placeholder="BUY 2 GET 1 FREE — Add 3 beats to your cart."
+              className={inputClass}
             />
           </div>
           <div>
-            <label className="mb-1 block text-[11px] text-zinc-400">End Date (opt.)</label>
+            <label className="mb-1 block text-[11px] text-zinc-400">Top Banner Text (RU)</label>
             <input
-              type="date"
-              value={deal.endDate || ''}
-              onChange={(e) => setDeal({ ...deal, endDate: e.target.value || null })}
-              className={`${inputClass} font-mono-tech`}
+              value={deal.bannerTextRu || ''}
+              onChange={(e) => setDeal({ ...deal, bannerTextRu: e.target.value })}
+              placeholder="КУПИ 2 БИТА — ПОЛУЧИ 1 БЕСПЛАТНО"
+              className={inputClass}
             />
           </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-4 rounded-xl border border-white/10 bg-black/30 px-3.5 py-2.5 text-xs text-zinc-300">
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={deal.showBanner !== false}
+              onChange={(e) => setDeal({ ...deal, showBanner: e.target.checked })}
+              className="accent-[#B9FF38]"
+            />
+            Show Top Promo Banner
+          </label>
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={deal.repeatable !== false}
+              onChange={(e) => setDeal({ ...deal, repeatable: e.target.checked })}
+              className="accent-[#B9FF38]"
+            />
+            Repeatable (e.g. 6 beats = 2 free)
+          </label>
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(deal.stackWithPromo)}
+              onChange={(e) => setDeal({ ...deal, stackWithPromo: e.target.checked })}
+              className="accent-[#B9FF38]"
+            />
+            Allow Stacking with Promo Codes
+          </label>
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(deal.newBuyersOnly)}
+              onChange={(e) => setDeal({ ...deal, newBuyersOnly: e.target.checked })}
+              className="accent-[#B9FF38]"
+            />
+            New Buyers Only
+          </label>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">

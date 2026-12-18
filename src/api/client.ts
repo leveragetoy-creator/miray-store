@@ -197,7 +197,7 @@ export async function fetchBeatDetail(
 
 export async function requestFreeDemo(
   beatId: string,
-  payload: { email: string; marketingOptIn?: boolean; website?: string }
+  payload: { artistName?: string; email: string; marketingOptIn?: boolean; website?: string }
 ): Promise<{ ok: boolean; downloadUrl: string; filename: string }> {
   const res = await fetch(`/api/beats/${encodeURIComponent(beatId)}/free-demo`, {
     method: 'POST',
@@ -205,6 +205,81 @@ export async function requestFreeDemo(
     body: JSON.stringify(payload),
   });
   return handleJson<{ ok: boolean; downloadUrl: string; filename: string }>(res);
+}
+
+export function recordStoreVisit(): void {
+  fetch('/api/analytics/visit', { method: 'POST' }).catch(() => {});
+}
+
+export function recordSearchTerm(query: string): void {
+  if (!query || query.trim().length < 2) return;
+  fetch('/api/analytics/search', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: query.trim() }),
+  }).catch(() => {});
+}
+
+export async function fetchPopularSearches(): Promise<string[]> {
+  try {
+    const res = await fetch('/api/search/popular');
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data?.terms) ? data.terms : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function createPaymentSession(payload: {
+  provider: string;
+  artistName: string;
+  email: string;
+  socialHandle: string;
+  contactChannel: string;
+  notes: string;
+  items: OrderItem[];
+  promoCode?: string;
+  idempotencyKey?: string;
+  website?: string;
+}): Promise<{
+  order: Order;
+  guestAccessToken: string;
+  provider: string;
+  sessionId: string;
+  checkoutUrl: string;
+}> {
+  const res = await fetch('/api/payments/create-session', {
+    method: 'POST',
+    headers: userAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function completeSandboxPayment(payload: {
+  orderId: string;
+  sessionId: string;
+  token: string;
+  outcome: 'paid' | 'failed' | 'cancelled';
+}): Promise<{ ok: boolean; status: string; alreadyProcessed: boolean }> {
+  const res = await fetch('/api/payments/sandbox/complete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function fetchPaymentOrderStatus(
+  orderId: string,
+  guestToken?: string
+): Promise<{ order: Order }> {
+  const qs = guestToken ? `?guestToken=${encodeURIComponent(guestToken)}` : '';
+  const res = await fetch(`/api/payments/order-status/${encodeURIComponent(orderId)}${qs}`, {
+    headers: userAuthHeaders(),
+  });
+  return handleJson<{ order: Order }>(res);
 }
 
 export async function recordBeatPlay(beatId: string): Promise<{ id: string; plays: number }> {

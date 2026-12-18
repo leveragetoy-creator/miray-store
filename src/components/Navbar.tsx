@@ -124,8 +124,8 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             type="button"
             onClick={toggleLang}
-            title="Switch Language (EN / RU)"
-            aria-label="Switch language"
+            title={t.nav.switchLanguage}
+            aria-label={t.nav.switchLanguage}
             className="inline-flex h-10 sm:h-9 items-center gap-1 rounded-xl border border-white/10 bg-[#101014] px-2 sm:px-2.5 text-[11px] font-mono-tech font-semibold text-zinc-300 transition-colors hover:border-white/25 hover:text-white cursor-pointer"
           >
             <Globe className="h-3.5 w-3.5 text-zinc-400" />
@@ -177,7 +177,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
-            aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
+            aria-label={mobileMenuOpen ? t.nav.closeMenu : t.nav.openMenu}
             className="inline-flex lg:hidden h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-[#101014] text-zinc-200 hover:bg-[#16161B] hover:text-white cursor-pointer"
           >
             {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}

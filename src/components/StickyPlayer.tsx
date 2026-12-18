@@ -2,8 +2,10 @@ import React, { useState } from 'react';
 import {
   Check,
   ChevronUp,
+  GripVertical,
   Heart,
   ListMusic,
+  Maximize2,
   Pause,
   Play,
   Repeat,
@@ -65,14 +67,18 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
     toggleShuffle,
     cycleRepeatMode,
     removeFromQueue,
+    reorderQueue,
   } = usePlayer();
+
   const [copied, setCopied] = useState(false);
+  const [dragIdx, setDragIdx] = useState<number | null>(null);
 
   if (!currentBeat) return null;
 
   const progress = duration > 0 ? Math.min(1, currentTime / duration) : 0;
   const displayPrice = getDisplayPrice(currentBeat);
   const liked = isFavorite(currentBeat.id);
+  const effectiveVolume = isMuted ? 0 : volume;
 
   const handleCopyLink = () => {
     const url = `${window.location.origin}/beats/${currentBeat.slug || currentBeat.id}`;
@@ -82,9 +88,9 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
     setTimeout(() => setCopied(false), 1800);
   };
 
-  const handleFavorite = async () => {
+  const handleFavorite = () => {
     const wasLiked = liked;
-    await toggleFavorite(currentBeat.id, (cnt) => onLikesChanged?.(currentBeat.id, cnt));
+    toggleFavorite(currentBeat.id, (cnt) => onLikesChanged?.(currentBeat.id, cnt));
     showToast(
       wasLiked ? t.catalog.removedFromFavorites : t.catalog.addedToFavorites,
       wasLiked ? 'info' : 'success'
@@ -100,7 +106,7 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
 
   return (
     <>
-      {/* Queue Popover (Desktop & Tablet) */}
+      {/* Queue Popover (Desktop & Tablet with drag-and-drop reorder) */}
       {queueOpen && (
         <div className="fixed bottom-20 right-4 z-[55] w-80 max-h-[60vh] overflow-hidden rounded-2xl border border-white/15 bg-[#101014]/98 shadow-2xl backdrop-blur-2xl">
           <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
@@ -113,7 +119,7 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
             <button
               type="button"
               onClick={() => setQueueOpen(false)}
-              aria-label="Close queue"
+              aria-label={t.licensing.closeModal}
               className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
@@ -123,17 +129,27 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
             {queue.length === 0 ? (
               <p className="p-4 text-center text-xs text-zinc-500">{t.player.emptyQueue}</p>
             ) : (
-              queue.map((item) => {
+              queue.map((item, idx) => {
                 const active = item.id === currentBeat.id;
                 return (
                   <div
                     key={item.id}
+                    draggable
+                    onDragStart={() => setDragIdx(idx)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => {
+                      if (dragIdx !== null && dragIdx !== idx) {
+                        reorderQueue(dragIdx, idx);
+                      }
+                      setDragIdx(null);
+                    }}
                     onClick={() => playBeat(item, queue)}
-                    className={`flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 cursor-pointer transition-colors ${
+                    className={`flex items-center justify-between gap-2 rounded-xl px-2 py-2 cursor-pointer transition-colors ${
                       active ? 'bg-[#B9FF38]/12' : 'hover:bg-white/[0.05]'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <GripVertical className="h-3.5 w-3.5 shrink-0 text-zinc-600 cursor-grab" />
                       <img
                         src={item.coverUrl}
                         alt={item.title}
@@ -159,7 +175,7 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
                           e.stopPropagation();
                           removeFromQueue(item.id);
                         }}
-                        aria-label="Remove from queue"
+                        aria-label={t.player.removeFromQueue}
                         className="rounded p-1 text-zinc-500 hover:text-white cursor-pointer"
                       >
                         <X className="h-3 w-3" />
@@ -173,12 +189,15 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
         </div>
       )}
 
-      {/* Fixed Bottom Bar */}
-      <div className="fixed bottom-0 left-0 right-0 z-50 border-t border-white/10 bg-[#08080B]/95 backdrop-blur-2xl shadow-2xl pb-safe">
+      {/* Fixed Bottom Bar (z-50; ALWAYS below ModalPortal z-[120]!) */}
+      <div
+        data-sticky-player="true"
+        className="fixed bottom-0 left-0 right-0 z-50 border-t border-white/10 bg-[#08080B]/95 backdrop-blur-2xl shadow-2xl pb-safe"
+      >
         {/* Touch-friendly mobile scrubber bar */}
         <div
           role="slider"
-          aria-label="Mobile audio progress"
+          aria-label="Audio progress"
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(progress * 100)}
@@ -197,7 +216,7 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
         </div>
 
         <div className="mx-auto flex max-w-7xl items-center gap-2.5 sm:gap-3 px-3 sm:px-6 lg:px-8 py-2.5">
-          {/* Track Meta (Tapping opens fullscreen on mobile, beat page on desktop title) */}
+          {/* Track Meta */}
           <div className="flex min-w-0 items-center gap-2.5 sm:gap-3 flex-1 md:flex-none md:w-56 lg:w-64">
             <button
               type="button"
@@ -235,7 +254,8 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
                 <button
                   type="button"
                   onClick={handleFavorite}
-                  aria-label={liked ? t.catalog.removedFromFavorites : t.catalog.addedToFavorites}
+                  aria-label={liked ? t.catalog.removeFromFavorites : t.catalog.addToFavorites}
+                  aria-pressed={liked}
                   className={`hidden sm:inline-flex shrink-0 p-1 rounded-md transition-colors cursor-pointer ${
                     liked ? 'text-rose-400' : 'text-zinc-500 hover:text-white'
                   }`}
@@ -260,6 +280,7 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
               type="button"
               onClick={toggleShuffle}
               aria-label={t.player.shuffle}
+              aria-pressed={isShuffle}
               title={t.player.shuffle}
               className={`hidden lg:inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors cursor-pointer ${
                 isShuffle
@@ -273,7 +294,7 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
             <button
               type="button"
               onClick={prev}
-              aria-label="Previous beat"
+              aria-label={t.player.prev}
               className="hidden sm:inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/5 hover:text-white cursor-pointer"
             >
               <SkipBack className="h-4 w-4" />
@@ -282,7 +303,7 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
             <button
               type="button"
               onClick={togglePlay}
-              aria-label={isPlaying ? 'Pause' : 'Play'}
+              aria-label={isPlaying ? t.player.pause : t.player.play}
               className="flex h-10 w-10 items-center justify-center rounded-full bg-[#B9FF38] text-[#070709] shadow-md transition-transform hover:scale-105 cursor-pointer"
             >
               {isPlaying ? (
@@ -295,7 +316,7 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
             <button
               type="button"
               onClick={next}
-              aria-label="Next beat"
+              aria-label={t.player.next}
               className="inline-flex h-9 w-9 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-zinc-300 hover:bg-white/5 hover:text-white cursor-pointer"
             >
               <SkipForward className="h-4 w-4" />
@@ -341,8 +362,18 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
             </span>
           </div>
 
-          {/* Right Actions: Queue, Share, Volume, Buy */}
+          {/* Right Actions: Fullscreen, Share, Queue, Volume, Buy */}
           <div className="flex items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => setFullscreenOpen(true)}
+              title={t.player.expand}
+              aria-label={t.player.expand}
+              className="hidden md:inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/5 hover:text-white cursor-pointer"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
+            </button>
+
             <button
               type="button"
               onClick={handleCopyLink}
@@ -375,10 +406,10 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
               <button
                 type="button"
                 onClick={toggleMute}
-                aria-label={isMuted ? 'Unmute' : 'Mute'}
+                aria-label={isMuted ? t.player.unmute : t.player.mute}
                 className="text-zinc-400 hover:text-white cursor-pointer"
               >
-                {isMuted || volume === 0 ? (
+                {effectiveVolume === 0 ? (
                   <VolumeX className="h-4 w-4" />
                 ) : (
                   <Volume2 className="h-4 w-4" />
@@ -386,13 +417,14 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
               </button>
               <input
                 type="range"
+                data-testid="player-volume-slider"
                 min={0}
                 max={1}
-                step={0.02}
-                value={isMuted ? 0 : volume}
+                step={0.01}
+                value={effectiveVolume}
                 onChange={(e) => setVolume(Number(e.target.value))}
-                aria-label="Volume"
-                className="w-18 accent-[#B9FF38] cursor-pointer"
+                aria-label={t.player.volume}
+                className="w-20 accent-[#B9FF38] cursor-pointer"
               />
             </div>
 
@@ -406,7 +438,9 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
               <span>
                 {currentBeat.status === 'sold'
                   ? t.catalog.sold
-                  : formatMoney(displayPrice.price)}
+                  : displayPrice.isExclusive
+                  ? t.catalog.makeOfferShort
+                  : formatMoney(displayPrice.price ?? 29.99)}
               </span>
             </button>
           </div>

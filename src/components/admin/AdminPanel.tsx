@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   BarChart3,
+  Download,
   Edit3,
   Layers,
   Lock,
   LogOut,
+  Mail,
   Music,
   Plus,
   Settings,
@@ -48,7 +50,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
 
   const [overview, setOverview] = useState<AdminOverviewData | null>(null);
   const [activeTab, setActiveTab] = useState<
-    'beats' | 'orders' | 'promos' | 'analytics' | 'users' | 'settings'
+    'beats' | 'orders' | 'promos' | 'leads' | 'analytics' | 'users' | 'settings'
   >('beats');
   const [editingBeat, setEditingBeat] = useState<Beat | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -301,12 +303,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
       {/* Tabs */}
       <div className="mt-7 flex flex-wrap items-center gap-2 border-b border-white/10 pb-3">
         {[
-          { id: 'beats', label: `Beats (${overview?.beats.length || 0})`, icon: <Music className="h-3.5 w-3.5" /> },
+          { id: 'beats', label: `Beats & Covers (${overview?.beats.length || 0})`, icon: <Music className="h-3.5 w-3.5" /> },
           { id: 'orders', label: `Orders & Offers (${overview?.orders.length || 0})`, icon: <ShoppingBag className="h-3.5 w-3.5" /> },
-          { id: 'promos', label: `Deals & Promos (${overview?.promoCodes?.length || 0})`, icon: <Tag className="h-3.5 w-3.5" /> },
-          { id: 'analytics', label: 'Analytics', icon: <BarChart3 className="h-3.5 w-3.5" /> },
+          { id: 'promos', label: `Promotions & Codes (${overview?.promoCodes?.length || 0})`, icon: <Tag className="h-3.5 w-3.5" /> },
+          { id: 'leads', label: `Free Downloads & Subs (${overview?.demoLeadsCount || 0})`, icon: <Download className="h-3.5 w-3.5" /> },
+          { id: 'analytics', label: 'Sales Analytics', icon: <BarChart3 className="h-3.5 w-3.5" /> },
           { id: 'users', label: `Users (${overview?.users?.length || 0})`, icon: <Users className="h-3.5 w-3.5" /> },
-          { id: 'settings', label: 'Store Settings', icon: <Settings className="h-3.5 w-3.5" /> },
+          { id: 'settings', label: 'Visual, Payment & Settings', icon: <Settings className="h-3.5 w-3.5" /> },
         ].map((tab) => (
           <button
             key={tab.id}
@@ -489,6 +492,78 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
               onStoreUpdated();
             }}
           />
+        ) : overview && activeTab === 'leads' ? (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#101014] p-4">
+              <div>
+                <h3 className="font-display text-base font-bold text-white flex items-center gap-2">
+                  <Mail className="h-4 w-4 text-[#B9FF38]" /> Free Demo Downloads &amp; Email Subscribers
+                </h3>
+                <p className="text-xs text-zinc-400">
+                  Total downloads: {overview.stats.freeDownloadsTotal || 0} • Marketing opt-in subscribers:{' '}
+                  {(overview.demoLeads || []).filter((l) => l.marketingOptIn).length}
+                </p>
+              </div>
+              {(overview.demoLeads || []).length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const rows = [
+                      'Artist,Email,Beat,Marketing Opt-In,Date',
+                      ...(overview.demoLeads || []).map((l) =>
+                        [l.artistName || '', l.email, l.beatTitle, l.marketingOptIn ? 'Yes' : 'No', l.createdAt]
+                          .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+                          .join(',')
+                      ),
+                    ].join('\n');
+                    const blob = new Blob([rows], { type: 'text/csv;charset=utf-8' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = 'miray-subscribers.csv';
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#B9FF38]/35 bg-[#B9FF38]/12 px-3.5 py-2 text-xs font-bold text-[#B9FF38] hover:bg-[#B9FF38]/20 cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" /> Export Subscribers CSV
+                </button>
+              )}
+            </div>
+
+            {!overview.demoLeads || overview.demoLeads.length === 0 ? (
+              <div className="rounded-3xl border border-white/10 bg-[#101014] p-10 text-center text-xs text-zinc-400">
+                No Free Tagged Demo downloads yet. Upload a tagged demo file inside any beat to enable Free Download.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {overview.demoLeads.map((lead) => (
+                  <div
+                    key={lead.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#101014] p-3.5 text-xs"
+                  >
+                    <div>
+                      <p className="font-semibold text-white">
+                        {lead.artistName || 'Artist'} — <span className="text-zinc-300">{lead.email}</span>
+                      </p>
+                      <p className="font-mono-tech text-[11px] text-zinc-400">
+                        Beat: {lead.beatTitle} • {new Date(lead.createdAt).toLocaleString()}
+                      </p>
+                    </div>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                        lead.marketingOptIn
+                          ? 'bg-[#B9FF38]/15 text-[#B9FF38]'
+                          : 'bg-white/10 text-zinc-400'
+                      }`}
+                    >
+                      {lead.marketingOptIn ? 'Subscribed' : 'Demo Only'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         ) : overview && activeTab === 'analytics' && overview.analytics ? (
           <AnalyticsTab analytics={overview.analytics} />
         ) : overview && activeTab === 'users' ? (
@@ -540,6 +615,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
             settings={overview.settings}
             licenses={overview.licenses}
             authConfig={overview.authConfig}
+            paymentProviders={overview.paymentProviders}
             onSaved={async () => {
               await loadOverview();
               onStoreUpdated();

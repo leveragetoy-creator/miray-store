@@ -39,6 +39,13 @@ import {
 import { buildContractData, generateLicensePdfBuffer } from './contracts.js';
 import { buildBespokeCoverSvg, slugifyBeatTitle } from './covers.js';
 import {
+  createProviderCheckoutSession,
+  getConfiguredPaymentProviders,
+  signSandboxWebhook,
+  verifySandboxWebhook,
+  verifyStripeWebhookSignature,
+} from './payments.js';
+import {
   buildAnalyticsCsv,
   buildDailySeries,
   calculateServerOrderPricing,
@@ -1392,6 +1399,7 @@ app.get('/api/store', (req, res) => {
     settings: sanitizePublicSettings(store.settings),
     contactsUnlocked: true,
     authProviders: sanitizePublicAuthProviders(store),
+    paymentProviders: getConfiguredPaymentProviders(store),
     licenses: store.licenses,
     beats: publicBeats,
   });
@@ -1434,13 +1442,14 @@ app.get('/api/beats/:slugOrId', (req, res) => {
 
 app.post('/api/beats/:id/free-demo', emailCodeIpLimiter, async (req, res) => {
   const { id } = req.params;
-  const { email, marketingOptIn = false, website = '' } = req.body || {};
+  const { artistName = '', email, marketingOptIn = false, website = '' } = req.body || {};
 
   // Anti-spam honeypot check
   if (String(website || '').trim()) {
     return res.status(400).json({ error: 'Spam check failed.' });
   }
 
+  const cleanArtist = clampText(artistName, 80) || 'Artist';
   const emailCheck = await validateRealEmail(email);
   if (!emailCheck.ok) {
     return res.status(400).json({ error: emailCheck.error });
@@ -1454,6 +1463,7 @@ app.post('/api/beats/:id/free-demo', emailCodeIpLimiter, async (req, res) => {
 
   const lead = {
     id: crypto.randomUUID(),
+    artistName: cleanArtist,
     email: emailCheck.email,
     beatId: beat.id,
     beatTitle: beat.title,
@@ -1478,6 +1488,7 @@ app.post('/api/beats/:id/free-demo', emailCodeIpLimiter, async (req, res) => {
     if (cfg.telegramBotToken && cfg.telegramAdminChatId) {
       const msg = [
         `🎧 FREE TAGGED DEMO DOWNLOAD`,
+        `Artist: ${lead.artistName}`,
         `Beat: ${beat.title} (${beat.bpm} BPM • ${beat.musicalKey})`,
         `Email: ${lead.email}`,
         `Marketing Opt-in: ${lead.marketingOptIn ? 'Yes' : 'No'}`,
@@ -1496,6 +1507,417 @@ app.post('/api/beats/:id/free-demo', emailCodeIpLimiter, async (req, res) => {
     downloadUrl,
     filename: `${beat.slug || 'beat'}-tagged-demo.mp3`,
   });
+});
+
+// ==================== REAL ANALYTICS & POPULAR SEARCHES ====================
+
+app.post('/api/analytics/visit', async (req, res) => {
+  const visitorHash = crypto
+    .createHash('sha256')
+    .update(`${new Date().toISOString().slice(0, 10)}::${getClientIp(req)}`)
+    .digest('hex')
+    .slice(0, 16);
+  await mutateStore(
+    (s) => {
+      recordDailyMetric(s, { visitorHash });
+      return s;
+    },
+    { syncRemote: false }
+  );
+  return res.json({ ok: true });
+});
+
+app.post('/api/analytics/search', async (req, res) => {
+  const raw = clampText(req.body?.query, 48).toLowerCase();
+  if (raw.length < 2) return res.json({ ok: true });
+  await mutateStore(
+    (s) => {
+      if (!s.searchStats || typeof s.searchStats !== 'object') s.searchStats = {};
+      s.searchStats[raw] = (Number(s.searchStats[raw]) || 0) + 1;
+      // Keep top 120 terms max
+      const entries = Object.entries(s.searchStats)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 120);
+      s.searchStats = Object.fromEntries(entries);
+      return s;
+    },
+    { syncRemote: false }
+  );
+  return res.json({ ok: true });
+});
+
+app.get('/api/search/popular', (_req, res) => {
+  const store = readStore();
+  const terms = Object.entries(store.searchStats || {})
+    .filter(([, count]) => Number(count) >= 1)
+    .sort((a, b) => Number(b[1]) - Number(a[1]))
+    .slice(0, 6)
+    .map(([term]) => term);
+  return res.json({ terms });
+});
+
+// ==================== EXTENSIBLE ONLINE PAYMENT ENGINE ====================
+
+async function applyVerifiedPaymentStatus({ orderId, targetStatus, eventId, provider, req }) {
+  let updatedOrder = null;
+  let alreadyProcessed = false;
+  let shouldSendDeliveryEmail = false;
+  let storeSnapshot = null;
+
+  await mutateStore((store) => {
+    if (!Array.isArray(store.processedPaymentEvents)) {
+      store.processedPaymentEvents = [];
+    }
+    if (eventId && store.processedPaymentEvents.includes(eventId)) {
+      alreadyProcessed = true;
+      updatedOrder = store.orders.find((o) => o.id === orderId) || null;
+      return store;
+    }
+
+    const order = store.orders.find((o) => o.id === orderId);
+    if (!order) return store;
+
+    const wasPaid = order.status === 'paid' || order.status === 'delivered';
+    order.status = targetStatus;
+    order.paymentProvider = provider;
+    order.paymentUpdatedAt = new Date().toISOString();
+
+    if (targetStatus === 'paid' && !wasPaid) {
+      shouldSendDeliveryEmail = true;
+      if (Number(order.total) > 0) {
+        recordDailyMetric(store, { orderRevenue: Number(order.total) });
+      }
+      if (order.type === 'exclusive_offer') {
+        for (const item of order.items || []) {
+          const beat = store.beats.find((b) => b.id === item.beatId);
+          if (beat && beat.status !== 'sold') {
+            beat.status = 'sold';
+          }
+        }
+      }
+    }
+
+    if (eventId) {
+      store.processedPaymentEvents.push(eventId);
+      if (store.processedPaymentEvents.length > 500) {
+        store.processedPaymentEvents = store.processedPaymentEvents.slice(-500);
+      }
+    }
+
+    updatedOrder = order;
+    storeSnapshot = store;
+    return store;
+  });
+
+  if (shouldSendDeliveryEmail && updatedOrder && storeSnapshot && updatedOrder.email) {
+    try {
+      const origin = resolveSiteUrl(req);
+      const guestToken = signGuestOrderAccessToken(
+        updatedOrder.id,
+        updatedOrder.email,
+        storeSnapshot.authSecret
+      );
+      const enriched = enrichOrderWithDownloads(
+        updatedOrder,
+        storeSnapshot.beats,
+        storeSnapshot.authSecret
+      );
+      const linesText = (enriched.items || [])
+        .map((it, idx) => {
+          const pdfLink = `${origin}/api/orders/${updatedOrder.id}/contract/${idx}.pdf?guestToken=${encodeURIComponent(guestToken)}`;
+          return `• ${it.beatTitle} [${it.licenseName}] — PDF: ${pdfLink}`;
+        })
+        .join('\n');
+      await sendStoreEmail(storeSnapshot, {
+        to: updatedOrder.email,
+        recipientName: updatedOrder.artistName,
+        subject: `Payment Confirmed & Files Ready — Order #${updatedOrder.orderCode} (${storeSnapshot.settings.storeName})`,
+        text: `Hi ${updatedOrder.artistName},\n\nYour payment for Order #${updatedOrder.orderCode} is confirmed!\n\n${linesText}\n\nOpen your download page anytime: ${origin}/checkout/success?orderId=${updatedOrder.id}&guestToken=${encodeURIComponent(guestToken)}`,
+        html: `<div style="background:#070709;color:#F4F4F5;padding:28px;font-family:Inter,sans-serif;border-radius:16px;"><h2 style="color:#B9FF38;margin:0 0 12px;">Payment Confirmed — #${escapeHtml(updatedOrder.orderCode)}</h2><p>Hi ${escapeHtml(updatedOrder.artistName)}, your clean files and official signed PDF license are unlocked.</p><p><a href="${escapeHtml(origin)}/checkout/success?orderId=${encodeURIComponent(updatedOrder.id)}&guestToken=${encodeURIComponent(guestToken)}" style="display:inline-block;padding:10px 18px;background:#B9FF38;color:#070709;font-weight:700;border-radius:10px;text-decoration:none;">Download Files &amp; License PDF</a></p></div>`,
+      }).catch(() => {});
+    } catch {
+      // non-blocking delivery email
+    }
+  }
+
+  return { updatedOrder, alreadyProcessed };
+}
+
+app.get('/api/payments/providers', (_req, res) => {
+  const store = readStore();
+  return res.json(getConfiguredPaymentProviders(store));
+});
+
+app.post('/api/payments/create-session', orderLimiter, async (req, res) => {
+  const {
+    provider = 'sandbox',
+    artistName,
+    email,
+    socialHandle = '',
+    contactChannel = 'telegram',
+    notes = '',
+    items = [],
+    promoCode = '',
+    idempotencyKey = '',
+    website = '',
+  } = req.body || {};
+
+  if (String(website || '').trim()) {
+    return res.status(400).json({ error: 'Spam check failed.' });
+  }
+  if (!artistName || !email || !Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: 'Artist name, email, and at least one beat are required.' });
+  }
+
+  const store = readStore();
+  const avail = getConfiguredPaymentProviders(store);
+  const chosen = avail.providers.find((p) => p.id === provider && p.id !== 'manual');
+  if (!chosen) {
+    return res.status(400).json({ error: `Payment provider "${provider}" is not configured.` });
+  }
+
+  const cleanIdem = clampText(idempotencyKey, 80);
+  if (cleanIdem) {
+    const existing = store.orders.find((o) => o.idempotencyKey === cleanIdem);
+    if (existing) {
+      const guestAccessToken = signGuestOrderAccessToken(
+        existing.id,
+        existing.email,
+        store.authSecret
+      );
+      return res.json({
+        order: existing,
+        guestAccessToken,
+        provider: existing.paymentProvider || provider,
+        sessionId: existing.paymentSessionId || '',
+        checkoutUrl: existing.paymentCheckoutUrl || `/checkout/success?orderId=${existing.id}&guestToken=${encodeURIComponent(guestAccessToken)}`,
+      });
+    }
+  }
+
+  const pricing = calculateServerOrderPricing(store, items, promoCode, { buyerEmail: email });
+  if (!pricing.ok) {
+    return res.status(400).json({ error: pricing.error });
+  }
+
+  const authUser = extractAuthenticatedUser(req, store);
+  const orderId = crypto.randomUUID();
+  const orderCode = `MRY-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+
+  const newOrder = {
+    id: orderId,
+    userId: authUser ? authUser.id : undefined,
+    isGuest: !authUser,
+    idempotencyKey: cleanIdem || undefined,
+    orderCode,
+    type: 'order',
+    artistName: clampText(artistName, 80),
+    email: clampText(email, 120).toLowerCase(),
+    socialHandle: clampText(socialHandle, 80),
+    contactChannel: clampText(contactChannel, 30) || 'telegram',
+    notes: clampText(notes, 600),
+    items: pricing.items,
+    subtotal: pricing.subtotal,
+    discount: pricing.discount,
+    total: pricing.total,
+    promoCode: pricing.appliedPromoCode || undefined,
+    dealLabel: pricing.appliedDealLabel || undefined,
+    paymentProvider: provider,
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+  };
+
+  const guestAccessToken = signGuestOrderAccessToken(orderId, newOrder.email, store.authSecret);
+  const siteUrl = resolveSiteUrl(req);
+  const session = await createProviderCheckoutSession({
+    provider,
+    order: newOrder,
+    siteUrl,
+    guestAccessToken,
+    storeSecret: store.authSecret,
+  });
+  if (!session.ok) {
+    return res.status(502).json({ error: session.error });
+  }
+
+  newOrder.paymentSessionId = session.sessionId;
+  newOrder.paymentCheckoutUrl = session.checkoutUrl;
+
+  await mutateStore((s) => {
+    s.orders.unshift(newOrder);
+    if (pricing.appliedPromoCode) {
+      const p = (s.promoCodes || []).find(
+        (x) => String(x.code).toUpperCase() === pricing.appliedPromoCode
+      );
+      if (p) p.usedCount = (Number(p.usedCount) || 0) + 1;
+    }
+    recordDailyMetric(s, { newOrder: true, checkoutStart: true });
+    return s;
+  });
+
+  return res.status(201).json({
+    order: newOrder,
+    guestAccessToken,
+    provider: session.provider,
+    sessionId: session.sessionId,
+    checkoutUrl: session.checkoutUrl,
+  });
+});
+
+app.post('/api/payments/webhook/:provider', async (req, res) => {
+  const { provider } = req.params;
+  const store = readStore();
+  const rawBody = JSON.stringify(req.body || {});
+
+  if (provider === 'sandbox') {
+    const sig = String(req.headers['x-miray-sandbox-signature'] || '');
+    if (!verifySandboxWebhook(rawBody, sig, store.authSecret)) {
+      return res.status(401).json({ error: 'Invalid sandbox webhook signature.' });
+    }
+    const { eventId, orderId, status } = req.body || {};
+    if (!orderId || !['paid', 'failed', 'cancelled', 'refunded'].includes(status)) {
+      return res.status(400).json({ error: 'Invalid sandbox webhook payload.' });
+    }
+    const result = await applyVerifiedPaymentStatus({
+      orderId,
+      targetStatus: status,
+      eventId: String(eventId || `sbx:${orderId}:${status}`),
+      provider: 'sandbox',
+      req,
+    });
+    if (!result.updatedOrder) return res.status(404).json({ error: 'Order not found.' });
+    return res.json({
+      received: true,
+      alreadyProcessed: result.alreadyProcessed,
+      orderStatus: result.updatedOrder.status,
+    });
+  }
+
+  if (provider === 'stripe') {
+    const secret = String(process.env.STRIPE_WEBHOOK_SECRET || '').trim();
+    const sig = String(req.headers['stripe-signature'] || '');
+    if (!secret || !verifyStripeWebhookSignature(rawBody, sig, secret)) {
+      return res.status(401).json({ error: 'Invalid Stripe webhook signature.' });
+    }
+    const event = req.body || {};
+    const orderId = event?.data?.object?.metadata?.orderId || event?.data?.object?.client_reference_id;
+    let targetStatus = null;
+    if (event.type === 'checkout.session.completed' && event?.data?.object?.payment_status === 'paid') {
+      targetStatus = 'paid';
+    } else if (event.type === 'checkout.session.expired') {
+      targetStatus = 'cancelled';
+    } else if (event.type === 'charge.refunded') {
+      targetStatus = 'refunded';
+    } else if (event.type === 'payment_intent.payment_failed') {
+      targetStatus = 'failed';
+    }
+    if (orderId && targetStatus) {
+      await applyVerifiedPaymentStatus({
+        orderId,
+        targetStatus,
+        eventId: String(event.id || `stripe:${orderId}:${targetStatus}`),
+        provider: 'stripe',
+        req,
+      });
+    }
+    return res.json({ received: true });
+  }
+
+  if (provider === 'yookassa') {
+    const event = req.body || {};
+    const orderId = event?.object?.metadata?.orderId;
+    const paymentId = event?.object?.id;
+    if (!orderId || !paymentId || !process.env.YOOKASSA_SHOP_ID || !process.env.YOOKASSA_SECRET_KEY) {
+      return res.status(400).json({ error: 'YooKassa webhook verification failed.' });
+    }
+    // Verify authoritative payment status directly against YooKassa API
+    const auth = Buffer.from(`${process.env.YOOKASSA_SHOP_ID}:${process.env.YOOKASSA_SECRET_KEY}`).toString('base64');
+    const verifyRes = await fetch(`https://api.yookassa.ru/v3/payments/${encodeURIComponent(paymentId)}`, {
+      headers: { Authorization: `Basic ${auth}` },
+      signal: AbortSignal.timeout(10000),
+    });
+    const verified = await verifyRes.json();
+    let targetStatus = null;
+    if (verified.status === 'succeeded') targetStatus = 'paid';
+    else if (verified.status === 'canceled') targetStatus = 'cancelled';
+    if (targetStatus) {
+      await applyVerifiedPaymentStatus({
+        orderId,
+        targetStatus,
+        eventId: `yookassa:${paymentId}:${targetStatus}`,
+        provider: 'yookassa',
+        req,
+      });
+    }
+    return res.json({ received: true });
+  }
+
+  return res.status(404).json({ error: 'Unknown payment provider.' });
+});
+
+app.post('/api/payments/sandbox/complete', orderLimiter, async (req, res) => {
+  const { orderId, sessionId, token, outcome = 'paid' } = req.body || {};
+  const store = readStore();
+  if (!getConfiguredPaymentProviders(store).sandboxReady) {
+    return res.status(403).json({ error: 'Sandbox payment mode is disabled.' });
+  }
+  if (!['paid', 'failed', 'cancelled'].includes(outcome)) {
+    return res.status(400).json({ error: 'Invalid sandbox outcome.' });
+  }
+  const order = store.orders.find((o) => o.id === orderId && o.paymentSessionId === sessionId);
+  if (!order) {
+    return res.status(404).json({ error: 'Sandbox session not found.' });
+  }
+  if (!verifySignedToken(`sandbox-session:${orderId}:${sessionId}`, String(token || ''), store.authSecret)) {
+    return res.status(403).json({ error: 'Invalid sandbox session token.' });
+  }
+
+  const webhookPayload = {
+    eventId: `sbx-evt:${orderId}:${sessionId}:${outcome}`,
+    orderId,
+    status: outcome,
+  };
+  const raw = JSON.stringify(webhookPayload);
+  const sig = signSandboxWebhook(raw, store.authSecret);
+  if (!verifySandboxWebhook(raw, sig, store.authSecret)) {
+    return res.status(500).json({ error: 'Webhook signing error.' });
+  }
+
+  const result = await applyVerifiedPaymentStatus({
+    orderId,
+    targetStatus: outcome,
+    eventId: webhookPayload.eventId,
+    provider: 'sandbox',
+    req,
+  });
+
+  return res.json({
+    ok: true,
+    status: result.updatedOrder?.status || outcome,
+    alreadyProcessed: result.alreadyProcessed,
+  });
+});
+
+app.get('/api/payments/order-status/:orderId', (req, res) => {
+  const { orderId } = req.params;
+  const guestToken = String(req.query.guestToken || '');
+  const store = readStore();
+  const order = store.orders.find((o) => o.id === orderId);
+  if (!order) return res.status(404).json({ error: 'Order not found.' });
+
+  const authUser = extractAuthenticatedUser(req, store);
+  const isOwner =
+    (authUser &&
+      (order.userId === authUser.id ||
+        (authUser.email && order.email && authUser.email.toLowerCase() === order.email.toLowerCase()))) ||
+    verifyGuestOrderAccessToken(order.id, order.email, guestToken, store.authSecret);
+
+  if (!isOwner) {
+    return res.status(401).json({ error: 'Unauthorized to view this order status.' });
+  }
+
+  const enriched = enrichOrderWithDownloads(order, store.beats, store.authSecret);
+  return res.json({ order: enriched });
 });
 
 app.post('/api/beats/:id/play', async (req, res) => {
@@ -1892,16 +2314,40 @@ app.get('/api/admin/overview', requireAdmin, (_req, res) => {
     (sum, d) => sum + (Array.isArray(d?.uniqueHashes) ? d.uniqueHashes.length : 0),
     0
   );
+  const visitorsTotal = Object.values(store.dailyStats || {}).reduce(
+    (sum, d) => sum + (Array.isArray(d?.visitorHashes) ? d.visitorHashes.length : 0),
+    0
+  );
+  const checkoutStartsTotal =
+    Object.values(store.dailyStats || {}).reduce(
+      (sum, d) => sum + (Number(d?.checkoutStarts) || 0),
+      0
+    ) || store.orders.length;
   const freeDownloadsTotal = store.beats.reduce(
     (sum, b) => sum + (Number(b.freeDownloadsCount) || 0),
     0
   );
+  const promoUsageTotal = (store.promoCodes || []).reduce(
+    (sum, p) => sum + (Number(p.usedCount) || 0),
+    0
+  );
+  const revenueByLicense = { mp3: 0, wav: 0, stems: 0, unlimited: 0, exclusive: 0 };
+  for (const order of paidOrders) {
+    for (const item of order.items || []) {
+      const k = item.licenseKey;
+      if (k && Object.prototype.hasOwnProperty.call(revenueByLicense, k)) {
+        revenueByLicense[k] = Math.round((revenueByLicense[k] + (Number(item.price) || 0)) * 100) / 100;
+      }
+    }
+  }
 
   res.json({
     settings: sanitizePublicSettings(store.settings),
     authConfig: sanitizeAdminAuthConfig(store),
+    paymentProviders: getConfiguredPaymentProviders(store),
     licenses: store.licenses,
     promoCodes: store.promoCodes || [],
+    demoLeads: (store.demoLeads || []).slice(0, 300),
     demoLeadsCount: (store.demoLeads || []).length,
     beats: [...store.beats]
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
@@ -1918,7 +2364,10 @@ app.get('/api/admin/overview', requireAdmin, (_req, res) => {
       totalLikes,
       totalCartAdds,
       uniqueListenersTotal,
+      visitorsTotal,
+      checkoutStartsTotal,
       freeDownloadsTotal,
+      promoUsageTotal,
       newOrdersCount,
       exclusiveOffersCount,
       customInquiriesCount,
@@ -1931,7 +2380,11 @@ app.get('/api/admin/overview', requireAdmin, (_req, res) => {
       totalLikes,
       totalCartAdds,
       uniqueListenersTotal,
+      visitorsTotal,
+      checkoutStartsTotal,
       freeDownloadsTotal,
+      promoUsageTotal,
+      revenueByLicense,
       totalOrders: store.orders.length,
       paidOrdersCount: paidOrders.length,
       customInquiriesCount,
@@ -2562,7 +3015,7 @@ app.post('/api/orders/:id/deliver', requireAdmin, async (req, res) => {
 app.patch('/api/orders/:id', requireAdmin, async (req, res) => {
   const { id } = req.params;
   const { status } = req.body || {};
-  if (!['new', 'negotiating', 'paid', 'delivered'].includes(status)) {
+  if (!['new', 'pending', 'negotiating', 'paid', 'delivered', 'failed', 'cancelled', 'refunded'].includes(status)) {
     return res.status(400).json({ error: 'Invalid order status.' });
   }
 
@@ -2844,7 +3297,13 @@ if (fs.existsSync(distDir)) {
     const template = fs.readFileSync(indexHtmlPath, 'utf8');
     const store = readStore();
 
-    if (req.path === '/' || req.path === '/admin') {
+    if (
+      req.path === '/' ||
+      req.path === '/admin' ||
+      req.path === '/checkout/success' ||
+      req.path === '/checkout/cancel' ||
+      req.path === '/checkout/sandbox'
+    ) {
       const html = injectSeoIntoHtml(template, { store, req, beat: null });
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       return res.status(200).send(html);
