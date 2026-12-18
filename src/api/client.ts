@@ -150,6 +150,28 @@ export async function fetchCurrentUser(): Promise<{ user: User }> {
   return handleJson<{ user: User }>(res);
 }
 
+export async function updateUserProfile(payload: {
+  artistName?: string;
+  socialHandle?: string;
+  newPassword?: string;
+}): Promise<{ user: User }> {
+  const res = await fetch('/api/auth/profile', {
+    method: 'PATCH',
+    headers: userAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleJson<{ user: User }>(res);
+}
+
+export async function mergeFavoritesApi(beatIds: string[]): Promise<{ favoriteBeatIds: string[] }> {
+  const res = await fetch('/api/auth/favorites/merge', {
+    method: 'POST',
+    headers: userAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ beatIds }),
+  });
+  return handleJson<{ favoriteBeatIds: string[] }>(res);
+}
+
 export async function fetchMyOrders(): Promise<{ orders: Order[] }> {
   const res = await fetch('/api/auth/orders', {
     headers: userAuthHeaders(),
@@ -164,6 +186,25 @@ export async function fetchStoreData(): Promise<StoreData> {
     headers: userAuthHeaders(),
   });
   return handleJson<StoreData>(res);
+}
+
+export async function fetchBeatDetail(
+  slugOrId: string
+): Promise<{ beat: Beat; similarBeats: Beat[] }> {
+  const res = await fetch(`/api/beats/${encodeURIComponent(slugOrId)}`);
+  return handleJson<{ beat: Beat; similarBeats: Beat[] }>(res);
+}
+
+export async function requestFreeDemo(
+  beatId: string,
+  payload: { email: string; marketingOptIn?: boolean; website?: string }
+): Promise<{ ok: boolean; downloadUrl: string; filename: string }> {
+  const res = await fetch(`/api/beats/${encodeURIComponent(beatId)}/free-demo`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return handleJson<{ ok: boolean; downloadUrl: string; filename: string }>(res);
 }
 
 export async function recordBeatPlay(beatId: string): Promise<{ id: string; plays: number }> {
@@ -208,12 +249,13 @@ export interface ValidatePromoResponse {
 
 export async function validatePromoCode(
   code: string,
-  subtotal: number
+  subtotal: number,
+  items: Array<{ licenseKey: string; price: number }> = []
 ): Promise<ValidatePromoResponse> {
   const res = await fetch('/api/promos/validate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code, subtotal }),
+    body: JSON.stringify({ code, subtotal, items }),
   });
   return handleJson<ValidatePromoResponse>(res);
 }
@@ -231,15 +273,19 @@ export interface SubmitOrderPayload {
   total: number;
   promoCode?: string;
   customBrief?: CustomBeatBrief;
+  idempotencyKey?: string;
+  website?: string;
 }
 
-export async function submitOrder(payload: SubmitOrderPayload): Promise<{ order: Order }> {
+export async function submitOrder(
+  payload: SubmitOrderPayload
+): Promise<{ order: Order; guestAccessToken?: string }> {
   const res = await fetch('/api/orders', {
     method: 'POST',
     headers: userAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
   });
-  return handleJson<{ order: Order }>(res);
+  return handleJson<{ order: Order; guestAccessToken?: string }>(res);
 }
 
 // ==================== ADMIN ====================
@@ -271,6 +317,30 @@ export async function fetchAdminOverview(): Promise<AdminOverviewData> {
     headers: adminAuthHeaders(),
   });
   return handleJson<AdminOverviewData>(res);
+}
+
+export async function downloadAdminAnalyticsCsv(): Promise<void> {
+  const res = await fetch('/api/admin/analytics.csv', {
+    headers: adminAuthHeaders(),
+  });
+  if (!res.ok) throw new Error('Failed to export CSV');
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'miray-store-analytics.csv';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+export async function setFeaturedBeatApi(beatId: string): Promise<void> {
+  const res = await fetch(`/api/admin/beats/${encodeURIComponent(beatId)}/feature`, {
+    method: 'POST',
+    headers: adminAuthHeaders(),
+  });
+  await handleJson<{ ok: boolean }>(res);
 }
 
 export async function createBeat(formData: FormData): Promise<{ beat: Beat }> {
@@ -371,7 +441,10 @@ export async function createPromoCode(payload: {
   value: number;
   minSubtotal?: number;
   maxUses?: number | null;
+  startDate?: string | null;
   expiresAt?: string | null;
+  allowedLicenses?: Exclude<LicenseKey, 'exclusive'>[];
+  active?: boolean;
 }): Promise<{ promo: PromoCode }> {
   const res = await fetch('/api/admin/promos', {
     method: 'POST',
@@ -420,11 +493,18 @@ export function getSampleContractPdfUrl(licenseKey: LicenseKey, beatId?: string)
 export function getOrderContractPdfUrl(
   orderId: string,
   itemIndex: number,
-  asAdmin = false
+  asAdmin = false,
+  guestToken?: string
 ): string {
-  const token = asAdmin ? getAdminToken() : getUserToken();
-  const qs = token ? `?token=${encodeURIComponent(token)}` : '';
-  return `/api/orders/${encodeURIComponent(orderId)}/contract/${itemIndex}.pdf${qs}`;
+  const qs = new URLSearchParams();
+  if (guestToken) {
+    qs.set('guestToken', guestToken);
+  } else {
+    const token = asAdmin ? getAdminToken() : getUserToken();
+    if (token) qs.set('token', token);
+  }
+  const str = qs.toString();
+  return `/api/orders/${encodeURIComponent(orderId)}/contract/${itemIndex}.pdf${str ? `?${str}` : ''}`;
 }
 
 export async function updateStoreSettings(payload: {

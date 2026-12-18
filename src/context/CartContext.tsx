@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { recordBeatCartAdd } from '../api/client';
 import type { Beat, CartItem, LicenseKey } from '../types/store';
 
-type LeaseLicenseKey = Exclude<LicenseKey, 'exclusive'>;
+export type LeaseLicenseKey = Exclude<LicenseKey, 'exclusive'>;
 
 interface CartContextValue {
   items: CartItem[];
@@ -13,9 +13,14 @@ interface CartContextValue {
   updateLicense: (beatId: string, licenseKey: LeaseLicenseKey) => void;
   clearCart: () => void;
   isInCart: (beatId: string) => CartItem | undefined;
+  selectedLicenses: Record<string, LeaseLicenseKey>;
+  getSelectedLicense: (beatId: string) => LeaseLicenseKey;
+  setSelectedLicense: (beatId: string, licenseKey: LeaseLicenseKey) => void;
+  getDisplayPrice: (beat: Beat) => { licenseKey: LeaseLicenseKey; price: number };
 }
 
 const CART_STORAGE_KEY = 'miray_beat_cart_v1';
+const LICENSE_PREFS_KEY = 'miray_selected_licenses_v1';
 
 const CartContext = createContext<CartContextValue | null>(null);
 
@@ -32,6 +37,20 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     return [];
   });
+
+  const [selectedLicenses, setSelectedLicenses] = useState<Record<string, LeaseLicenseKey>>(() => {
+    try {
+      const saved = localStorage.getItem(LICENSE_PREFS_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return {};
+  });
+
   const [isOpen, setIsOpen] = useState(false);
 
   useEffect(() => {
@@ -42,7 +61,20 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [items]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(LICENSE_PREFS_KEY, JSON.stringify(selectedLicenses));
+    } catch {
+      // ignore
+    }
+  }, [selectedLicenses]);
+
+  const setSelectedLicense = useCallback((beatId: string, licenseKey: LeaseLicenseKey) => {
+    setSelectedLicenses((prev) => ({ ...prev, [beatId]: licenseKey }));
+  }, []);
+
   const addItem = useCallback((beat: Beat, licenseKey: LeaseLicenseKey) => {
+    setSelectedLicenses((prev) => ({ ...prev, [beat.id]: licenseKey }));
     setItems((prev) => {
       const idx = prev.findIndex((i) => i.beat.id === beat.id);
       if (idx !== -1) {
@@ -60,6 +92,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const updateLicense = useCallback((beatId: string, licenseKey: LeaseLicenseKey) => {
+    setSelectedLicenses((prev) => ({ ...prev, [beatId]: licenseKey }));
     setItems((prev) =>
       prev.map((i) => (i.beat.id === beatId ? { ...i, licenseKey } : i))
     );
@@ -74,6 +107,24 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [items]
   );
 
+  const getSelectedLicense = useCallback(
+    (beatId: string): LeaseLicenseKey => {
+      const cartItem = items.find((i) => i.beat.id === beatId);
+      if (cartItem) return cartItem.licenseKey;
+      return selectedLicenses[beatId] || 'mp3';
+    },
+    [items, selectedLicenses]
+  );
+
+  const getDisplayPrice = useCallback(
+    (beat: Beat): { licenseKey: LeaseLicenseKey; price: number } => {
+      const key = getSelectedLicense(beat.id);
+      const price = Number(beat.prices?.[key] ?? beat.prices?.mp3 ?? 29.99);
+      return { licenseKey: key, price };
+    },
+    [getSelectedLicense]
+  );
+
   return (
     <CartContext.Provider
       value={{
@@ -85,6 +136,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updateLicense,
         clearCart,
         isInCart,
+        selectedLicenses,
+        getSelectedLicense,
+        setSelectedLicense,
+        getDisplayPrice,
       }}
     >
       {children}

@@ -1,24 +1,72 @@
 import React, { useState } from 'react';
-import { Check, Copy, Plus, Power, Tag, Trash2 } from 'lucide-react';
-import { createPromoCode, deletePromoCode, updatePromoCode } from '../../api/client';
-import type { PromoCode } from '../../types/store';
+import { Check, Copy, Flame, Plus, Power, Save, Tag, Trash2 } from 'lucide-react';
+import {
+  createPromoCode,
+  deletePromoCode,
+  updatePromoCode,
+  updateStoreSettings,
+} from '../../api/client';
+import type { BulkDealType, DealConfig, LicenseKey, PromoCode, StoreSettings } from '../../types/store';
 import { formatMoney } from '../../utils/cartDeals';
+
+type LeaseKey = Exclude<LicenseKey, 'exclusive'>;
+const LEASE_KEYS: LeaseKey[] = ['mp3', 'wav', 'stems', 'unlimited'];
 
 interface PromosTabProps {
   promoCodes: PromoCode[];
+  settings: StoreSettings;
   onRefresh: () => void;
 }
 
-export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, onRefresh }) => {
+export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, settings, onRefresh }) => {
+  // Bundle Deal State (off by default until admin enables)
+  const initialDeal: DealConfig = settings.dealConfig || {
+    type: 'BUY2GET1',
+    active: false,
+    startDate: null,
+    endDate: null,
+    minSubtotal: 0,
+    allowedLicenses: [],
+  };
+  const [deal, setDeal] = useState<DealConfig>(initialDeal);
+  const [savingDeal, setSavingDeal] = useState(false);
+  const [dealSaved, setDealSaved] = useState(false);
+
+  // Promo Code Form State
   const [code, setCode] = useState('');
   const [discountType, setDiscountType] = useState<'percent' | 'fixed'>('percent');
   const [value, setValue] = useState('20');
   const [minSubtotal, setMinSubtotal] = useState('');
   const [maxUses, setMaxUses] = useState('');
+  const [startDate, setStartDate] = useState('');
   const [expiresAt, setExpiresAt] = useState('');
+  const [promoAllowedLicenses, setPromoAllowedLicenses] = useState<LeaseKey[]>([]);
+  const [promoActiveOnCreate, setPromoActiveOnCreate] = useState(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const toggleLicenseInList = (list: LeaseKey[], key: LeaseKey): LeaseKey[] =>
+    list.includes(key) ? list.filter((k) => k !== key) : [...list, key];
+
+  const handleSaveDeal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingDeal(true);
+    try {
+      await updateStoreSettings({
+        settings: {
+          ...settings,
+          bulkDeal: deal.active ? deal.type : 'NONE',
+          dealConfig: deal,
+        },
+      });
+      setDealSaved(true);
+      setTimeout(() => setDealSaved(false), 2000);
+      onRefresh();
+    } finally {
+      setSavingDeal(false);
+    }
+  };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -31,13 +79,19 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, onRefresh }) =
         value: Number(value),
         minSubtotal: minSubtotal ? Number(minSubtotal) : 0,
         maxUses: maxUses ? Number(maxUses) : null,
+        startDate: startDate || null,
         expiresAt: expiresAt || null,
+        allowedLicenses: promoAllowedLicenses,
+        active: promoActiveOnCreate,
       });
       setCode('');
       setValue('20');
       setMinSubtotal('');
       setMaxUses('');
+      setStartDate('');
       setExpiresAt('');
+      setPromoAllowedLicenses([]);
+      setPromoActiveOnCreate(false);
       onRefresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create promo code.');
@@ -64,21 +118,140 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, onRefresh }) =
   };
 
   const inputClass =
-    'w-full rounded-xl border border-white/10 bg-black/45 px-3 py-2 text-xs text-white outline-none focus:border-white/40';
+    'w-full rounded-xl border border-white/10 bg-black/45 px-3 py-2 text-xs text-white outline-none focus:border-[#B9FF38]/45';
 
   return (
     <div className="space-y-6">
+      {/* Bundle Deals Manager */}
+      <form
+        onSubmit={handleSaveDeal}
+        className="rounded-2xl border border-white/[0.08] bg-[#101014] p-5 space-y-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="font-display text-base font-bold text-white flex items-center gap-2">
+              <Flame className="h-4 w-4 text-[#B9FF38]" /> Automatic Bundle Deals (Cart Progress Bar)
+            </h3>
+            <p className="mt-0.5 text-xs text-zinc-400">
+              Disabled by default until enabled here. Anti-stacking ensures bundle deals and promo codes never stack abusively — the single best discount applies automatically.
+            </p>
+          </div>
+
+          <label className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-black/40 px-3.5 py-2 text-xs font-bold text-white cursor-pointer">
+            <input
+              type="checkbox"
+              checked={deal.active}
+              onChange={(e) => setDeal({ ...deal, active: e.target.checked })}
+              className="accent-[#B9FF38]"
+            />
+            <span className={deal.active ? 'text-[#B9FF38]' : 'text-zinc-400'}>
+              {deal.active ? 'Deal Active' : 'Deal Disabled'}
+            </span>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <label className="mb-1 block text-[11px] text-zinc-400">Bundle Type</label>
+            <select
+              value={deal.type}
+              onChange={(e) => setDeal({ ...deal, type: e.target.value as BulkDealType })}
+              className={`${inputClass} cursor-pointer`}
+            >
+              <option value="BUY2GET1">Buy 2, Get 1 FREE</option>
+              <option value="BUY3GET2">Buy 3, Get 2 FREE</option>
+              <option value="BOGO">Buy 1, Get 1 FREE (BOGO)</option>
+              <option value="NONE">None</option>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] text-zinc-400">Min Subtotal ($)</label>
+            <input
+              type="number"
+              min={0}
+              step="0.01"
+              value={deal.minSubtotal || ''}
+              onChange={(e) => setDeal({ ...deal, minSubtotal: Number(e.target.value) || 0 })}
+              placeholder="0 (No minimum)"
+              className={`${inputClass} font-mono-tech`}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] text-zinc-400">Start Date (opt.)</label>
+            <input
+              type="date"
+              value={deal.startDate || ''}
+              onChange={(e) => setDeal({ ...deal, startDate: e.target.value || null })}
+              className={`${inputClass} font-mono-tech`}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] text-zinc-400">End Date (opt.)</label>
+            <input
+              type="date"
+              value={deal.endDate || ''}
+              onChange={(e) => setDeal({ ...deal, endDate: e.target.value || null })}
+              className={`${inputClass} font-mono-tech`}
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] text-zinc-400">Eligible Licenses (empty = all):</span>
+            {LEASE_KEYS.map((key) => {
+              const checked = (deal.allowedLicenses || []).includes(key);
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() =>
+                    setDeal({
+                      ...deal,
+                      allowedLicenses: toggleLicenseInList(deal.allowedLicenses || [], key),
+                    })
+                  }
+                  className={`rounded-lg border px-2.5 py-1 font-mono-tech text-[10px] font-bold uppercase cursor-pointer ${
+                    checked
+                      ? 'border-[#B9FF38]/40 bg-[#B9FF38]/15 text-[#B9FF38]'
+                      : 'border-white/10 bg-black/30 text-zinc-400'
+                  }`}
+                >
+                  {key}
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="submit"
+            disabled={savingDeal}
+            className="btn-accent inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold cursor-pointer"
+          >
+            {dealSaved ? (
+              <>
+                <Check className="h-3.5 w-3.5" /> Bundle Saved!
+              </>
+            ) : (
+              <>
+                <Save className="h-3.5 w-3.5" /> {savingDeal ? 'Saving...' : 'Save Bundle Deal'}
+              </>
+            )}
+          </button>
+        </div>
+      </form>
+
       {/* Create Promo Form */}
       <form
         onSubmit={handleCreate}
-        className="rounded-2xl border border-white/10 bg-[#101013] p-5 space-y-4"
+        className="rounded-2xl border border-white/[0.08] bg-[#101014] p-5 space-y-4"
       >
         <div>
           <h3 className="font-display text-base font-bold text-white flex items-center gap-2">
-            <Tag className="h-4 w-4" /> Create Discount Promo Code
+            <Tag className="h-4 w-4 text-[#B9FF38]" /> Create Discount Promo Code
           </h3>
           <p className="mt-0.5 text-xs text-zinc-400">
-            Give artists personal codes in DM (e.g. <span className="font-mono-tech text-zinc-200">MIRAY20</span>) to close lease deals faster.
+            New promo codes default to <span className="text-zinc-200 font-semibold">Paused</span> unless you enable them explicitly.
           </p>
         </div>
 
@@ -129,13 +302,11 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, onRefresh }) =
           </div>
 
           <div>
-            <label className="mb-1 block text-[11px] text-zinc-400">Max Uses (opt.)</label>
+            <label className="mb-1 block text-[11px] text-zinc-400">Start Date (opt.)</label>
             <input
-              type="number"
-              min={1}
-              value={maxUses}
-              onChange={(e) => setMaxUses(e.target.value)}
-              placeholder="Unlimited"
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
               className={`${inputClass} font-mono-tech`}
             />
           </div>
@@ -151,8 +322,8 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, onRefresh }) =
           </div>
         </div>
 
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="w-48">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div>
             <label className="mb-1 block text-[11px] text-zinc-400">Min Cart Subtotal ($)</label>
             <input
               type="number"
@@ -164,11 +335,56 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, onRefresh }) =
               className={`${inputClass} font-mono-tech`}
             />
           </div>
+          <div>
+            <label className="mb-1 block text-[11px] text-zinc-400">Max Uses (opt.)</label>
+            <input
+              type="number"
+              min={1}
+              value={maxUses}
+              onChange={(e) => setMaxUses(e.target.value)}
+              placeholder="Unlimited"
+              className={`${inputClass} font-mono-tech`}
+            />
+          </div>
+          <div className="flex flex-col justify-end">
+            <label className="inline-flex h-9 items-center gap-2 rounded-xl border border-white/10 bg-black/30 px-3 text-xs text-zinc-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={promoActiveOnCreate}
+                onChange={(e) => setPromoActiveOnCreate(e.target.checked)}
+                className="accent-[#B9FF38]"
+              />
+              Activate immediately
+            </label>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] text-zinc-400">License restriction (empty = all):</span>
+            {LEASE_KEYS.map((key) => {
+              const checked = promoAllowedLicenses.includes(key);
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setPromoAllowedLicenses((prev) => toggleLicenseInList(prev, key))}
+                  className={`rounded-lg border px-2.5 py-1 font-mono-tech text-[10px] font-bold uppercase cursor-pointer ${
+                    checked
+                      ? 'border-[#B9FF38]/40 bg-[#B9FF38]/15 text-[#B9FF38]'
+                      : 'border-white/10 bg-black/30 text-zinc-400'
+                  }`}
+                >
+                  {key}
+                </button>
+              );
+            })}
+          </div>
 
           <button
             type="submit"
             disabled={creating || !code.trim()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-zinc-950 hover:bg-zinc-200 disabled:opacity-40 cursor-pointer"
+            className="btn-accent inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold disabled:opacity-40 cursor-pointer"
           >
             <Plus className="h-4 w-4" />
             {creating ? 'Creating...' : 'Create Promo Code'}
@@ -178,7 +394,7 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, onRefresh }) =
 
       {/* Active Promo List */}
       {promoCodes.length === 0 ? (
-        <div className="rounded-3xl border border-white/10 bg-[#101013] p-10 text-center">
+        <div className="rounded-3xl border border-white/10 bg-[#101014] p-10 text-center">
           <Tag className="mx-auto h-7 w-7 text-zinc-500" />
           <h4 className="font-display mt-3 text-sm font-bold text-white">No Promo Codes Yet</h4>
           <p className="mt-1 text-xs text-zinc-400">
@@ -197,7 +413,7 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, onRefresh }) =
             return (
               <div
                 key={promo.id}
-                className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-[#101013] p-4"
+                className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/[0.08] bg-[#101014] p-4"
               >
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -213,7 +429,7 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, onRefresh }) =
                       className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
                         !promo.active || isExpired || isLimitReached
                           ? 'bg-zinc-700/50 text-zinc-400'
-                          : 'bg-emerald-500/15 text-emerald-300'
+                          : 'bg-[#B9FF38]/15 text-[#B9FF38]'
                       }`}
                     >
                       {!promo.active
@@ -230,7 +446,11 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, onRefresh }) =
                     Used: {promo.usedCount}
                     {promo.maxUses ? ` / ${promo.maxUses}` : ' (unlimited)'}
                     {promo.minSubtotal > 0 ? ` • Min ${formatMoney(promo.minSubtotal)}` : ''}
+                    {promo.startDate ? ` • Starts ${promo.startDate}` : ''}
                     {promo.expiresAt ? ` • Expires ${promo.expiresAt}` : ''}
+                    {promo.allowedLicenses?.length
+                      ? ` • Licenses: ${promo.allowedLicenses.join(', ').toUpperCase()}`
+                      : ''}
                   </p>
                 </div>
 
@@ -242,7 +462,7 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, onRefresh }) =
                   >
                     {copiedId === promo.id ? (
                       <>
-                        <Check className="h-3.5 w-3.5 text-emerald-400" /> Copied
+                        <Check className="h-3.5 w-3.5 text-[#B9FF38]" /> Copied
                       </>
                     ) : (
                       <>

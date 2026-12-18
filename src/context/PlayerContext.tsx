@@ -2,6 +2,11 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { recordBeatPlay } from '../api/client';
 import type { Beat } from '../types/store';
 
+export type RepeatMode = 'off' | 'all' | 'one';
+
+const VOLUME_STORAGE_KEY = 'miray_player_volume_v1';
+const RECENT_STORAGE_KEY = 'miray_recently_played_v1';
+
 interface PlayerContextValue {
   currentBeat: Beat | null;
   queue: Beat[];
@@ -10,7 +15,14 @@ interface PlayerContextValue {
   duration: number;
   volume: number;
   isMuted: boolean;
+  isShuffle: boolean;
+  repeatMode: RepeatMode;
   isLooping: boolean;
+  recentlyPlayedIds: string[];
+  queueOpen: boolean;
+  fullscreenOpen: boolean;
+  setQueueOpen: (open: boolean) => void;
+  setFullscreenOpen: (open: boolean) => void;
   playBeat: (beat: Beat, nextQueue?: Beat[], startRatio?: number) => void;
   togglePlay: () => void;
   seekTo: (ratio: number) => void;
@@ -19,7 +31,10 @@ interface PlayerContextValue {
   prev: () => void;
   setVolume: (vol: number) => void;
   toggleMute: () => void;
+  toggleShuffle: () => void;
+  cycleRepeatMode: () => void;
   toggleLoop: () => void;
+  removeFromQueue: (beatId: string) => void;
 }
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
@@ -34,13 +49,39 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [volume, setVolumeState] = useState(0.85);
+  const [volume, setVolumeState] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem(VOLUME_STORAGE_KEY));
+      if (Number.isFinite(saved) && saved >= 0 && saved <= 1) return saved;
+    } catch {
+      // ignore
+    }
+    return 0.85;
+  });
   const [isMuted, setIsMuted] = useState(false);
-  const [isLooping, setIsLooping] = useState(false);
+  const [isShuffle, setIsShuffle] = useState(false);
+  const [repeatMode, setRepeatMode] = useState<RepeatMode>('all');
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [fullscreenOpen, setFullscreenOpen] = useState(false);
+
+  const [recentlyPlayedIds, setRecentlyPlayedIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(RECENT_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.filter((x) => typeof x === 'string');
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
 
   const currentBeatRef = useRef<Beat | null>(null);
   const queueRef = useRef<Beat[]>([]);
-  const isLoopingRef = useRef(false);
+  const repeatModeRef = useRef<RepeatMode>('all');
+  const isShuffleRef = useRef(false);
+  const volumeRef = useRef(volume);
 
   useEffect(() => {
     currentBeatRef.current = currentBeat;
@@ -51,75 +92,123 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [queue]);
 
   useEffect(() => {
-    isLoopingRef.current = isLooping;
+    repeatModeRef.current = repeatMode;
     if (audioRef.current) {
-      audioRef.current.loop = isLooping;
+      audioRef.current.loop = repeatMode === 'one';
     }
-  }, [isLooping]);
+  }, [repeatMode]);
 
-  const playBeat = useCallback((beat: Beat, nextQueue?: Beat[], startRatio?: number) => {
-    const audio = audioRef.current;
-    if (!audio) return;
+  useEffect(() => {
+    isShuffleRef.current = isShuffle;
+  }, [isShuffle]);
 
-    if (nextQueue && nextQueue.length > 0) {
-      setQueue(nextQueue);
+  useEffect(() => {
+    volumeRef.current = volume;
+    try {
+      localStorage.setItem(VOLUME_STORAGE_KEY, String(volume));
+    } catch {
+      // ignore
     }
+  }, [volume]);
 
-    const isSameBeat = currentBeatRef.current?.id === beat.id;
-    if (isSameBeat) {
-      if (typeof startRatio === 'number' && Number.isFinite(startRatio)) {
-        const total =
-          Number.isFinite(audio.duration) && audio.duration > 0
-            ? audio.duration
-            : beat.duration || 0;
-        if (total > 0) {
-          const clamped = Math.max(0, Math.min(1, startRatio));
-          audio.currentTime = clamped * total;
-          setCurrentTime(audio.currentTime);
+  const pushRecentlyPlayed = useCallback((beatId: string) => {
+    setRecentlyPlayedIds((prev) => {
+      const nextList = [beatId, ...prev.filter((id) => id !== beatId)].slice(0, 12);
+      try {
+        localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(nextList));
+      } catch {
+        // ignore
+      }
+      return nextList;
+    });
+  }, []);
+
+  const playBeat = useCallback(
+    (beat: Beat, nextQueue?: Beat[], startRatio?: number) => {
+      const audio = audioRef.current;
+      if (!audio) return;
+
+      if (nextQueue && nextQueue.length > 0) {
+        setQueue(nextQueue);
+      } else if (queueRef.current.length === 0) {
+        setQueue([beat]);
+      }
+
+      const isSameBeat = currentBeatRef.current?.id === beat.id;
+      if (isSameBeat) {
+        if (typeof startRatio === 'number' && Number.isFinite(startRatio)) {
+          const total =
+            Number.isFinite(audio.duration) && audio.duration > 0
+              ? audio.duration
+              : beat.duration || 0;
+          if (total > 0) {
+            const clamped = Math.max(0, Math.min(1, startRatio));
+            audio.currentTime = clamped * total;
+            setCurrentTime(audio.currentTime);
+          }
+          if (audio.paused) {
+            audio.play().catch(() => {});
+          }
+          return;
         }
+
         if (audio.paused) {
           audio.play().catch(() => {});
+        } else {
+          audio.pause();
         }
         return;
       }
 
-      if (audio.paused) {
-        audio.play().catch(() => {});
-      } else {
-        audio.pause();
+      currentBeatRef.current = beat;
+      setCurrentBeat(beat);
+      setCurrentTime(0);
+      setDuration(beat.duration || 0);
+      pendingSeekRatioRef.current =
+        typeof startRatio === 'number' && Number.isFinite(startRatio)
+          ? Math.max(0, Math.min(1, startRatio))
+          : null;
+
+      audio.src = beat.audioUrl;
+      audio.currentTime = 0;
+      audio.play().catch(() => {});
+
+      pushRecentlyPlayed(beat.id);
+
+      if (!recordedPlaysRef.current.has(beat.id)) {
+        recordedPlaysRef.current.add(beat.id);
+        recordBeatPlay(beat.id).catch(() => {});
       }
-      return;
-    }
+    },
+    [pushRecentlyPlayed]
+  );
 
-    currentBeatRef.current = beat;
-    setCurrentBeat(beat);
-    setCurrentTime(0);
-    setDuration(beat.duration || 0);
-    pendingSeekRatioRef.current =
-      typeof startRatio === 'number' && Number.isFinite(startRatio)
-        ? Math.max(0, Math.min(1, startRatio))
-        : null;
+  const next = useCallback(
+    (fromEnded = false) => {
+      const list = queueRef.current;
+      const curr = currentBeatRef.current;
+      if (!curr || list.length === 0) return;
 
-    audio.src = beat.audioUrl;
-    audio.currentTime = 0;
-    audio.play().catch(() => {});
+      if (isShuffleRef.current && list.length > 1) {
+        const candidates = list.filter((b) => b.id !== curr.id);
+        const pick = candidates[Math.floor(Math.random() * candidates.length)];
+        if (pick) playBeat(pick);
+        return;
+      }
 
-    if (!recordedPlaysRef.current.has(beat.id)) {
-      recordedPlaysRef.current.add(beat.id);
-      recordBeatPlay(beat.id).catch(() => {});
-    }
-  }, []);
+      const idx = list.findIndex((b) => b.id === curr.id);
+      if (fromEnded && repeatModeRef.current === 'off' && idx >= list.length - 1) {
+        setIsPlaying(false);
+        return;
+      }
 
-  const next = useCallback(() => {
-    const list = queueRef.current;
-    const curr = currentBeatRef.current;
-    if (!curr || list.length === 0) return;
-    const idx = list.findIndex((b) => b.id === curr.id);
-    const nextBeat = list[(idx + 1) % list.length];
-    if (nextBeat) {
-      playBeat(nextBeat);
-    }
-  }, [playBeat]);
+      const nextBeat = list[(idx + 1) % list.length];
+      if (nextBeat) {
+        playBeat(nextBeat);
+      }
+    },
+    [playBeat]
+  );
 
   const prev = useCallback(() => {
     const audio = audioRef.current;
@@ -142,7 +231,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     const audio = new Audio();
     audio.preload = 'metadata';
-    audio.volume = volume;
+    audio.volume = volumeRef.current;
     audioRef.current = audio;
 
     const onTimeUpdate = () => setCurrentTime(audio.currentTime || 0);
@@ -159,8 +248,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const onPlay = () => setIsPlaying(true);
     const onPause = () => setIsPlaying(false);
     const onEnded = () => {
-      if (isLoopingRef.current) return;
-      next();
+      if (repeatModeRef.current === 'one') return;
+      next(true);
     };
 
     audio.addEventListener('timeupdate', onTimeUpdate);
@@ -177,7 +266,6 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       audio.removeEventListener('pause', onPause);
       audio.removeEventListener('ended', onEnded);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [next]);
 
   const togglePlay = useCallback(() => {
@@ -216,7 +304,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const setVolume = useCallback((vol: number) => {
-    const clamped = Math.max(0, Math.min(1, vol));
+    const clamped = Math.max(0, Math.min(1, Number(vol.toFixed(2))));
     setVolumeState(clamped);
     if (audioRef.current) {
       audioRef.current.volume = clamped;
@@ -234,19 +322,77 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setIsMuted(audio.muted);
   }, []);
 
-  const toggleLoop = useCallback(() => {
-    setIsLooping((prevVal) => !prevVal);
+  const toggleShuffle = useCallback(() => {
+    setIsShuffle((prevVal) => !prevVal);
   }, []);
 
-  // Global keyboard shortcuts (Spacebar play/pause, Left/Right seek ±5s)
+  const cycleRepeatMode = useCallback(() => {
+    setRepeatMode((prevMode) =>
+      prevMode === 'off' ? 'all' : prevMode === 'all' ? 'one' : 'off'
+    );
+  }, []);
+
+  const toggleLoop = useCallback(() => {
+    setRepeatMode((prevMode) => (prevMode === 'one' ? 'all' : 'one'));
+  }, []);
+
+  const removeFromQueue = useCallback((beatId: string) => {
+    setQueue((prevList) => prevList.filter((b) => b.id !== beatId));
+  }, []);
+
+  // Media Session API integration (hardware keys, lock screen & OS media overlay)
+  useEffect(() => {
+    if (!('mediaSession' in navigator) || !currentBeat) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: currentBeat.title,
+        artist: currentBeat.producer || 'MIRAY',
+        album: `${currentBeat.genre} • ${currentBeat.bpm} BPM • ${currentBeat.musicalKey}`,
+        artwork: currentBeat.coverUrl
+          ? [{ src: currentBeat.coverUrl, sizes: '512x512', type: 'image/svg+xml' }]
+          : [],
+      });
+      navigator.mediaSession.setActionHandler('play', () => audioRef.current?.play().catch(() => {}));
+      navigator.mediaSession.setActionHandler('pause', () => audioRef.current?.pause());
+      navigator.mediaSession.setActionHandler('previoustrack', prev);
+      navigator.mediaSession.setActionHandler('nexttrack', () => next(false));
+      navigator.mediaSession.setActionHandler('seekbackward', () => seekBy(-10));
+      navigator.mediaSession.setActionHandler('seekforward', () => seekBy(10));
+      navigator.mediaSession.setActionHandler('seekto', (details) => {
+        if (typeof details.seekTime === 'number' && audioRef.current) {
+          audioRef.current.currentTime = details.seekTime;
+          setCurrentTime(details.seekTime);
+        }
+      });
+    } catch {
+      // ignore unsupported MediaSession handlers
+    }
+  }, [currentBeat, next, prev, seekBy]);
+
+  useEffect(() => {
+    if (!('mediaSession' in navigator)) return;
+    try {
+      navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+    } catch {
+      // ignore
+    }
+  }, [isPlaying]);
+
+  // Global keyboard shortcuts (never interfere with text inputs)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+      const isInput =
+        tag === 'input' || tag === 'textarea' || tag === 'select' || Boolean(target?.isContentEditable);
+
+      if (e.key === 'Escape') {
+        if (fullscreenOpen) setFullscreenOpen(false);
+        if (queueOpen) setQueueOpen(false);
         return;
       }
-      if (!currentBeatRef.current) return;
+
+      if (isInput || !currentBeatRef.current) return;
 
       if (e.code === 'Space') {
         e.preventDefault();
@@ -257,12 +403,21 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       } else if (e.code === 'ArrowRight') {
         e.preventDefault();
         seekBy(5);
+      } else if (e.code === 'ArrowUp') {
+        e.preventDefault();
+        setVolume(Math.min(1, volumeRef.current + 0.05));
+      } else if (e.code === 'ArrowDown') {
+        e.preventDefault();
+        setVolume(Math.max(0, volumeRef.current - 0.05));
+      } else if (e.code === 'KeyM' && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        toggleMute();
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [seekBy, togglePlay]);
+  }, [fullscreenOpen, queueOpen, seekBy, setVolume, toggleMute, togglePlay]);
 
   return (
     <PlayerContext.Provider
@@ -274,16 +429,26 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         duration,
         volume,
         isMuted,
-        isLooping,
+        isShuffle,
+        repeatMode,
+        isLooping: repeatMode === 'one',
+        recentlyPlayedIds,
+        queueOpen,
+        fullscreenOpen,
+        setQueueOpen,
+        setFullscreenOpen,
         playBeat,
         togglePlay,
         seekTo,
         seekBy,
-        next,
+        next: () => next(false),
         prev,
         setVolume,
         toggleMute,
+        toggleShuffle,
+        cycleRepeatMode,
         toggleLoop,
+        removeFromQueue,
       }}
     >
       {children}

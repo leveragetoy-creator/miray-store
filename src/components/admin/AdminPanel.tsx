@@ -9,6 +9,8 @@ import {
   Plus,
   Settings,
   ShoppingBag,
+  Sparkles,
+  Star,
   Tag,
   Trash2,
   Users,
@@ -21,6 +23,8 @@ import {
   deleteBeat,
   fetchAdminOverview,
   getAdminToken,
+  setFeaturedBeatApi,
+  updateBeat,
 } from '../../api/client';
 import type { AdminOverviewData, Beat } from '../../types/store';
 import { formatDuration } from '../../utils/audioPeaks';
@@ -97,6 +101,20 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
     onStoreUpdated();
   };
 
+  const handleSetHeroFeatured = async (beatId: string) => {
+    await setFeaturedBeatApi(beatId);
+    await loadOverview();
+    onStoreUpdated();
+  };
+
+  const handleToggleSpotlight = async (beat: Beat) => {
+    const fd = new FormData();
+    fd.append('featured', String(!beat.featured));
+    await updateBeat(beat.id, fd);
+    await loadOverview();
+    onStoreUpdated();
+  };
+
   const toggleSelectBeat = (beatId: string) => {
     setSelectedBeatIds((prev) =>
       prev.includes(beatId) ? prev.filter((id) => id !== beatId) : [...prev, beatId]
@@ -116,7 +134,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
     if (selectedBeatIds.length === 0) return;
     if (
       !window.confirm(
-        `Permanently delete ${selectedBeatIds.length} selected beat(s) from the catalog and cloud storage?`
+        `Permanently delete ${selectedBeatIds.length} selected beat(s) from the catalog and storage?`
       )
     ) {
       return;
@@ -141,7 +159,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
   const handleClearDemoBeats = async () => {
     if (
       !window.confirm(
-        'Remove all demo beats from the catalog and Supabase Storage? Your own uploaded beats will NOT be touched.'
+        'Remove all demo beats? Your own uploaded beats will NOT be touched.'
       )
     ) {
       return;
@@ -154,13 +172,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
   if (!token) {
     return (
       <div className="mx-auto max-w-md px-4 py-20">
-        <div className="rounded-3xl border border-white/10 bg-[#101013] p-8 shadow-2xl">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/10 text-white border border-white/15">
+        <div className="rounded-3xl border border-white/10 bg-[#101014] p-8 shadow-2xl">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#B9FF38]/12 text-[#B9FF38] border border-[#B9FF38]/25">
             <Lock className="h-5 w-5" />
           </div>
           <h2 className="font-display mt-4 text-2xl font-bold text-white">Producer Admin</h2>
           <p className="mt-1 text-xs text-zinc-400">
-            Sign in to upload beats, manage cover art, review orders, and configure licensing.
+            Protected studio workspace. Server-verified session required.
           </p>
 
           {loginError && (
@@ -179,36 +197,34 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter password (default: admin123)"
-                className="w-full rounded-xl border border-white/10 bg-black/45 px-3.5 py-2.5 text-sm text-white outline-none focus:border-white/40"
+                placeholder="Enter admin password"
+                className="w-full rounded-xl border border-white/10 bg-black/45 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#B9FF38]/45"
               />
             </div>
 
             <button
               type="submit"
-              className="w-full rounded-xl bg-white py-2.5 text-sm font-bold text-zinc-950 hover:bg-zinc-200 cursor-pointer"
+              className="btn-accent w-full rounded-xl py-3 text-sm font-bold cursor-pointer"
             >
               Unlock Producer Studio
             </button>
           </form>
-
-          <p className="mt-4 text-center font-mono-tech text-[11px] text-zinc-500">
-            Default local password: <span className="text-zinc-300">admin123</span>
-          </p>
         </div>
       </div>
     );
   }
 
+  const featuredBeatId = overview?.settings.featuredBeatId || '';
+
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 pb-28">
+    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 pb-28">
       {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <span className="font-mono-tech text-xs tracking-[0.2em] text-zinc-400 uppercase">
+          <span className="font-mono-tech text-[11px] tracking-[0.2em] text-[#B9FF38] uppercase">
             PRODUCER WORKSPACE
           </span>
-          <h1 className="font-display mt-1 text-3xl font-bold text-white">Studio Admin Panel</h1>
+          <h1 className="font-display mt-1 text-3xl font-bold text-white">MIRAY Studio Admin</h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -223,7 +239,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
           )}
           <button
             onClick={() => setShowBulkModal(true)}
-            className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-zinc-950 hover:bg-zinc-200 cursor-pointer"
+            className="btn-accent inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold cursor-pointer"
           >
             <Layers className="h-4 w-4" /> Bulk Upload
           </button>
@@ -244,34 +260,38 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
 
       {/* KPI Cards */}
       {overview && (
-        <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <div className="rounded-2xl border border-white/10 bg-[#101015] p-4">
+        <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <div className="rounded-2xl border border-white/[0.08] bg-[#101014] p-4">
             <span className="text-xs text-zinc-400">Active Beats</span>
             <p className="font-display mt-1 text-2xl font-bold text-white">
               {overview.stats.activeBeats}{' '}
-              <span className="text-xs font-normal text-zinc-500">
-                / {overview.stats.totalBeats}
-              </span>
+              <span className="text-xs font-normal text-zinc-500">/ {overview.stats.totalBeats}</span>
             </p>
           </div>
-          <div className="rounded-2xl border border-white/10 bg-[#101015] p-4">
+          <div className="rounded-2xl border border-white/[0.08] bg-[#101014] p-4">
             <span className="text-xs text-zinc-400">Total Plays</span>
             <p className="font-display mt-1 text-2xl font-bold text-white">
               {overview.stats.totalPlays.toLocaleString()}
             </p>
           </div>
-          <div className="rounded-2xl border border-white/10 bg-[#101013] p-4">
+          <div className="rounded-2xl border border-white/[0.08] bg-[#101014] p-4">
+            <span className="text-xs text-zinc-400">Unique Listeners</span>
+            <p className="font-display mt-1 text-2xl font-bold text-white">
+              {(overview.stats.uniqueListenersTotal || 0).toLocaleString()}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-white/[0.08] bg-[#101014] p-4">
             <span className="text-xs text-zinc-400">New Orders / Offers</span>
             <p className="font-display mt-1 text-2xl font-bold text-white">
               {overview.stats.newOrdersCount}{' '}
               <span className="text-xs font-normal text-zinc-500">
-                ({overview.stats.exclusiveOffersCount} exclusive)
+                ({overview.stats.exclusiveOffersCount} excl.)
               </span>
             </p>
           </div>
-          <div className="rounded-2xl border border-white/10 bg-[#101015] p-4">
+          <div className="rounded-2xl border border-[#B9FF38]/20 bg-[#101014] p-4 col-span-2 lg:col-span-1">
             <span className="text-xs text-zinc-400">Paid Revenue</span>
-            <p className="font-display mt-1 text-2xl font-bold text-emerald-400">
+            <p className="font-display mt-1 text-2xl font-bold text-[#B9FF38]">
               {formatMoney(overview.stats.totalRevenue)}
             </p>
           </div>
@@ -280,67 +300,26 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
 
       {/* Tabs */}
       <div className="mt-7 flex flex-wrap items-center gap-2 border-b border-white/10 pb-3">
-        <button
-          onClick={() => setActiveTab('beats')}
-          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-all cursor-pointer ${
-            activeTab === 'beats'
-              ? 'bg-white text-zinc-950'
-              : 'text-zinc-400 hover:bg-white/5 hover:text-white'
-          }`}
-        >
-          <Music className="h-3.5 w-3.5" /> Beats ({overview?.beats.length || 0})
-        </button>
-        <button
-          onClick={() => setActiveTab('orders')}
-          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-all cursor-pointer ${
-            activeTab === 'orders'
-              ? 'bg-white text-zinc-950'
-              : 'text-zinc-400 hover:bg-white/5 hover:text-white'
-          }`}
-        >
-          <ShoppingBag className="h-3.5 w-3.5" /> Orders &amp; Offers (
-          {overview?.orders.length || 0})
-        </button>
-        <button
-          onClick={() => setActiveTab('promos')}
-          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-all cursor-pointer ${
-            activeTab === 'promos'
-              ? 'bg-white text-zinc-950'
-              : 'text-zinc-400 hover:bg-white/5 hover:text-white'
-          }`}
-        >
-          <Tag className="h-3.5 w-3.5" /> Promos ({overview?.promoCodes?.length || 0})
-        </button>
-        <button
-          onClick={() => setActiveTab('analytics')}
-          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-all cursor-pointer ${
-            activeTab === 'analytics'
-              ? 'bg-white text-zinc-950'
-              : 'text-zinc-400 hover:bg-white/5 hover:text-white'
-          }`}
-        >
-          <BarChart3 className="h-3.5 w-3.5" /> Analytics
-        </button>
-        <button
-          onClick={() => setActiveTab('users')}
-          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-all cursor-pointer ${
-            activeTab === 'users'
-              ? 'bg-white text-zinc-950'
-              : 'text-zinc-400 hover:bg-white/5 hover:text-white'
-          }`}
-        >
-          <Users className="h-3.5 w-3.5" /> Users ({overview?.users?.length || 0})
-        </button>
-        <button
-          onClick={() => setActiveTab('settings')}
-          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-all cursor-pointer ${
-            activeTab === 'settings'
-              ? 'bg-white text-zinc-950'
-              : 'text-zinc-400 hover:bg-white/5 hover:text-white'
-          }`}
-        >
-          <Settings className="h-3.5 w-3.5" /> Store Settings
-        </button>
+        {[
+          { id: 'beats', label: `Beats (${overview?.beats.length || 0})`, icon: <Music className="h-3.5 w-3.5" /> },
+          { id: 'orders', label: `Orders & Offers (${overview?.orders.length || 0})`, icon: <ShoppingBag className="h-3.5 w-3.5" /> },
+          { id: 'promos', label: `Deals & Promos (${overview?.promoCodes?.length || 0})`, icon: <Tag className="h-3.5 w-3.5" /> },
+          { id: 'analytics', label: 'Analytics', icon: <BarChart3 className="h-3.5 w-3.5" /> },
+          { id: 'users', label: `Users (${overview?.users?.length || 0})`, icon: <Users className="h-3.5 w-3.5" /> },
+          { id: 'settings', label: 'Store Settings', icon: <Settings className="h-3.5 w-3.5" /> },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => setActiveTab(tab.id as typeof activeTab)}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-all cursor-pointer ${
+              activeTab === tab.id
+                ? 'bg-[#B9FF38] text-[#070709]'
+                : 'text-zinc-400 hover:bg-white/5 hover:text-white'
+            }`}
+          >
+            {tab.icon} {tab.label}
+          </button>
+        ))}
       </div>
 
       {/* Tab Content */}
@@ -359,7 +338,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
                       selectedBeatIds.length === overview.beats.length
                     }
                     onChange={toggleSelectAllBeats}
-                    className="accent-white"
+                    className="accent-[#B9FF38]"
                   />
                   <span>
                     {selectedBeatIds.length > 0
@@ -376,85 +355,124 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
                     className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-50 cursor-pointer"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    {bulkDeleting
-                      ? 'Deleting...'
-                      : `Delete Selected (${selectedBeatIds.length})`}
+                    {bulkDeleting ? 'Deleting...' : `Delete Selected (${selectedBeatIds.length})`}
                   </button>
                 )}
               </div>
             )}
 
-            {overview.beats.map((b) => (
-              <div
-                key={b.id}
-                className={`flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-3.5 transition-colors ${
-                  selectedBeatIds.includes(b.id)
-                    ? 'border-white/30 bg-white/[0.06]'
-                    : 'border-white/10 bg-[#101015]'
-                }`}
-              >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <input
-                    type="checkbox"
-                    checked={selectedBeatIds.includes(b.id)}
-                    onChange={() => toggleSelectBeat(b.id)}
-                    aria-label={`Select ${b.title}`}
-                    className="h-4 w-4 shrink-0 accent-white cursor-pointer"
-                  />
-                  <img
-                    src={b.coverUrl}
-                    alt={b.title}
-                    className="h-12 w-12 rounded-xl border border-white/10 object-cover"
-                  />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <h4 className="font-display truncate text-sm font-bold text-white">
-                        {b.title}
-                      </h4>
-                      <span
-                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
-                          b.status === 'active'
-                            ? 'bg-emerald-500/15 text-emerald-300'
-                            : b.status === 'sold'
-                            ? 'bg-rose-500/20 text-rose-300'
-                            : 'bg-zinc-700/50 text-zinc-300'
-                        }`}
-                      >
-                        {b.status}
-                      </span>
-                      {b.featured && (
-                        <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-bold text-zinc-200 uppercase">
-                          Featured
+            {overview.beats.map((b) => {
+              const isHeroFeatured = featuredBeatId === b.id;
+              return (
+                <div
+                  key={b.id}
+                  className={`flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-3.5 transition-colors ${
+                    isHeroFeatured
+                      ? 'border-[#B9FF38]/40 bg-[#B9FF38]/[0.04]'
+                      : selectedBeatIds.includes(b.id)
+                      ? 'border-white/30 bg-white/[0.06]'
+                      : 'border-white/[0.08] bg-[#101014]'
+                  }`}
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={selectedBeatIds.includes(b.id)}
+                      onChange={() => toggleSelectBeat(b.id)}
+                      aria-label={`Select ${b.title}`}
+                      className="h-4 w-4 shrink-0 accent-[#B9FF38] cursor-pointer"
+                    />
+                    <img
+                      src={b.coverUrl}
+                      alt={b.title}
+                      className="h-12 w-12 rounded-xl border border-white/10 object-cover"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h4 className="font-display truncate text-sm font-bold text-white">
+                          {b.title}
+                        </h4>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                            b.status === 'active'
+                              ? 'bg-[#B9FF38]/15 text-[#B9FF38]'
+                              : b.status === 'sold'
+                              ? 'bg-rose-500/20 text-rose-300'
+                              : b.status === 'archived'
+                              ? 'bg-amber-500/15 text-amber-300'
+                              : 'bg-zinc-700/50 text-zinc-300'
+                          }`}
+                        >
+                          {b.status}
                         </span>
-                      )}
+                        {isHeroFeatured && (
+                          <span className="rounded bg-[#B9FF38] px-1.5 py-0.5 text-[10px] font-bold text-[#070709] uppercase">
+                            HERO FEATURED
+                          </span>
+                        )}
+                        {b.featured && (
+                          <span className="rounded bg-white/12 px-1.5 py-0.5 text-[10px] font-bold text-zinc-200 uppercase">
+                            Spotlight
+                          </span>
+                        )}
+                      </div>
+                      <p className="font-mono-tech text-[11px] text-zinc-400 mt-0.5">
+                        {b.bpm} BPM • {b.musicalKey} • {b.genre} • {formatDuration(b.duration)} •{' '}
+                        {b.plays.toLocaleString()} plays
+                      </p>
                     </div>
-                    <p className="font-mono-tech text-[11px] text-zinc-400 mt-0.5">
-                      {b.bpm} BPM • {b.musicalKey} • {b.genre} • {formatDuration(b.duration)} •{' '}
-                      {b.plays.toLocaleString()} plays
-                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono-tech text-xs text-zinc-300 mr-1">
+                      from {formatMoney(b.prices.mp3)}
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() => handleSetHeroFeatured(b.id)}
+                      title="Pin as Hero Featured Beat"
+                      className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold cursor-pointer ${
+                        isHeroFeatured
+                          ? 'border-[#B9FF38]/40 bg-[#B9FF38]/15 text-[#B9FF38]'
+                          : 'border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10'
+                      }`}
+                    >
+                      <Star className={`h-3.5 w-3.5 ${isHeroFeatured ? 'fill-[#B9FF38]' : ''}`} />
+                      <span className="hidden sm:inline">Hero</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSpotlight(b)}
+                      title="Toggle Spotlight Selection"
+                      className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold cursor-pointer ${
+                        b.featured
+                          ? 'border-white/30 bg-white/12 text-white'
+                          : 'border-white/10 bg-white/5 text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                    </button>
+
+                    <button
+                      onClick={() => setEditingBeat(b)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-white/10 cursor-pointer"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" /> Edit
+                    </button>
+
+                    <button
+                      onClick={() => handleDeleteBeat(b)}
+                      className="inline-flex items-center justify-center rounded-xl border border-white/10 bg-white/5 p-2 text-zinc-400 hover:text-rose-400 cursor-pointer"
+                      aria-label="Delete beat"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 </div>
-
-                <div className="flex items-center gap-2">
-                  <span className="font-mono-tech text-xs text-zinc-300 mr-2">
-                    from {formatMoney(b.prices.mp3)}
-                  </span>
-                  <button
-                    onClick={() => setEditingBeat(b)}
-                    className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-white/10 cursor-pointer"
-                  >
-                    <Edit3 className="h-3.5 w-3.5" /> Edit
-                  </button>
-                  <button
-                    onClick={() => handleDeleteBeat(b)}
-                    className="inline-flex items-center justify-center rounded-xl border border-white/10 bg-white/5 p-2 text-zinc-400 hover:text-rose-400 cursor-pointer"
-                    aria-label="Delete beat"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         ) : overview && activeTab === 'orders' ? (
           <OrdersTab
@@ -465,14 +483,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
         ) : overview && activeTab === 'promos' ? (
           <PromosTab
             promoCodes={overview.promoCodes || []}
-            onRefresh={loadOverview}
+            settings={overview.settings}
+            onRefresh={async () => {
+              await loadOverview();
+              onStoreUpdated();
+            }}
           />
         ) : overview && activeTab === 'analytics' && overview.analytics ? (
           <AnalyticsTab analytics={overview.analytics} />
         ) : overview && activeTab === 'users' ? (
           <div className="space-y-2.5">
             {!overview.users || overview.users.length === 0 ? (
-              <div className="rounded-3xl border border-white/10 bg-[#101013] p-12 text-center">
+              <div className="rounded-3xl border border-white/10 bg-[#101014] p-12 text-center">
                 <Users className="mx-auto h-8 w-8 text-zinc-500" />
                 <h3 className="font-display mt-3 text-base font-bold text-white">
                   No Registered Users Yet
@@ -485,7 +507,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
               overview.users.map((u) => (
                 <div
                   key={u.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#101013] p-4"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#101014] p-4"
                 >
                   <div>
                     <h4 className="font-display text-sm font-bold text-white flex items-center gap-2">
@@ -496,7 +518,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
                         </span>
                       )}
                       {u.emailVerified && (
-                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300 uppercase">
+                        <span className="rounded bg-[#B9FF38]/15 px-1.5 py-0.5 text-[10px] font-medium text-[#B9FF38] uppercase">
                           Verified
                         </span>
                       )}

@@ -4,9 +4,11 @@ import {
   getUserToken,
   loginUser,
   loginWithTelegramOAuth,
+  mergeFavoritesApi,
   requestEmailRegisterCode,
   setUserToken,
   toggleFavoriteBeatApi,
+  updateUserProfile,
   verifyEmailRegisterCode,
   type RequestCodeResponse,
 } from '../api/client';
@@ -14,12 +16,34 @@ import type { User } from '../types/store';
 
 export type AuthModalMode = 'register' | 'login';
 
+const GUEST_FAVS_KEY = 'miray_guest_favorites_v1';
+
+function readGuestFavorites(): string[] {
+  try {
+    const raw = localStorage.getItem(GUEST_FAVS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeGuestFavorites(ids: string[]) {
+  try {
+    localStorage.setItem(GUEST_FAVS_KEY, JSON.stringify(ids));
+  } catch {
+    // ignore
+  }
+}
+
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
   authModalOpen: boolean;
   authModalMode: AuthModalMode;
   authReason: string | null;
+  favoriteBeatIds: string[];
   openAuthModal: (mode?: AuthModalMode, reason?: string | null) => void;
   closeAuthModal: () => void;
   requireAuth: (reason: string, onSuccess?: () => void) => boolean;
@@ -31,9 +55,14 @@ interface AuthContextValue {
   verifyRegisterCode: (payload: { email: string; code: string }) => Promise<User>;
   completeTelegramOAuth: (tgPayload: Record<string, string | number>) => Promise<User>;
   login: (payload: { email: string; password: string }) => Promise<User>;
+  updateProfile: (payload: {
+    artistName?: string;
+    socialHandle?: string;
+    newPassword?: string;
+  }) => Promise<User>;
   logout: () => void;
   isFavorite: (beatId: string) => boolean;
-  toggleFavorite: (beatId: string, onSynced?: (likesCount: number) => void) => void;
+  toggleFavorite: (beatId: string, onSynced?: (likesCount: number, favorited: boolean) => void) => boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -58,6 +87,7 @@ function decodeBase64UrlUtf8(encoded: string): string {
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
+  const [guestFavs, setGuestFavs] = useState<string[]>(() => readGuestFavorites());
   const [loading, setLoading] = useState(true);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('register');
@@ -65,9 +95,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const pendingActionRef = useRef<(() => void) | null>(null);
 
+  const syncGuestFavsOnAuth = useCallback(async (authedUser: User): Promise<User> => {
+    const localFavs = readGuestFavorites();
+    if (localFavs.length === 0) return authedUser;
+    try {
+      const res = await mergeFavoritesApi(localFavs);
+      writeGuestFavorites([]);
+      setGuestFavs([]);
+      return { ...authedUser, favoriteBeatIds: res.favoriteBeatIds };
+    } catch {
+      return authedUser;
+    }
+  }, []);
+
   useEffect(() => {
     const initAuth = async () => {
-      // 1. Handle Telegram OAuth return hash (#tgAuthResult=<base64json>) with proper UTF-8 decoding
       if (window.location.hash.includes('tgAuthResult=')) {
         const match = window.location.hash.match(/[#?&]tgAuthResult=([A-Za-z0-9\-_=]+)/);
         const encoded = match?.[1] || '';
@@ -77,7 +119,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const jsonStr = decodeBase64UrlUtf8(encoded);
             const tgPayload = JSON.parse(jsonStr);
             const { user: tgUser } = await loginWithTelegramOAuth(tgPayload);
-            setUser(tgUser);
+            const merged = await syncGuestFavsOnAuth(tgUser);
+            setUser(merged);
             setLoading(false);
             return;
           } catch (err) {
@@ -92,7 +135,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
-      // 2. Handle OAuth redirect query (?auth_token=... or ?auth_error=...)
       const params = new URLSearchParams(window.location.search);
       const oauthToken = params.get('auth_token');
       const authError = params.get('auth_error');
@@ -110,7 +152,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         window.history.replaceState({}, '', nextUrl);
       }
 
-      // 3. Restore existing user session
       const token = oauthToken || getUserToken();
       if (!token) {
         setLoading(false);
@@ -118,7 +159,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       try {
         const res = await fetchCurrentUser();
-        setUser(res.user);
+        const merged = await syncGuestFavsOnAuth(res.user);
+        setUser(merged);
       } catch {
         setUserToken(null);
         setUser(null);
@@ -128,7 +170,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
 
     initAuth();
-  }, []);
+  }, [syncGuestFavsOnAuth]);
 
   const openAuthModal = useCallback(
     (mode: AuthModalMode = 'register', reason: string | null = null) => {
@@ -160,16 +202,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [user]
   );
 
-  const finishAuth = useCallback((authedUser: User) => {
-    setUser(authedUser);
-    setAuthModalOpen(false);
-    setAuthReason(null);
-    const action = pendingActionRef.current;
-    pendingActionRef.current = null;
-    if (action) {
-      setTimeout(() => action(), 40);
-    }
-  }, []);
+  const finishAuth = useCallback(
+    async (authedUser: User) => {
+      const merged = await syncGuestFavsOnAuth(authedUser);
+      setUser(merged);
+      setAuthModalOpen(false);
+      setAuthReason(null);
+      const action = pendingActionRef.current;
+      pendingActionRef.current = null;
+      if (action) {
+        setTimeout(() => action(), 40);
+      }
+      return merged;
+    },
+    [syncGuestFavsOnAuth]
+  );
 
   const requestRegisterCode = useCallback(
     async (payload: { artistName: string; email: string; password: string }) => {
@@ -181,8 +228,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const verifyRegisterCode = useCallback(
     async (payload: { email: string; code: string }) => {
       const { user: newUser } = await verifyEmailRegisterCode(payload);
-      finishAuth(newUser);
-      return newUser;
+      return finishAuth(newUser);
     },
     [finishAuth]
   );
@@ -190,8 +236,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const completeTelegramOAuth = useCallback(
     async (tgPayload: Record<string, string | number>) => {
       const { user: tgUser } = await loginWithTelegramOAuth(tgPayload);
-      finishAuth(tgUser);
-      return tgUser;
+      return finishAuth(tgUser);
     },
     [finishAuth]
   );
@@ -199,10 +244,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = useCallback(
     async (payload: { email: string; password: string }) => {
       const { user: loggedInUser } = await loginUser(payload);
-      finishAuth(loggedInUser);
-      return loggedInUser;
+      return finishAuth(loggedInUser);
     },
     [finishAuth]
+  );
+
+  const updateProfile = useCallback(
+    async (payload: { artistName?: string; socialHandle?: string; newPassword?: string }) => {
+      const { user: updated } = await updateUserProfile(payload);
+      setUser(updated);
+      return updated;
+    },
+    []
   );
 
   const logout = useCallback(() => {
@@ -211,44 +264,54 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     pendingActionRef.current = null;
   }, []);
 
+  const favoriteBeatIds = user ? user.favoriteBeatIds || [] : guestFavs;
+
   const isFavorite = useCallback(
-    (beatId: string) => Boolean(user?.favoriteBeatIds?.includes(beatId)),
-    [user]
+    (beatId: string) => favoriteBeatIds.includes(beatId),
+    [favoriteBeatIds]
   );
 
+  // Works seamlessly for BOTH guests (persisted in localStorage) and signed-in accounts (synced to Supabase)
   const toggleFavorite = useCallback(
-    (beatId: string, onSynced?: (likesCount: number) => void) => {
-      const performToggle = () => {
-        // Optimistic update
-        setUser((prev) => {
-          if (!prev) return prev;
-          const existing = prev.favoriteBeatIds || [];
-          const next = existing.includes(beatId)
-            ? existing.filter((id) => id !== beatId)
-            : [...existing, beatId];
-          return { ...prev, favoriteBeatIds: next };
-        });
-
-        toggleFavoriteBeatApi(beatId)
-          .then((res) => {
-            setUser((prev) => (prev ? { ...prev, favoriteBeatIds: res.favoriteBeatIds } : prev));
-            onSynced?.(res.likesCount);
-          })
-          .catch(() => {
-            // Re-sync on failure
-            fetchCurrentUser()
-              .then((r) => setUser(r.user))
-              .catch(() => {});
-          });
-      };
+    (beatId: string, onSynced?: (likesCount: number, favorited: boolean) => void): boolean => {
+      const currentlyLiked = favoriteBeatIds.includes(beatId);
+      const nextLiked = !currentlyLiked;
 
       if (!user) {
-        requireAuth('Sign in or register to save favorite beats to your account.', performToggle);
-        return;
+        setGuestFavs((prev) => {
+          const next = prev.includes(beatId)
+            ? prev.filter((id) => id !== beatId)
+            : [...prev, beatId];
+          writeGuestFavorites(next);
+          return next;
+        });
+        return nextLiked;
       }
-      performToggle();
+
+      // Optimistic account update
+      setUser((prev) => {
+        if (!prev) return prev;
+        const existing = prev.favoriteBeatIds || [];
+        const next = existing.includes(beatId)
+          ? existing.filter((id) => id !== beatId)
+          : [...existing, beatId];
+        return { ...prev, favoriteBeatIds: next };
+      });
+
+      toggleFavoriteBeatApi(beatId)
+        .then((res) => {
+          setUser((prev) => (prev ? { ...prev, favoriteBeatIds: res.favoriteBeatIds } : prev));
+          onSynced?.(res.likesCount, res.favorited);
+        })
+        .catch(() => {
+          fetchCurrentUser()
+            .then((r) => setUser(r.user))
+            .catch(() => {});
+        });
+
+      return nextLiked;
     },
-    [user, requireAuth]
+    [user, favoriteBeatIds]
   );
 
   return (
@@ -259,6 +322,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         authModalOpen,
         authModalMode,
         authReason,
+        favoriteBeatIds,
         openAuthModal,
         closeAuthModal,
         requireAuth,
@@ -266,6 +330,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         verifyRegisterCode,
         completeTelegramOAuth,
         login,
+        updateProfile,
         logout,
         isFavorite,
         toggleFavorite,

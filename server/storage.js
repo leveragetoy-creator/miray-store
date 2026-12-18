@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isLegacyAutoCoverUrl, slugifyBeatTitle } from './covers.js';
 import {
   ensureSupabaseBuckets,
   getSupabaseClient,
@@ -41,12 +42,29 @@ export function createDefaultStore() {
       instagramHandle: 'miraystore',
       telegramHandle: 'miraystore',
       whatsappNumber: '',
+      youtubeUrl: '',
+      soundcloudUrl: '',
       contactEmail: 'contact@miraystore.com',
       paypalMeUrl: '',
       paymentInstructions:
         'Message me on Telegram, Instagram DM, or Email with your Order ID to receive current PayPal / Cash App / Apple Pay / Crypto payment details. Files & signed PDF license are delivered right after payment.',
       stripeEnabled: false,
       bulkDeal: 'NONE',
+      dealConfig: {
+        type: 'NONE',
+        active: false,
+        startDate: null,
+        endDate: null,
+        minSubtotal: 0,
+        allowedLicenses: ['mp3', 'wav', 'stems', 'unlimited'],
+      },
+      showPublicPlays: false,
+      showSpotlight: true,
+      featuredBeatId: '',
+      spotlightBeatIds: [],
+      aboutProducer:
+        'Independent producer crafting dark trap, rage, and underground instrumentals engineered for modern artists worldwide.',
+      placements: [],
       heroAnnouncement: '',
       adminPassword: 'admin123',
     },
@@ -146,6 +164,8 @@ export function createDefaultStore() {
     orders: [],
     users: [],
     promoCodes: [],
+    demoLeads: [],
+    dailyStats: {},
     authConfig: {
       smtpHost: '',
       smtpPort: 465,
@@ -173,16 +193,55 @@ let flushTimer = null;
 function normalizeStoreShape(parsed) {
   const defaults = createDefaultStore();
   const authSecret = process.env.AUTH_SECRET || parsed?.authSecret || defaults.authSecret;
+
+  // Ensure every beat has a unique URL-friendly slug
+  const rawBeats = Array.isArray(parsed?.beats) ? parsed.beats : [];
+  const usedSlugs = new Set();
+  const normalizedBeats = rawBeats.map((beat) => {
+    const baseSlug = beat.slug ? slugifyBeatTitle(beat.slug, beat.id) : slugifyBeatTitle(beat.title, beat.id);
+    let slug = baseSlug;
+    let suffix = 2;
+    while (usedSlugs.has(slug)) {
+      slug = `${baseSlug}-${suffix++}`;
+    }
+    usedSlugs.add(slug);
+    return {
+      ...beat,
+      slug,
+      description: String(beat.description || ''),
+      demoAudioUrl: String(beat.demoAudioUrl || ''),
+      freeDownloadsCount: Number(beat.freeDownloadsCount) || 0,
+      likesCount: Number(beat.likesCount) || 0,
+      cartAddsCount: Number(beat.cartAddsCount) || 0,
+    };
+  });
+
+  const mergedSettings = {
+    ...defaults.settings,
+    ...(parsed?.settings || {}),
+    dealConfig: {
+      ...defaults.settings.dealConfig,
+      ...(parsed?.settings?.dealConfig || {}),
+    },
+    spotlightBeatIds: Array.isArray(parsed?.settings?.spotlightBeatIds)
+      ? parsed.settings.spotlightBeatIds
+      : [],
+    placements: Array.isArray(parsed?.settings?.placements) ? parsed.settings.placements : [],
+  };
+
   return {
-    settings: { ...defaults.settings, ...(parsed?.settings || {}) },
+    settings: mergedSettings,
     licenses:
       Array.isArray(parsed?.licenses) && parsed.licenses.length > 0
         ? parsed.licenses
         : defaults.licenses,
-    beats: Array.isArray(parsed?.beats) ? parsed.beats : [],
+    beats: normalizedBeats,
     orders: Array.isArray(parsed?.orders) ? parsed.orders : [],
     users: Array.isArray(parsed?.users) ? parsed.users : [],
     promoCodes: Array.isArray(parsed?.promoCodes) ? parsed.promoCodes : [],
+    demoLeads: Array.isArray(parsed?.demoLeads) ? parsed.demoLeads : [],
+    dailyStats:
+      parsed?.dailyStats && typeof parsed.dailyStats === 'object' ? parsed.dailyStats : {},
     authConfig: { ...defaults.authConfig, ...(parsed?.authConfig || {}) },
     authSecret,
   };
@@ -426,8 +485,16 @@ export function sanitizeUser(user) {
 export function sanitizePublicBeat(beat) {
   if (!beat) return null;
   const { deliveryLinks: _private, ...pub } = beat;
+  // Upgrade legacy uniform SVG covers dynamically without mutating or deleting original files
+  const displayCoverUrl = isLegacyAutoCoverUrl(pub.coverUrl)
+    ? `/api/beats/${encodeURIComponent(pub.slug || pub.id)}/cover.svg`
+    : pub.coverUrl;
+
   return {
     ...pub,
+    coverUrl: displayCoverUrl,
+    hasFreeDemo: Boolean(pub.freeDownload && pub.demoAudioUrl),
+    demoAudioUrl: undefined,
     likesCount: Number(pub.likesCount) || 0,
   };
 }

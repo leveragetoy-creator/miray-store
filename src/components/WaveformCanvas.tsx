@@ -23,6 +23,7 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const draggingRef = useRef(false);
   const [hoverRatio, setHoverRatio] = useState<number | null>(null);
   const [width, setWidth] = useState(320);
 
@@ -60,15 +61,15 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
     const safePeaks = peaks && peaks.length > 0 ? peaks : [0.4, 0.7, 0.5, 0.8, 0.3];
 
     const grad = ctx.createLinearGradient(0, 0, width, 0);
-    grad.addColorStop(0, '#FFFFFF');
-    grad.addColorStop(1, '#D4D4D8');
+    grad.addColorStop(0, '#B9FF38');
+    grad.addColorStop(1, '#D2FF78');
 
     for (let i = 0; i < barCount; i++) {
       const peakIdx = Math.min(
         safePeaks.length - 1,
         Math.floor((i / barCount) * safePeaks.length)
       );
-      const amp = Math.max(0.12, Math.min(1, safePeaks[peakIdx] ?? 0.35));
+      const amp = Math.max(0.14, Math.min(1, safePeaks[peakIdx] ?? 0.35));
       const barH = Math.max(4, Math.round(amp * (height - 4)));
       const x = i * step;
       const y = Math.round((height - barH) / 2);
@@ -80,9 +81,9 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
       if (isPlayed) {
         ctx.fillStyle = grad;
       } else if (isHovered) {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+        ctx.fillStyle = 'rgba(185, 255, 56, 0.45)';
       } else {
-        ctx.fillStyle = isActive ? 'rgba(255, 255, 255, 0.2)' : 'rgba(255, 255, 255, 0.15)';
+        ctx.fillStyle = isActive ? 'rgba(255, 255, 255, 0.22)' : 'rgba(255, 255, 255, 0.14)';
       }
 
       const radius = Math.min(barWidth / 2, 2);
@@ -109,14 +110,38 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
       onClick={(e) => {
         if (!onSeek) return;
         e.stopPropagation();
-        onSeek(computeRatio(e.clientX));
       }}
-      onMouseMove={(e) => {
+      onPointerDown={(e) => {
         if (!onSeek) return;
-        setHoverRatio(computeRatio(e.clientX));
+        e.stopPropagation();
+        draggingRef.current = true;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        const ratio = computeRatio(e.clientX);
+        setHoverRatio(ratio);
+        onSeek(ratio);
       }}
-      onMouseLeave={() => setHoverRatio(null)}
-      className={`relative w-full select-none ${onSeek ? 'cursor-pointer' : ''} ${className}`}
+      onPointerMove={(e) => {
+        if (!onSeek) return;
+        const ratio = computeRatio(e.clientX);
+        setHoverRatio(ratio);
+        if (draggingRef.current) {
+          onSeek(ratio);
+        }
+      }}
+      onPointerUp={(e) => {
+        if (draggingRef.current) {
+          draggingRef.current = false;
+          try {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          } catch {
+            // ignore
+          }
+        }
+      }}
+      onPointerLeave={() => {
+        if (!draggingRef.current) setHoverRatio(null);
+      }}
+      className={`relative w-full select-none touch-none ${onSeek ? 'cursor-pointer' : ''} ${className}`}
       style={{ height }}
     >
       <canvas ref={canvasRef} className="block w-full h-full" />

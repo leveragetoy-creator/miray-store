@@ -1,8 +1,10 @@
 import React from 'react';
-import { Check, Heart, Pause, Play, ShoppingBag } from 'lucide-react';
+import { Check, Download, Heart, Pause, Play, ShoppingBag } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
+import { useLanguage } from '../context/LanguageContext';
 import { usePlayer } from '../context/PlayerContext';
+import { useToast } from '../context/ToastContext';
 import type { Beat } from '../types/store';
 import { formatMoney } from '../utils/cartDeals';
 
@@ -11,6 +13,8 @@ interface BeatCardProps {
   queue: Beat[];
   onSelectTag: (tag: string) => void;
   onOpenLicenseModal: (beat: Beat) => void;
+  onOpenBeatPage?: (beat: Beat) => void;
+  onOpenFreeDemo?: (beat: Beat) => void;
   onLikesChanged?: (beatId: string, likesCount: number) => void;
 }
 
@@ -19,24 +23,39 @@ export const BeatCard: React.FC<BeatCardProps> = ({
   queue,
   onSelectTag,
   onOpenLicenseModal,
+  onOpenBeatPage,
+  onOpenFreeDemo,
   onLikesChanged,
 }) => {
   const { isFavorite, toggleFavorite } = useAuth();
   const { currentBeat, isPlaying, playBeat } = usePlayer();
-  const { isInCart } = useCart();
+  const { isInCart, getDisplayPrice } = useCart();
+  const { t } = useLanguage();
+  const { showToast } = useToast();
 
   const isCurrent = currentBeat?.id === beat.id;
   const isThisPlaying = isCurrent && isPlaying;
   const cartEntry = isInCart(beat.id);
   const isSold = beat.status === 'sold';
   const liked = isFavorite(beat.id);
+  const displayPrice = getDisplayPrice(beat);
+
+  const handleToggleFavorite = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const wasLiked = liked;
+    await toggleFavorite(beat.id, (cnt) => onLikesChanged?.(beat.id, cnt));
+    showToast(
+      wasLiked ? t.catalog.removedFromFavorites : t.catalog.addedToFavorites,
+      wasLiked ? 'info' : 'success'
+    );
+  };
 
   return (
     <div
       className={`group flex flex-col overflow-hidden rounded-2xl border transition-all duration-200 ${
         isCurrent
-          ? 'border-white/40 bg-[#161619]'
-          : 'border-white/10 bg-[#111113] hover:border-white/25 hover:bg-[#151518]'
+          ? 'border-[#B9FF38]/45 bg-[#131418]'
+          : 'border-white/[0.08] bg-[#101014] hover:border-white/20 hover:bg-[#141419]'
       }`}
     >
       {/* Artwork */}
@@ -47,6 +66,8 @@ export const BeatCard: React.FC<BeatCardProps> = ({
         <img
           src={beat.coverUrl}
           alt={beat.title}
+          loading="lazy"
+          decoding="async"
           className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
         />
         <div
@@ -54,11 +75,15 @@ export const BeatCard: React.FC<BeatCardProps> = ({
             isThisPlaying ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
           }`}
         >
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-zinc-950 shadow-xl transition-transform group-hover:scale-105">
+          <div
+            className={`flex h-12 w-12 items-center justify-center rounded-full shadow-xl transition-transform group-hover:scale-105 ${
+              isThisPlaying ? 'bg-[#B9FF38] text-[#070709]' : 'bg-white text-zinc-950'
+            }`}
+          >
             {isThisPlaying ? (
-              <Pause className="h-5 w-5 fill-zinc-950" />
+              <Pause className="h-5 w-5 fill-current" />
             ) : (
-              <Play className="h-5 w-5 fill-zinc-950 translate-x-0.5" />
+              <Play className="h-5 w-5 fill-current translate-x-0.5" />
             )}
           </div>
         </div>
@@ -67,10 +92,10 @@ export const BeatCard: React.FC<BeatCardProps> = ({
         <div className="absolute left-2.5 top-2.5 flex items-center gap-1.5">
           {isSold ? (
             <span className="rounded-md bg-rose-600/90 px-2 py-0.5 text-[10px] font-bold tracking-wider text-white uppercase">
-              SOLD
+              {t.catalog.sold}
             </span>
           ) : beat.featured ? (
-            <span className="rounded-md bg-white/90 px-2 py-0.5 text-[10px] font-bold tracking-wider text-zinc-950 uppercase">
+            <span className="rounded-md bg-[#B9FF38] px-2 py-0.5 text-[10px] font-bold tracking-wider text-[#070709] uppercase">
               FEATURED
             </span>
           ) : null}
@@ -82,21 +107,27 @@ export const BeatCard: React.FC<BeatCardProps> = ({
       </div>
 
       {/* Info */}
-      <div className="flex flex-1 flex-col justify-between p-4">
+      <div className="flex flex-1 flex-col justify-between p-3.5 sm:p-4">
         <div>
           <div className="flex items-center justify-between gap-2">
-            <h3
-              onClick={() => playBeat(beat, queue)}
-              className="font-display truncate text-sm font-bold text-white hover:text-zinc-300 cursor-pointer"
+            <a
+              href={`/beats/${beat.slug || beat.id}`}
+              onClick={(e) => {
+                if (onOpenBeatPage) {
+                  e.preventDefault();
+                  onOpenBeatPage(beat);
+                }
+              }}
+              className="font-display truncate text-sm font-bold text-white hover:text-[#B9FF38] transition-colors"
             >
               {beat.title}
-            </h3>
+            </a>
             <button
               type="button"
-              onClick={() => toggleFavorite(beat.id, (cnt) => onLikesChanged?.(beat.id, cnt))}
-              title={liked ? 'Remove from Favorites' : 'Save to Favorites'}
-              aria-label={liked ? 'Remove from Favorites' : 'Save to Favorites'}
-              className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] transition-colors cursor-pointer ${
+              onClick={handleToggleFavorite}
+              title={liked ? t.catalog.removedFromFavorites : t.catalog.addedToFavorites}
+              aria-label={liked ? t.catalog.removedFromFavorites : t.catalog.addedToFavorites}
+              className={`inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1 rounded-lg px-1.5 text-[11px] transition-colors cursor-pointer ${
                 liked
                   ? 'text-rose-400 bg-rose-500/10'
                   : 'text-zinc-500 hover:text-white hover:bg-white/5'
@@ -129,30 +160,55 @@ export const BeatCard: React.FC<BeatCardProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          disabled={isSold}
-          onClick={() => onOpenLicenseModal(beat)}
-          className={`mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-all ${
-            isSold
-              ? 'cursor-not-allowed bg-white/5 text-zinc-500'
-              : cartEntry
-              ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 cursor-pointer'
-              : 'bg-white text-zinc-950 hover:bg-zinc-200 cursor-pointer'
-          }`}
-        >
-          {isSold ? (
-            'Exclusive Sold'
-          ) : cartEntry ? (
-            <>
-              <Check className="h-3.5 w-3.5" /> In Cart ({cartEntry.licenseKey.toUpperCase()})
-            </>
-          ) : (
-            <>
-              <ShoppingBag className="h-3.5 w-3.5" /> {formatMoney(beat.prices.mp3)}
-            </>
+        <div className="mt-3.5 flex items-center gap-1.5">
+          {beat.hasFreeDemo && !isSold && onOpenFreeDemo && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenFreeDemo(beat);
+              }}
+              title={t.catalog.freeDemo}
+              aria-label={t.catalog.freeDemo}
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-zinc-300 hover:border-white/25 hover:text-white cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" />
+            </button>
           )}
-        </button>
+          <button
+            type="button"
+            disabled={isSold}
+            onClick={() => onOpenLicenseModal(beat)}
+            className={`inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-bold transition-all ${
+              isSold
+                ? 'cursor-not-allowed bg-white/5 text-zinc-500'
+                : cartEntry
+                ? 'bg-[#B9FF38]/15 text-[#B9FF38] border border-[#B9FF38]/35 hover:bg-[#B9FF38]/25 cursor-pointer'
+                : 'btn-accent cursor-pointer'
+            }`}
+          >
+            {isSold ? (
+              t.catalog.sold
+            ) : cartEntry ? (
+              <>
+                <Check className="h-3.5 w-3.5" />
+                <span>
+                  {t.catalog.inCart} ({cartEntry.licenseKey.toUpperCase()} • {formatMoney(displayPrice.price)})
+                </span>
+              </>
+            ) : (
+              <>
+                <ShoppingBag className="h-3.5 w-3.5" />
+                <span>{formatMoney(displayPrice.price)}</span>
+                {displayPrice.licenseKey !== 'mp3' && (
+                  <span className="rounded bg-black/20 px-1 py-0.5 font-mono-tech text-[9px] uppercase">
+                    {displayPrice.licenseKey}
+                  </span>
+                )}
+              </>
+            )}
+          </button>
+        </div>
       </div>
     </div>
   );

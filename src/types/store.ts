@@ -1,8 +1,8 @@
 export type LicenseKey = 'mp3' | 'wav' | 'stems' | 'unlimited' | 'exclusive';
 
-export type BulkDealType = 'BOGO' | 'BUY2GET1' | 'NONE';
+export type BulkDealType = 'NONE' | 'BOGO' | 'BUY2GET1' | 'BUY3GET2';
 
-export type BeatStatus = 'active' | 'sold' | 'draft';
+export type BeatStatus = 'active' | 'sold' | 'draft' | 'archived';
 
 export type OrderStatus = 'new' | 'negotiating' | 'paid' | 'delivered';
 
@@ -58,8 +58,10 @@ export interface DeliveryLinks {
 
 export interface Beat {
   id: string;
+  slug: string;
   title: string;
   producer: string;
+  description?: string;
   bpm: number;
   musicalKey: string;
   genre: string;
@@ -67,7 +69,10 @@ export interface Beat {
   tags: string[];
   duration: number;
   audioUrl: string;
+  demoAudioUrl?: string;
+  hasFreeDemo?: boolean;
   coverUrl: string;
+  displayCoverUrl?: string;
   waveform: number[];
   prices: BeatPrices;
   deliveryLinks?: DeliveryLinks;
@@ -77,6 +82,7 @@ export interface Beat {
   plays: number;
   likesCount?: number;
   cartAddsCount?: number;
+  freeDownloadsCount?: number;
   createdAt: string;
 }
 
@@ -94,20 +100,47 @@ export interface LicenseTier {
   features: string[];
 }
 
+export interface DealConfig {
+  type: BulkDealType;
+  active: boolean;
+  startDate: string | null;
+  endDate: string | null;
+  minSubtotal: number;
+  allowedLicenses: Exclude<LicenseKey, 'exclusive'>[];
+}
+
+export interface PlacementItem {
+  id: string;
+  artist: string;
+  trackTitle: string;
+  year: string;
+  url?: string;
+  coverUrl?: string;
+}
+
 export interface StoreSettings {
   storeName: string;
   producerLegalName?: string;
   tagline: string;
   bio: string;
+  aboutProducer?: string;
   location: string;
   instagramHandle: string;
   telegramHandle: string;
   whatsappNumber: string;
+  youtubeUrl?: string;
+  soundcloudUrl?: string;
   contactEmail: string;
   paypalMeUrl: string;
   paymentInstructions?: string;
   stripeEnabled: boolean;
   bulkDeal: BulkDealType;
+  dealConfig?: DealConfig;
+  showPublicPlays?: boolean;
+  showSpotlight?: boolean;
+  featuredBeatId?: string;
+  spotlightBeatIds?: string[];
+  placements?: PlacementItem[];
   heroAnnouncement: string;
 }
 
@@ -160,6 +193,9 @@ export interface ContractData {
 
 export interface CustomBeatBrief {
   style: string;
+  genre?: string;
+  bpm?: string;
+  mood?: string;
   bpmMood: string;
   references: string;
   budget: string;
@@ -174,7 +210,9 @@ export interface PromoCode {
   minSubtotal: number;
   maxUses: number | null;
   usedCount: number;
+  startDate?: string | null;
   expiresAt: string | null;
+  allowedLicenses?: Exclude<LicenseKey, 'exclusive'>[];
   active: boolean;
   createdAt: string;
 }
@@ -182,6 +220,7 @@ export interface PromoCode {
 export interface Order {
   id: string;
   userId?: string;
+  isGuest?: boolean;
   orderCode: string;
   type: 'order' | 'exclusive_offer' | 'custom_beat';
   artistName: string;
@@ -194,6 +233,7 @@ export interface Order {
   discount: number;
   total: number;
   promoCode?: string;
+  dealLabel?: string;
   customBrief?: CustomBeatBrief;
   status: OrderStatus;
   createdAt: string;
@@ -213,13 +253,24 @@ export interface BeatAnalyticsRow {
   revenue: number;
 }
 
+export interface DailyStatsPoint {
+  date: string;
+  plays: number;
+  orders: number;
+  revenue: number;
+  uniqueListeners: number;
+}
+
 export interface AdminAnalytics {
   totalPlays: number;
   totalLikes: number;
   totalCartAdds: number;
+  uniqueListenersTotal?: number;
+  freeDownloadsTotal?: number;
   totalOrders: number;
   paidOrdersCount: number;
   customInquiriesCount: number;
+  dailySeries?: DailyStatsPoint[];
   topBeats: BeatAnalyticsRow[];
 }
 
@@ -229,6 +280,8 @@ export interface AdminStats {
   totalPlays: number;
   totalLikes?: number;
   totalCartAdds?: number;
+  uniqueListenersTotal?: number;
+  freeDownloadsTotal?: number;
   newOrdersCount: number;
   exclusiveOffersCount: number;
   customInquiriesCount?: number;
@@ -241,6 +294,7 @@ export interface AdminOverviewData extends StoreData {
   orders: Order[];
   users?: User[];
   promoCodes?: PromoCode[];
+  demoLeadsCount?: number;
   authConfig?: AdminAuthConfig;
   stats: AdminStats;
   analytics?: AdminAnalytics;

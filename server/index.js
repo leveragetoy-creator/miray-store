@@ -37,6 +37,22 @@ import {
   sanitizeUser,
 } from './storage.js';
 import { buildContractData, generateLicensePdfBuffer } from './contracts.js';
+import { buildBespokeCoverSvg, slugifyBeatTitle } from './covers.js';
+import {
+  buildAnalyticsCsv,
+  buildDailySeries,
+  calculateServerOrderPricing,
+  createSignedDemoDownloadUrl,
+  createSignedOrderDownloadUrl,
+  evaluatePromoCodeV2,
+  findSimilarBeats,
+  injectSeoIntoHtml,
+  recordDailyMetric,
+  resolveSiteUrl,
+  signGuestOrderAccessToken,
+  verifyGuestOrderAccessToken,
+  verifySignedToken,
+} from './commerce.js';
 import {
   deleteMediaFromSupabase,
   uploadBufferToSupabase,
@@ -149,14 +165,14 @@ function generateSafeFilename(originalName, fallbackExt) {
 
 const uploadStorage = multer.diskStorage({
   destination: (_req, file, cb) => {
-    if (file.fieldname === 'audio') {
+    if (file.fieldname === 'audio' || file.fieldname === 'demoAudio') {
       cb(null, AUDIO_DIR);
     } else {
       cb(null, COVERS_DIR);
     }
   },
   filename: (_req, file, cb) => {
-    const fallback = file.fieldname === 'audio' ? '.mp3' : '.png';
+    const fallback = file.fieldname === 'audio' || file.fieldname === 'demoAudio' ? '.mp3' : '.webp';
     cb(null, generateSafeFilename(file.originalname, fallback));
   },
 });
@@ -167,7 +183,7 @@ const upload = multer({
     fileSize: 100 * 1024 * 1024, // 100MB max
   },
   fileFilter: (_req, file, cb) => {
-    if (file.fieldname === 'audio') {
+    if (file.fieldname === 'audio' || file.fieldname === 'demoAudio') {
       const ok =
         file.mimetype.startsWith('audio/') ||
         /\.(mp3|wav|ogg|flac|m4a|aac)$/i.test(file.originalname);
@@ -176,7 +192,7 @@ const upload = multer({
     if (file.fieldname === 'cover') {
       const ok =
         file.mimetype.startsWith('image/') ||
-        /\.(png|jpg|jpeg|webp|svg)$/i.test(file.originalname);
+        /\.(png|jpg|jpeg|webp|avif|svg)$/i.test(file.originalname);
       return ok ? cb(null, true) : cb(new Error('Invalid image file format'));
     }
     return cb(null, true);
@@ -193,47 +209,7 @@ function requireAdmin(req, res, next) {
 }
 
 async function generateAutoCoverSvg(title, genre, bpm, musicalKey) {
-  const palettePairs = [
-    ['#E4E4E7', '#71717A'],
-    ['#D4D4D8', '#52525B'],
-    ['#F4F4F5', '#A1A1AA'],
-    ['#A1A1AA', '#3F3F46'],
-  ];
-  const hash = [...title].reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
-  const [c1, c2] = palettePairs[hash % palettePairs.length];
-  const safeTitle = title.replace(/[<>&"']/g, '').slice(0, 22).toUpperCase();
-  const safeMeta = `${bpm} BPM • ${musicalKey} • ${genre}`.replace(/[<>&"']/g, '').toUpperCase();
-
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0A0A0B"/>
-      <stop offset="55%" stop-color="#141417"/>
-      <stop offset="100%" stop-color="#09090B"/>
-    </linearGradient>
-    <radialGradient id="orb" cx="50%" cy="42%" r="48%">
-      <stop offset="0%" stop-color="${c1}" stop-opacity="0.18"/>
-      <stop offset="55%" stop-color="${c2}" stop-opacity="0.08"/>
-      <stop offset="100%" stop-color="#0A0A0B" stop-opacity="0"/>
-    </radialGradient>
-  </defs>
-  <rect width="600" height="600" fill="url(#bg)"/>
-  <rect width="600" height="600" fill="url(#orb)"/>
-  <g stroke="rgba(255,255,255,0.05)" stroke-width="1">
-    <line x1="0" y1="150" x2="600" y2="150"/>
-    <line x1="0" y1="300" x2="600" y2="300"/>
-    <line x1="0" y1="450" x2="600" y2="450"/>
-    <line x1="150" y1="0" x2="150" y2="600"/>
-    <line x1="300" y1="0" x2="300" y2="600"/>
-    <line x1="450" y1="0" x2="450" y2="600"/>
-  </g>
-  <circle cx="300" cy="255" r="128" fill="none" stroke="${c1}" stroke-opacity="0.32" stroke-width="1.5"/>
-  <circle cx="300" cy="255" r="94" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="1"/>
-  <circle cx="300" cy="255" r="46" fill="none" stroke="${c2}" stroke-opacity="0.45" stroke-width="1.5"/>
-  <text x="44" y="505" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="36" font-weight="700" letter-spacing="2">${safeTitle}</text>
-  <text x="44" y="542" fill="#A1A1AA" font-family="monospace" font-size="16" letter-spacing="2">${safeMeta}</text>
-</svg>`;
-
+  const svg = buildBespokeCoverSvg({ title, genre, bpm, musicalKey });
   const filename = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}.svg`;
   if (isSupabaseEnabled()) {
     const publicUrl = await uploadBufferToSupabase(
@@ -736,15 +712,46 @@ function getUnlockedDownloadsForOrderItem(item, beats) {
   return out;
 }
 
-function enrichOrderWithDownloads(order, beats) {
+function enrichOrderWithDownloads(order, beats, authSecret = '') {
   const unlocked = order.status === 'paid' || order.status === 'delivered';
   return {
     ...order,
-    items: (order.items || []).map((item, idx) => ({
-      ...item,
-      itemIndex: idx,
-      downloads: unlocked ? getUnlockedDownloadsForOrderItem(item, beats) : undefined,
-    })),
+    items: (order.items || []).map((item, idx) => {
+      if (!unlocked) {
+        return { ...item, itemIndex: idx, downloads: undefined };
+      }
+      const raw = getUnlockedDownloadsForOrderItem(item, beats);
+      if (!authSecret) {
+        return { ...item, itemIndex: idx, downloads: raw };
+      }
+      // Return temporary HMAC-signed expiring download links instead of exposing raw storage URLs
+      const signed = {};
+      if (raw.mp3Url) {
+        signed.mp3Url = createSignedOrderDownloadUrl({
+          orderId: order.id,
+          itemIndex: idx,
+          fileType: 'mp3',
+          secret: authSecret,
+        });
+      }
+      if (raw.wavUrl) {
+        signed.wavUrl = createSignedOrderDownloadUrl({
+          orderId: order.id,
+          itemIndex: idx,
+          fileType: 'wav',
+          secret: authSecret,
+        });
+      }
+      if (raw.stemsUrl) {
+        signed.stemsUrl = createSignedOrderDownloadUrl({
+          orderId: order.id,
+          itemIndex: idx,
+          fileType: 'stems',
+          secret: authSecret,
+        });
+      }
+      return { ...item, itemIndex: idx, downloads: signed };
+    }),
   };
 }
 
@@ -1118,6 +1125,68 @@ app.get('/api/auth/me', requireUser, (req, res) => {
   return res.json({ user: sanitizeUser(req.user) });
 });
 
+app.patch('/api/auth/profile', requireUser, async (req, res) => {
+  const { artistName, socialHandle, newPassword } = req.body || {};
+  const cleanName = artistName !== undefined ? clampText(artistName, 80) : null;
+  const cleanSocial = socialHandle !== undefined ? clampText(socialHandle, 80) : null;
+  const cleanPw = newPassword !== undefined ? String(newPassword || '').slice(0, 128) : '';
+
+  if (cleanName !== null && cleanName.length < 2) {
+    return res.status(400).json({ error: 'Artist / Stage Name must be at least 2 characters.' });
+  }
+  if (cleanPw && cleanPw.length < 6) {
+    return res.status(400).json({ error: 'New password must be at least 6 characters.' });
+  }
+
+  const nextHash = cleanPw ? await hashPassword(cleanPw) : null;
+  let updatedUser = null;
+
+  await mutateStore((store) => {
+    const u = store.users.find((x) => x.id === req.user.id);
+    if (!u) return store;
+    if (cleanName !== null) u.artistName = cleanName;
+    if (cleanSocial !== null) u.socialHandle = cleanSocial;
+    if (nextHash) u.passwordHash = nextHash;
+    updatedUser = u;
+    return store;
+  });
+
+  if (!updatedUser) {
+    return res.status(404).json({ error: 'User not found.' });
+  }
+  return res.json({ user: sanitizeUser(updatedUser) });
+});
+
+app.post('/api/auth/favorites/merge', requireUser, async (req, res) => {
+  const incoming = Array.isArray(req.body?.beatIds) ? req.body.beatIds : [];
+  let favoriteBeatIds = [];
+
+  await mutateStore((store) => {
+    const user = store.users.find((u) => u.id === req.user.id);
+    if (!user) return store;
+    const validIds = new Set(store.beats.map((b) => b.id));
+    const merged = new Set(Array.isArray(user.favoriteBeatIds) ? user.favoriteBeatIds : []);
+    for (const id of incoming.slice(0, 200)) {
+      const cleanId = String(id || '').trim();
+      if (validIds.has(cleanId)) merged.add(cleanId);
+    }
+    user.favoriteBeatIds = [...merged];
+    favoriteBeatIds = user.favoriteBeatIds;
+
+    // Recompute likesCount cleanly
+    for (const beat of store.beats) {
+      beat.likesCount = store.users.reduce(
+        (acc, u) =>
+          acc + (Array.isArray(u.favoriteBeatIds) && u.favoriteBeatIds.includes(beat.id) ? 1 : 0),
+        0
+      );
+    }
+    return store;
+  });
+
+  return res.json({ favoriteBeatIds });
+});
+
 app.get('/api/auth/orders', requireUser, (req, res) => {
   const store = readStore();
   const userOrders = store.orders
@@ -1126,8 +1195,57 @@ app.get('/api/auth/orders', requireUser, (req, res) => {
         o.userId === req.user.id ||
         (req.user.email && o.email && o.email.toLowerCase() === req.user.email.toLowerCase())
     )
-    .map((o) => enrichOrderWithDownloads(o, store.beats));
+    .map((o) => enrichOrderWithDownloads(o, store.beats, store.authSecret));
   return res.json({ orders: userOrders });
+});
+
+// ==================== TEMPORARY SIGNED DOWNLOAD GATES ====================
+
+app.get('/api/downloads/signed', (req, res) => {
+  const { orderId, itemIndex, file, exp, sig } = req.query || {};
+  const expMs = Number(exp);
+  if (!orderId || !file || !sig || !Number.isFinite(expMs) || Date.now() > expMs) {
+    return res.status(403).json({ error: 'Download link expired or invalid. Refresh your account page for a fresh link.' });
+  }
+  const store = readStore();
+  const idx = Number(itemIndex);
+  const payload = `order:${orderId}:${idx}:${file}:${expMs}`;
+  if (!verifySignedToken(payload, String(sig), store.authSecret)) {
+    return res.status(403).json({ error: 'Invalid download signature.' });
+  }
+  const order = store.orders.find((o) => o.id === String(orderId));
+  if (!order || (order.status !== 'paid' && order.status !== 'delivered')) {
+    return res.status(403).json({ error: 'Order is not unlocked for downloads yet.' });
+  }
+  const item = Number.isInteger(idx) ? order.items?.[idx] : null;
+  if (!item) {
+    return res.status(404).json({ error: 'Order item not found.' });
+  }
+  const dl = getUnlockedDownloadsForOrderItem(item, store.beats);
+  const targetUrl =
+    file === 'mp3' ? dl.mp3Url : file === 'wav' ? dl.wavUrl : file === 'stems' ? dl.stemsUrl : '';
+  if (!targetUrl) {
+    return res.status(404).json({ error: 'Requested file is not attached to this license tier.' });
+  }
+  return res.redirect(targetUrl);
+});
+
+app.get('/api/downloads/demo', (req, res) => {
+  const { beatId, exp, sig } = req.query || {};
+  const expMs = Number(exp);
+  if (!beatId || !sig || !Number.isFinite(expMs) || Date.now() > expMs) {
+    return res.status(403).json({ error: 'Demo download link expired. Request a fresh link on the beat page.' });
+  }
+  const store = readStore();
+  const payload = `demo:${beatId}:${expMs}`;
+  if (!verifySignedToken(payload, String(sig), store.authSecret)) {
+    return res.status(403).json({ error: 'Invalid demo signature.' });
+  }
+  const beat = store.beats.find((b) => b.id === String(beatId));
+  if (!beat || !beat.freeDownload || !beat.demoAudioUrl) {
+    return res.status(404).json({ error: 'Free tagged demo is not available for this beat.' });
+  }
+  return res.redirect(beat.demoAudioUrl);
 });
 
 // ==================== LICENSE CONTRACTS (PREVIEW & PDF) ====================
@@ -1185,6 +1303,7 @@ app.get('/api/orders/:orderId/contract/:itemIndex.pdf', pdfLimiter, async (req, 
     : String(req.query.token || '').trim();
 
   const isAdmin = isValidAdminToken(bearerToken);
+  const guestToken = String(req.query.guestToken || '').trim();
   const authedUser = !isAdmin && bearerToken
     ? (() => {
         const uid = verifyUserToken(bearerToken, store.authSecret);
@@ -1192,17 +1311,23 @@ app.get('/api/orders/:orderId/contract/:itemIndex.pdf', pdfLimiter, async (req, 
       })()
     : null;
 
-  if (!isAdmin && !authedUser) {
-    return res.status(401).json({ error: 'Unauthorized to download contract PDF.' });
-  }
-
   const order = store.orders.find((o) => o.id === req.params.orderId);
   if (!order) {
     return res.status(404).json({ error: 'Order not found.' });
   }
 
+  const hasValidGuestAccess =
+    Boolean(guestToken) &&
+    verifyGuestOrderAccessToken(order.id, order.email, guestToken, store.authSecret);
+
+  if (!isAdmin && !authedUser && !hasValidGuestAccess) {
+    return res.status(401).json({ error: 'Unauthorized to download contract PDF.' });
+  }
+
   if (
     !isAdmin &&
+    !hasValidGuestAccess &&
+    authedUser &&
     order.userId !== authedUser.id &&
     (!authedUser.email || order.email.toLowerCase() !== authedUser.email.toLowerCase())
   ) {
@@ -1258,20 +1383,118 @@ app.get('/api/health', (_req, res) => {
 
 app.get('/api/store', (req, res) => {
   const store = readStore();
-  const authedUser = extractAuthenticatedUser(req, store);
   const publicBeats = store.beats
-    .filter((b) => b.status !== 'draft')
+    .filter((b) => b.status !== 'draft' && b.status !== 'archived')
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     .map(sanitizePublicBeat);
 
   res.json({
-    settings: authedUser
-      ? sanitizePublicSettings(store.settings)
-      : sanitizeGuestSettings(store.settings),
-    contactsUnlocked: Boolean(authedUser),
+    settings: sanitizePublicSettings(store.settings),
+    contactsUnlocked: true,
     authProviders: sanitizePublicAuthProviders(store),
     licenses: store.licenses,
     beats: publicBeats,
+  });
+});
+
+app.get('/api/beats/:slugOrId/cover.svg', (req, res) => {
+  const { slugOrId } = req.params;
+  const store = readStore();
+  const beat = store.beats.find((b) => b.slug === slugOrId || b.id === slugOrId);
+  const svg = buildBespokeCoverSvg(
+    beat
+      ? {
+          title: beat.title,
+          genre: beat.genre,
+          bpm: beat.bpm,
+          musicalKey: beat.musicalKey,
+        }
+      : { title: 'MIRAY STORE', genre: 'DARK TRAP', bpm: 150, musicalKey: 'C Min' }
+  );
+  res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  return res.send(svg);
+});
+
+app.get('/api/beats/:slugOrId', (req, res) => {
+  const { slugOrId } = req.params;
+  const store = readStore();
+  const beat = store.beats.find(
+    (b) => (b.slug === slugOrId || b.id === slugOrId) && b.status !== 'draft' && b.status !== 'archived'
+  );
+  if (!beat) {
+    return res.status(404).json({ error: 'Beat not found.' });
+  }
+  const similar = findSimilarBeats(beat, store.beats, 4).map(sanitizePublicBeat);
+  return res.json({
+    beat: sanitizePublicBeat(beat),
+    similarBeats: similar,
+  });
+});
+
+app.post('/api/beats/:id/free-demo', emailCodeIpLimiter, async (req, res) => {
+  const { id } = req.params;
+  const { email, marketingOptIn = false, website = '' } = req.body || {};
+
+  // Anti-spam honeypot check
+  if (String(website || '').trim()) {
+    return res.status(400).json({ error: 'Spam check failed.' });
+  }
+
+  const emailCheck = await validateRealEmail(email);
+  if (!emailCheck.ok) {
+    return res.status(400).json({ error: emailCheck.error });
+  }
+
+  const store = readStore();
+  const beat = store.beats.find((b) => b.id === id || b.slug === id);
+  if (!beat || !beat.freeDownload || !beat.demoAudioUrl) {
+    return res.status(404).json({ error: 'Free tagged demo is not enabled for this beat.' });
+  }
+
+  const lead = {
+    id: crypto.randomUUID(),
+    email: emailCheck.email,
+    beatId: beat.id,
+    beatTitle: beat.title,
+    marketingOptIn: Boolean(marketingOptIn),
+    createdAt: new Date().toISOString(),
+  };
+
+  let latestStore = null;
+  await mutateStore((s) => {
+    const target = s.beats.find((b) => b.id === beat.id);
+    if (target) {
+      target.freeDownloadsCount = (Number(target.freeDownloadsCount) || 0) + 1;
+    }
+    s.demoLeads = [lead, ...(s.demoLeads || [])].slice(0, 2000);
+    latestStore = s;
+    return s;
+  });
+
+  // Notify producer in Telegram about warm demo lead
+  if (latestStore) {
+    const cfg = resolveAuthConfig(latestStore);
+    if (cfg.telegramBotToken && cfg.telegramAdminChatId) {
+      const msg = [
+        `🎧 FREE TAGGED DEMO DOWNLOAD`,
+        `Beat: ${beat.title} (${beat.bpm} BPM • ${beat.musicalKey})`,
+        `Email: ${lead.email}`,
+        `Marketing Opt-in: ${lead.marketingOptIn ? 'Yes' : 'No'}`,
+      ].join('\n');
+      sendTelegramMessage(cfg.telegramBotToken, cfg.telegramAdminChatId, msg).catch(() => {});
+    }
+  }
+
+  const downloadUrl = createSignedDemoDownloadUrl({
+    beatId: beat.id,
+    secret: latestStore?.authSecret || store.authSecret,
+  });
+
+  return res.json({
+    ok: true,
+    downloadUrl,
+    filename: `${beat.slug || 'beat'}-tagged-demo.mp3`,
   });
 });
 
@@ -1286,6 +1509,12 @@ app.post('/api/beats/:id/play', async (req, res) => {
     return res.json({ id: existing.id, plays: Number(existing.plays) || 0 });
   }
 
+  const listenerHash = crypto
+    .createHash('sha256')
+    .update(`${new Date().toISOString().slice(0, 10)}::${getClientIp(req)}`)
+    .digest('hex')
+    .slice(0, 16);
+
   let updatedBeat = null;
   await mutateStore(
     (s) => {
@@ -1293,6 +1522,7 @@ app.post('/api/beats/:id/play', async (req, res) => {
       if (beat) {
         beat.plays = (Number(beat.plays) || 0) + 1;
         updatedBeat = beat;
+        recordDailyMetric(s, { play: true, listenerHash });
       }
       return s;
     },
@@ -1367,9 +1597,9 @@ app.post('/api/auth/favorites/:beatId', requireUser, async (req, res) => {
 });
 
 app.post('/api/promos/validate', promoLimiter, (req, res) => {
-  const { code, subtotal } = req.body || {};
+  const { code, subtotal, items = [] } = req.body || {};
   const store = readStore();
-  const result = evaluatePromoCode(store, clampText(code, 32), subtotal);
+  const result = evaluatePromoCodeV2(store, clampText(code, 32), items, subtotal);
   if (!result.ok) {
     return res.status(400).json({ error: result.error });
   }
@@ -1383,7 +1613,10 @@ app.post('/api/promos/validate', promoLimiter, (req, res) => {
   });
 });
 
-app.post('/api/orders', requireUser, orderLimiter, async (req, res) => {
+app.post('/api/orders', orderLimiter, async (req, res) => {
+  const storeSnapshot = readStore();
+  const authedUser = extractAuthenticatedUser(req, storeSnapshot);
+
   const {
     type = 'order',
     artistName,
@@ -1392,16 +1625,35 @@ app.post('/api/orders', requireUser, orderLimiter, async (req, res) => {
     contactChannel = 'telegram',
     notes = '',
     items = [],
-    subtotal = 0,
-    discount = 0,
-    total = 0,
     promoCode = '',
     customBrief = null,
+    idempotencyKey = '',
+    website = '', // anti-spam honeypot
   } = req.body || {};
 
-  const finalArtistName = clampText(artistName || req.user.artistName, 80);
-  const finalEmail = clampText(email || req.user.email, 160);
-  const finalSocial = clampText(socialHandle || req.user.socialHandle, 80);
+  if (String(website || '').trim()) {
+    return res.status(400).json({ error: 'Spam check failed.' });
+  }
+
+  // Idempotency protection: avoid duplicate orders from double clicks or retries
+  const cleanIdempotency = clampText(idempotencyKey, 80);
+  if (cleanIdempotency) {
+    const existingOrder = storeSnapshot.orders.find(
+      (o) => o.idempotencyKey && o.idempotencyKey === cleanIdempotency
+    );
+    if (existingOrder) {
+      const guestAccessToken = signGuestOrderAccessToken(
+        existingOrder.id,
+        existingOrder.email,
+        storeSnapshot.authSecret
+      );
+      return res.status(200).json({ order: existingOrder, guestAccessToken, deduplicated: true });
+    }
+  }
+
+  const finalArtistName = clampText(artistName || authedUser?.artistName, 80);
+  const finalEmail = clampText(email || authedUser?.email, 160);
+  const finalSocial = clampText(socialHandle || authedUser?.socialHandle, 80);
   const normalizedType =
     type === 'exclusive_offer'
       ? 'exclusive_offer'
@@ -1412,12 +1664,25 @@ app.post('/api/orders', requireUser, orderLimiter, async (req, res) => {
   if (!finalArtistName) {
     return res.status(400).json({ error: 'Artist / Stage Name is required.' });
   }
-  if (!finalEmail) {
-    return res.status(400).json({ error: 'Email is required for file delivery.' });
+  if (
+    !finalEmail ||
+    (normalizedType !== 'custom_beat' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(finalEmail))
+  ) {
+    if (normalizedType === 'custom_beat' && !finalSocial) {
+      return res.status(400).json({ error: 'Please provide an email or Telegram handle.' });
+    }
+    if (normalizedType !== 'custom_beat') {
+      return res.status(400).json({ error: 'A valid email is required for file & license delivery.' });
+    }
   }
 
   let normalizedItems = [];
   let sanitizedBrief = null;
+  let computedSubtotal = 0;
+  let finalDiscount = 0;
+  let finalTotal = 0;
+  let appliedPromoCode = '';
+  let appliedDealLabel = '';
 
   if (normalizedType === 'custom_beat') {
     const style = clampText(customBrief?.style, 160);
@@ -1426,7 +1691,7 @@ app.post('/api/orders', requireUser, orderLimiter, async (req, res) => {
     const budget = clampText(customBrief?.budget, 100);
     const deadline = clampText(customBrief?.deadline, 100);
     if (!style) {
-      return res.status(400).json({ error: 'Please describe the desired beat style / vibe.' });
+      return res.status(400).json({ error: 'Please describe the desired beat style / genre.' });
     }
     sanitizedBrief = { style, bpmMood, references, budget, deadline };
     const numericBudget = Number(String(budget).replace(/[^0-9.]/g, '')) || 0;
@@ -1440,6 +1705,27 @@ app.post('/api/orders', requireUser, orderLimiter, async (req, res) => {
         isFreeBogo: false,
       },
     ];
+    computedSubtotal = numericBudget;
+    finalTotal = numericBudget;
+  } else if (normalizedType === 'exclusive_offer') {
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ error: 'Exclusive offer must reference a beat.' });
+    }
+    const first = items[0];
+    const beat = storeSnapshot.beats.find((b) => b.id === String(first.beatId || ''));
+    const offerPrice = Math.max(50, Math.min(100_000, Number(first.price) || 0));
+    normalizedItems = [
+      {
+        beatId: beat ? beat.id : clampText(first.beatId, 80),
+        beatTitle: beat ? beat.title : clampText(first.beatTitle || 'Exclusive Beat', 120),
+        licenseKey: 'exclusive',
+        licenseName: 'Exclusive Rights Offer',
+        price: offerPrice,
+        isFreeBogo: false,
+      },
+    ];
+    computedSubtotal = offerPrice;
+    finalTotal = offerPrice;
   } else {
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ error: 'Order must contain at least one beat.' });
@@ -1447,40 +1733,18 @@ app.post('/api/orders', requireUser, orderLimiter, async (req, res) => {
     if (items.length > 30) {
       return res.status(400).json({ error: 'Order cannot exceed 30 items at once.' });
     }
-    normalizedItems = items.slice(0, 30).map((item) => ({
-      beatId: clampText(item.beatId, 80),
-      beatTitle: clampText(item.beatTitle || 'Untitled Beat', 120),
-      licenseKey: clampText(item.licenseKey || 'mp3', 24),
-      licenseName: clampText(item.licenseName || 'MP3 Lease', 60),
-      price: Math.max(0, Math.min(100_000, Number(item.price) || 0)),
-      isFreeBogo: Boolean(item.isFreeBogo),
-    }));
-  }
 
-  const computedSubtotal =
-    normalizedType === 'custom_beat'
-      ? normalizedItems[0]?.price || 0
-      : Math.round(
-          (Number(subtotal) || normalizedItems.reduce((sum, it) => sum + (Number(it.price) || 0), 0)) *
-            100
-        ) / 100;
-
-  let appliedPromoCode = '';
-  let finalDiscount = Math.max(0, Number(discount) || 0);
-  let finalTotal =
-    normalizedType === 'custom_beat'
-      ? computedSubtotal
-      : Math.max(0, Math.round((Number(total) || computedSubtotal - finalDiscount) * 100) / 100);
-
-  if (normalizedType === 'order' && String(promoCode || '').trim()) {
-    const currentStore = readStore();
-    const check = evaluatePromoCode(currentStore, promoCode, computedSubtotal);
-    if (!check.ok) {
-      return res.status(400).json({ error: check.error });
+    // Authoritative server-side pricing, bundle deals & promo code validation (prevents price tampering & stacking)
+    const pricing = calculateServerOrderPricing(storeSnapshot, items, promoCode);
+    if (!pricing.ok) {
+      return res.status(400).json({ error: pricing.error });
     }
-    appliedPromoCode = check.promo.code;
-    finalDiscount = check.discountAmount;
-    finalTotal = check.finalTotal;
+    normalizedItems = pricing.items;
+    computedSubtotal = pricing.subtotal;
+    finalDiscount = pricing.discount;
+    finalTotal = pricing.total;
+    appliedPromoCode = pricing.appliedPromoCode;
+    appliedDealLabel = pricing.appliedDealLabel;
   }
 
   const orderCode = `MRY-${crypto.randomBytes(2).toString('hex').toUpperCase()}${Math.floor(
@@ -1489,7 +1753,9 @@ app.post('/api/orders', requireUser, orderLimiter, async (req, res) => {
 
   const newOrder = {
     id: crypto.randomUUID(),
-    userId: req.user.id,
+    userId: authedUser?.id || undefined,
+    isGuest: !authedUser,
+    idempotencyKey: cleanIdempotency || undefined,
     orderCode,
     type: normalizedType,
     artistName: finalArtistName,
@@ -1502,6 +1768,7 @@ app.post('/api/orders', requireUser, orderLimiter, async (req, res) => {
     discount: finalDiscount,
     total: finalTotal,
     promoCode: appliedPromoCode || undefined,
+    dealLabel: appliedDealLabel || undefined,
     customBrief: sanitizedBrief || undefined,
     status: 'new',
     createdAt: new Date().toISOString(),
@@ -1510,6 +1777,7 @@ app.post('/api/orders', requireUser, orderLimiter, async (req, res) => {
   let latestStore = null;
   await mutateStore((store) => {
     store.orders.unshift(newOrder);
+    recordDailyMetric(store, { newOrder: true });
     if (appliedPromoCode) {
       const p = (store.promoCodes || []).find(
         (item) => String(item.code || '').toUpperCase() === appliedPromoCode
@@ -1529,7 +1797,13 @@ app.post('/api/orders', requireUser, orderLimiter, async (req, res) => {
     });
   }
 
-  return res.status(201).json({ order: newOrder });
+  const guestAccessToken = signGuestOrderAccessToken(
+    newOrder.id,
+    newOrder.email,
+    latestStore?.authSecret || storeSnapshot.authSecret
+  );
+
+  return res.status(201).json({ order: newOrder, guestAccessToken });
 });
 
 // ==================== ADMIN AUTH & ROUTES ====================
@@ -1613,14 +1887,28 @@ app.get('/api/admin/overview', requireAdmin, (_req, res) => {
       return scoreB - scoreA;
     });
 
+  const dailySeries = buildDailySeries(store, 14);
+  const uniqueListenersTotal = Object.values(store.dailyStats || {}).reduce(
+    (sum, d) => sum + (Array.isArray(d?.uniqueHashes) ? d.uniqueHashes.length : 0),
+    0
+  );
+  const freeDownloadsTotal = store.beats.reduce(
+    (sum, b) => sum + (Number(b.freeDownloadsCount) || 0),
+    0
+  );
+
   res.json({
     settings: sanitizePublicSettings(store.settings),
     authConfig: sanitizeAdminAuthConfig(store),
     licenses: store.licenses,
     promoCodes: store.promoCodes || [],
-    beats: [...store.beats].sort(
-      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    ),
+    demoLeadsCount: (store.demoLeads || []).length,
+    beats: [...store.beats]
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .map((b) => ({
+        ...b,
+        displayCoverUrl: sanitizePublicBeat(b).coverUrl,
+      })),
     orders: store.orders,
     users: store.users.map(sanitizeUser),
     stats: {
@@ -1629,6 +1917,8 @@ app.get('/api/admin/overview', requireAdmin, (_req, res) => {
       totalPlays,
       totalLikes,
       totalCartAdds,
+      uniqueListenersTotal,
+      freeDownloadsTotal,
       newOrdersCount,
       exclusiveOffersCount,
       customInquiriesCount,
@@ -1640,12 +1930,65 @@ app.get('/api/admin/overview', requireAdmin, (_req, res) => {
       totalPlays,
       totalLikes,
       totalCartAdds,
+      uniqueListenersTotal,
+      freeDownloadsTotal,
       totalOrders: store.orders.length,
       paidOrdersCount: paidOrders.length,
       customInquiriesCount,
+      dailySeries,
       topBeats,
     },
   });
+});
+
+app.get('/api/admin/analytics.csv', requireAdmin, (_req, res) => {
+  const store = readStore();
+  const beatOrdersMap = new Map();
+  const beatRevenueMap = new Map();
+  for (const order of store.orders) {
+    const isPaid = order.status === 'paid' || order.status === 'delivered';
+    for (const item of order.items || []) {
+      if (!item.beatId || item.beatId === 'custom') continue;
+      beatOrdersMap.set(item.beatId, (beatOrdersMap.get(item.beatId) || 0) + 1);
+      if (isPaid) {
+        beatRevenueMap.set(
+          item.beatId,
+          (beatRevenueMap.get(item.beatId) || 0) + (Number(item.price) || 0)
+        );
+      }
+    }
+  }
+  const topBeats = store.beats.map((b) => ({
+    id: b.id,
+    title: b.title,
+    genre: b.genre,
+    bpm: b.bpm,
+    musicalKey: b.musicalKey,
+    plays: Number(b.plays) || 0,
+    likesCount: Number(b.likesCount) || 0,
+    cartAddsCount: Number(b.cartAddsCount) || 0,
+    ordersCount: beatOrdersMap.get(b.id) || 0,
+    revenue: Math.round((beatRevenueMap.get(b.id) || 0) * 100) / 100,
+  }));
+  const csv = buildAnalyticsCsv(store, topBeats);
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="miray-store-analytics.csv"');
+  return res.send(csv);
+});
+
+app.post('/api/admin/beats/:id/feature', requireAdmin, async (req, res) => {
+  const { id } = req.params;
+  let found = false;
+  await mutateStore((store) => {
+    const target = store.beats.find((b) => b.id === id);
+    if (!target) return store;
+    found = true;
+    store.settings.featuredBeatId = target.id;
+    target.featured = true;
+    return store;
+  });
+  if (!found) return res.status(404).json({ error: 'Beat not found.' });
+  return res.json({ ok: true, featuredBeatId: id });
 });
 
 // ==================== ADMIN PROMO CODES ====================
@@ -1657,7 +2000,10 @@ app.post('/api/admin/promos', requireAdmin, async (req, res) => {
     value,
     minSubtotal = 0,
     maxUses = null,
+    startDate = null,
     expiresAt = null,
+    allowedLicenses = [],
+    active = false,
   } = req.body || {};
 
   const cleanCode = String(code || '')
@@ -1690,10 +2036,19 @@ app.post('/api/admin/promos', requireAdmin, async (req, res) => {
       ? Math.max(1, Math.floor(Number(maxUses)))
       : null;
 
+  const cleanStart =
+    startDate && /^\d{4}-\d{2}-\d{2}$/.test(String(startDate).trim())
+      ? String(startDate).trim()
+      : null;
+
   const cleanExpires =
     expiresAt && /^\d{4}-\d{2}-\d{2}$/.test(String(expiresAt).trim())
       ? String(expiresAt).trim()
       : null;
+
+  const cleanLicenses = Array.isArray(allowedLicenses)
+    ? allowedLicenses.filter((k) => ['mp3', 'wav', 'stems', 'unlimited'].includes(k))
+    : [];
 
   const promo = {
     id: crypto.randomUUID(),
@@ -1703,8 +2058,10 @@ app.post('/api/admin/promos', requireAdmin, async (req, res) => {
     minSubtotal: Math.max(0, Math.round((Number(minSubtotal) || 0) * 100) / 100),
     maxUses: parsedMaxUses,
     usedCount: 0,
+    startDate: cleanStart,
     expiresAt: cleanExpires,
-    active: true,
+    allowedLicenses: cleanLicenses,
+    active: Boolean(active),
     createdAt: new Date().toISOString(),
   };
 
@@ -1773,11 +2130,13 @@ app.post(
   upload.fields([
     { name: 'audio', maxCount: 1 },
     { name: 'cover', maxCount: 1 },
+    { name: 'demoAudio', maxCount: 1 },
   ]),
   async (req, res) => {
     const files = req.files || {};
     const audioFile = files.audio?.[0];
     const coverFile = files.cover?.[0];
+    const demoAudioFile = files.demoAudio?.[0];
 
     if (!audioFile) {
       return res.status(400).json({ error: 'Audio file (MP3/WAV) is required.' });
@@ -1832,6 +2191,9 @@ app.post(
     };
 
     const uploadedAudioUrl = await persistUploadedFile(audioFile, 'audio');
+    const uploadedDemoUrl = demoAudioFile
+      ? await persistUploadedFile(demoAudioFile, 'audio')
+      : String(body.demoAudioUrl || '').trim();
     const existingCoverUrl = String(body.existingCoverUrl || '').trim();
     const isValidExistingCover =
       existingCoverUrl.startsWith('/uploads/') ||
@@ -1843,10 +2205,13 @@ app.post(
       ? existingCoverUrl
       : await generateAutoCoverSvg(title, genre, bpm, musicalKey);
 
+    const newBeatId = crypto.randomUUID();
     const newBeat = {
-      id: crypto.randomUUID(),
+      id: newBeatId,
+      slug: slugifyBeatTitle(title, newBeatId),
       title,
       producer: String(body.producer || store.settings.storeName).trim(),
+      description: clampText(body.description, 800),
       bpm,
       musicalKey,
       genre,
@@ -1854,14 +2219,18 @@ app.post(
       tags,
       duration: Math.max(1, Number(body.duration) || 120),
       audioUrl: uploadedAudioUrl,
+      demoAudioUrl: uploadedDemoUrl,
       coverUrl,
       waveform: normalizeWaveform(body.waveform),
       prices,
       deliveryLinks,
       featured: body.featured === 'true' || body.featured === true,
       freeDownload: body.freeDownload === 'true' || body.freeDownload === true,
-      status: ['active', 'sold', 'draft'].includes(body.status) ? body.status : 'active',
+      status: ['active', 'sold', 'draft', 'archived'].includes(body.status) ? body.status : 'active',
       plays: 0,
+      likesCount: 0,
+      cartAddsCount: 0,
+      freeDownloadsCount: 0,
       createdAt: new Date().toISOString(),
     };
 
@@ -1880,16 +2249,19 @@ app.put(
   upload.fields([
     { name: 'audio', maxCount: 1 },
     { name: 'cover', maxCount: 1 },
+    { name: 'demoAudio', maxCount: 1 },
   ]),
   async (req, res) => {
     const { id } = req.params;
     const files = req.files || {};
     const audioFile = files.audio?.[0];
     const coverFile = files.cover?.[0];
+    const demoAudioFile = files.demoAudio?.[0];
     const body = req.body || {};
 
     const uploadedAudioUrl = audioFile ? await persistUploadedFile(audioFile, 'audio') : null;
     const uploadedCoverUrl = coverFile ? await persistUploadedFile(coverFile, 'covers') : null;
+    const uploadedDemoUrl = demoAudioFile ? await persistUploadedFile(demoAudioFile, 'audio') : null;
 
     let updatedBeat = null;
     let oldAudioUrl = null;
@@ -1943,6 +2315,10 @@ app.put(
         ...existing,
         title: body.title ? String(body.title).trim() : existing.title,
         producer: body.producer ? String(body.producer).trim() : existing.producer,
+        description:
+          body.description !== undefined
+            ? clampText(body.description, 800)
+            : existing.description || '',
         bpm: body.bpm ? Math.max(40, Math.min(240, Number(body.bpm))) : existing.bpm,
         musicalKey: body.musicalKey ? String(body.musicalKey).trim() : existing.musicalKey,
         genre: body.genre ? String(body.genre).trim() : existing.genre,
@@ -1950,6 +2326,9 @@ app.put(
         tags,
         duration: body.duration ? Math.max(1, Number(body.duration)) : existing.duration,
         audioUrl: uploadedAudioUrl || existing.audioUrl,
+        demoAudioUrl:
+          uploadedDemoUrl ||
+          (body.demoAudioUrl !== undefined ? String(body.demoAudioUrl).trim() : existing.demoAudioUrl || ''),
         coverUrl: uploadedCoverUrl || existing.coverUrl,
         waveform: body.waveform ? normalizeWaveform(body.waveform) : existing.waveform,
         prices,
@@ -1962,7 +2341,9 @@ app.put(
           body.freeDownload !== undefined
             ? body.freeDownload === 'true' || body.freeDownload === true
             : existing.freeDownload,
-        status: ['active', 'sold', 'draft'].includes(body.status) ? body.status : existing.status,
+        status: ['active', 'sold', 'draft', 'archived'].includes(body.status)
+          ? body.status
+          : existing.status,
       };
 
       store.beats[idx] = updatedBeat;
@@ -2151,8 +2532,21 @@ app.post('/api/orders/:id/deliver', requireAdmin, async (req, res) => {
   await mutateStore((s) => {
     const target = s.orders.find((o) => o.id === id);
     if (target) {
+      const wasPaid = target.status === 'paid' || target.status === 'delivered';
       target.status = 'delivered';
       target.deliveredAt = new Date().toISOString();
+      if (!wasPaid && Number(target.total) > 0) {
+        recordDailyMetric(s, { orderRevenue: Number(target.total) });
+      }
+      // Automatically retire exclusive beat from storefront once paid/delivered
+      if (target.type === 'exclusive_offer') {
+        for (const item of target.items || []) {
+          const beat = s.beats.find((b) => b.id === item.beatId);
+          if (beat && beat.status !== 'sold') {
+            beat.status = 'sold';
+          }
+        }
+      }
       updatedOrder = target;
     }
     return s;
@@ -2176,7 +2570,21 @@ app.patch('/api/orders/:id', requireAdmin, async (req, res) => {
   await mutateStore((store) => {
     const order = store.orders.find((o) => o.id === id);
     if (order) {
+      const wasPaid = order.status === 'paid' || order.status === 'delivered';
+      const nowPaid = status === 'paid' || status === 'delivered';
       order.status = status;
+      if (!wasPaid && nowPaid && Number(order.total) > 0) {
+        recordDailyMetric(store, { orderRevenue: Number(order.total) });
+      }
+      // Automatically retire exclusive beat from market upon confirmed exclusive sale
+      if (nowPaid && order.type === 'exclusive_offer') {
+        for (const item of order.items || []) {
+          const beat = store.beats.find((b) => b.id === item.beatId);
+          if (beat && beat.status !== 'sold') {
+            beat.status = 'sold';
+          }
+        }
+      }
       updatedOrder = order;
     }
     return store;
@@ -2377,15 +2785,95 @@ app.use((err, _req, res, _next) => {
   return res.status(500).json({ error: 'Internal server error' });
 });
 
-// Serve built production SPA when dist exists
+// ==================== SEO: ROBOTS.TXT & SITEMAP.XML ====================
+
+app.get('/robots.txt', (req, res) => {
+  const siteUrl = resolveSiteUrl(req);
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  return res.send(
+    `User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\n\nSitemap: ${siteUrl}/sitemap.xml\n`
+  );
+});
+
+app.get('/sitemap.xml', (req, res) => {
+  const siteUrl = resolveSiteUrl(req);
+  const store = readStore();
+  const activeBeats = store.beats.filter((b) => b.status === 'active' || b.status === 'sold');
+  const urls = [
+    `<url><loc>${escapeHtml(siteUrl)}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>`,
+    ...activeBeats.map((b) => {
+      const lastmod = b.createdAt ? new Date(b.createdAt).toISOString().slice(0, 10) : '';
+      return `<url><loc>${escapeHtml(siteUrl)}/beats/${encodeURIComponent(b.slug || b.id)}</loc>${
+        lastmod ? `<lastmod>${lastmod}</lastmod>` : ''
+      }<changefreq>weekly</changefreq><priority>0.8</priority></url>`;
+    }),
+  ];
+  res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  return res.send(
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join(
+      '\n'
+    )}\n</urlset>`
+  );
+});
+
+// Serve built production SPA with Server-Side SEO / OpenGraph / Schema.org injection
 const distDir = path.join(ROOT_DIR, 'dist');
 if (fs.existsSync(distDir)) {
-  app.use(express.static(distDir));
+  const indexHtmlPath = path.join(distDir, 'index.html');
+  app.use(
+    express.static(distDir, {
+      index: false,
+      maxAge: '7d',
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('.html')) {
+          res.setHeader('Cache-Control', 'no-cache');
+        }
+      },
+    })
+  );
+
   app.get('/{*splat}', (req, res, next) => {
     if (req.path.startsWith('/api/') || req.path.startsWith('/uploads/')) {
       return next();
     }
-    return res.sendFile(path.join(distDir, 'index.html'));
+    if (!fs.existsSync(indexHtmlPath)) {
+      return res.status(404).send('Not found');
+    }
+
+    const template = fs.readFileSync(indexHtmlPath, 'utf8');
+    const store = readStore();
+
+    if (req.path === '/' || req.path === '/admin') {
+      const html = injectSeoIntoHtml(template, { store, req, beat: null });
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      return res.status(200).send(html);
+    }
+
+    const beatMatch = req.path.match(/^\/beats\/([^/]+)\/?$/i);
+    if (beatMatch) {
+      const slugOrId = decodeURIComponent(beatMatch[1]);
+      const found = store.beats.find(
+        (b) => (b.slug === slugOrId || b.id === slugOrId) && b.status !== 'draft' && b.status !== 'archived'
+      );
+      if (!found) {
+        const html = injectSeoIntoHtml(template, { store, req, beat: null });
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        return res.status(404).send(html);
+      }
+      const html = injectSeoIntoHtml(template, {
+        store,
+        req,
+        beat: sanitizePublicBeat(found),
+      });
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      return res.status(200).send(html);
+    }
+
+    // Proper HTTP 404 status for unknown routes (still renders styled SPA 404 page)
+    const html = injectSeoIntoHtml(template, { store, req, beat: null });
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    return res.status(404).send(html);
   });
 }
 

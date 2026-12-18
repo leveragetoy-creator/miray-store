@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Check, Copy, ExternalLink, Mail, Send, Sliders, X } from 'lucide-react';
 import { submitOrder } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
+import { useToast } from '../context/ToastContext';
 import type { Order, StoreSettings } from '../types/store';
 import { buildChannelLinks } from '../utils/cartDeals';
 
@@ -31,17 +33,22 @@ export const CustomBeatModal: React.FC<CustomBeatModalProps> = ({
   onClose,
 }) => {
   const { user } = useAuth();
+  const { language } = useLanguage();
+  const { showToast } = useToast();
+
   const [artistName, setArtistName] = useState(user?.artistName || '');
   const [email, setEmail] = useState(user?.email || '');
   const [socialHandle, setSocialHandle] = useState(user?.socialHandle || '');
   const [contactChannel, setContactChannel] = useState<'telegram' | 'instagram' | 'email'>('telegram');
 
-  const [style, setStyle] = useState('');
-  const [bpmMood, setBpmMood] = useState('');
+  const [genre, setGenre] = useState('Dark Trap');
+  const [bpm, setBpm] = useState('');
+  const [mood, setMood] = useState('');
   const [references, setReferences] = useState('');
   const [budget, setBudget] = useState(BUDGET_OPTIONS[1]);
   const [deadline, setDeadline] = useState(DEADLINE_OPTIONS[0]);
   const [notes, setNotes] = useState('');
+  const [honeypot, setHoneypot] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,38 +63,56 @@ export const CustomBeatModal: React.FC<CustomBeatModalProps> = ({
     }
   }, [user]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
+
+  const isRu = language === 'ru';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!style.trim()) {
-      setError('Please describe the style or vibe you want.');
+    if (!artistName.trim() || (!email.trim() && !socialHandle.trim())) {
+      setError(isRu ? 'Укажите имя артиста и Email или Telegram.' : 'Please enter your artist name and Email or Telegram.');
       return;
     }
 
     setSubmitting(true);
     try {
+      const safeEmail = email.trim() || `${socialHandle.replace(/[^a-z0-9]/gi, '').toLowerCase() || 'artist'}@telegram.miray`;
       const { order } = await submitOrder({
         type: 'custom_beat',
-        artistName,
-        email,
-        socialHandle,
+        artistName: artistName.trim(),
+        email: safeEmail,
+        socialHandle: socialHandle.trim(),
         contactChannel,
-        notes,
+        notes: notes.trim(),
         items: [],
         subtotal: 0,
         discount: 0,
         total: 0,
+        website: honeypot,
+        idempotencyKey: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         customBrief: {
-          style: style.trim(),
-          bpmMood: bpmMood.trim(),
+          style: genre.trim(),
+          genre: genre.trim(),
+          bpm: bpm.trim(),
+          mood: mood.trim(),
+          bpmMood: [bpm.trim(), mood.trim()].filter(Boolean).join(' • '),
           references: references.trim(),
           budget,
           deadline,
         },
       });
       setConfirmed(order);
+      showToast(isRu ? 'Заявка на кастом бит отправлена!' : 'Custom beat inquiry sent!', 'success');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to submit custom beat inquiry.');
     } finally {
@@ -100,11 +125,12 @@ export const CustomBeatModal: React.FC<CustomBeatModalProps> = ({
         `🎛️ CUSTOM BEAT INQUIRY — ${settings.storeName}`,
         `Ref: #${confirmed.orderCode}`,
         `Artist: ${confirmed.artistName}`,
-        `Email: ${confirmed.email}`,
+        confirmed.email ? `Email: ${confirmed.email}` : '',
         confirmed.socialHandle ? `Handle: ${confirmed.socialHandle}` : '',
         '',
-        `Style / Vibe: ${confirmed.customBrief?.style || style}`,
-        confirmed.customBrief?.bpmMood ? `BPM / Mood: ${confirmed.customBrief.bpmMood}` : '',
+        `Genre / Style: ${confirmed.customBrief?.genre || confirmed.customBrief?.style || genre}`,
+        confirmed.customBrief?.bpm ? `BPM: ${confirmed.customBrief.bpm}` : '',
+        confirmed.customBrief?.mood ? `Mood: ${confirmed.customBrief.mood}` : '',
         confirmed.customBrief?.budget ? `Budget: ${confirmed.customBrief.budget}` : '',
         confirmed.customBrief?.deadline ? `Deadline: ${confirmed.customBrief.deadline}` : '',
         confirmed.customBrief?.references ? `References: ${confirmed.customBrief.references}` : '',
@@ -129,57 +155,58 @@ export const CustomBeatModal: React.FC<CustomBeatModalProps> = ({
   };
 
   const inputClass =
-    'w-full rounded-xl border border-white/10 bg-black/45 px-3.5 py-2.5 text-sm text-white outline-none focus:border-white/40';
+    'w-full rounded-xl border border-white/10 bg-black/45 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#B9FF38]/45';
 
   return (
     <div
       onClick={handleClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-3xl border border-white/10 bg-[#111114] p-6 shadow-2xl"
+        className="relative max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-3xl border border-white/10 bg-[#101014] p-5 sm:p-6 shadow-2xl"
       >
         <button
           type="button"
           onClick={handleClose}
           aria-label="Close custom beat modal"
-          className="absolute right-4 top-4 rounded-xl border border-white/10 bg-white/5 p-2 text-zinc-400 hover:text-white cursor-pointer"
+          className="absolute right-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-400 hover:text-white cursor-pointer"
         >
           <X className="h-4 w-4" />
         </button>
 
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-white/10 text-white">
+        <div className="flex items-center gap-3 pr-8">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#B9FF38]/25 bg-[#B9FF38]/10 text-[#B9FF38]">
             <Sliders className="h-5 w-5" />
           </div>
           <div>
-            <span className="font-mono-tech text-[10px] tracking-[0.2em] text-zinc-400 uppercase">
-              BESPOKE PRODUCTION
+            <span className="font-mono-tech text-[10px] tracking-[0.2em] text-[#B9FF38] uppercase">
+              {isRu ? 'ИНДИВИДУАЛЬНЫЙ ПРОДАКШН' : 'BESPOKE PRODUCTION'}
             </span>
-            <h3 className="font-display text-xl font-bold text-white">Order a Custom Beat</h3>
+            <h3 className="font-display text-xl font-bold text-white">
+              {isRu ? 'Заказать кастомный бит' : 'Order a Custom Beat'}
+            </h3>
           </div>
         </div>
 
-        <p className="mt-2 text-xs text-zinc-400 leading-relaxed">
-          Want a beat built from scratch around your sound and references? Send your brief below — you’ll get a direct response in DM to lock in the direction and deposit.
+        <p className="mt-2.5 text-xs text-zinc-400 leading-relaxed">
+          {isRu
+            ? 'Нужен бит с нуля под твой стиль и референсы? Заполни бриф ниже — без регистрации. Продюсер ответит напрямую.'
+            : 'Want a beat built from scratch around your sound and references? Send your brief below — no account required.'}
         </p>
 
         {confirmed ? (
-          <div className="mt-5 space-y-4 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-5">
+          <div className="mt-5 space-y-4 rounded-2xl border border-[#B9FF38]/35 bg-[#B9FF38]/[0.05] p-5">
             <div>
-              <span className="font-mono-tech text-xs font-semibold text-emerald-300">
-                BRIEF SENT • #{confirmed.orderCode}
+              <span className="font-mono-tech text-xs font-semibold text-[#B9FF38]">
+                {isRu ? 'ЗАЯВКА ПРИНЯТА' : 'BRIEF SENT'} • #{confirmed.orderCode}
               </span>
               <h4 className="font-display mt-1 text-lg font-bold text-white">
-                Inquiry Received!
+                {isRu ? 'Запрос отправлен продюсеру!' : 'Inquiry Received!'}
               </h4>
-              <p className="mt-1 text-xs text-zinc-300">
-                Your custom beat request has been sent directly to the producer. Message via your preferred channel below to speed up the session.
-              </p>
             </div>
 
-            <div className="rounded-xl border border-white/10 bg-black/40 p-3 font-mono-tech text-[11px] text-zinc-300 whitespace-pre-wrap">
+            <div className="rounded-xl border border-white/10 bg-black/45 p-3 font-mono-tech text-[11px] text-zinc-300 whitespace-pre-wrap">
               {summaryText}
             </div>
 
@@ -189,9 +216,9 @@ export const CustomBeatModal: React.FC<CustomBeatModalProps> = ({
                   href={links.telegramUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-white py-2.5 text-xs font-bold text-zinc-950 hover:bg-zinc-200"
+                  className="btn-accent inline-flex items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold"
                 >
-                  <Send className="h-3.5 w-3.5" /> Follow Up in Telegram DM
+                  <Send className="h-3.5 w-3.5" /> {isRu ? 'Написать в Telegram' : 'Follow Up in Telegram DM'}
                 </a>
               )}
               {links?.instagramUrl && (
@@ -202,7 +229,7 @@ export const CustomBeatModal: React.FC<CustomBeatModalProps> = ({
                   onClick={handleCopy}
                   className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 py-2.5 text-xs font-bold text-white hover:bg-white/20"
                 >
-                  <ExternalLink className="h-3.5 w-3.5" /> Copy &amp; Open Instagram DM
+                  <ExternalLink className="h-3.5 w-3.5" /> {isRu ? 'Скопировать и открыть Instagram' : 'Copy & Open Instagram DM'}
                 </a>
               )}
               {links?.emailUrl && (
@@ -210,7 +237,7 @@ export const CustomBeatModal: React.FC<CustomBeatModalProps> = ({
                   href={links.emailUrl}
                   className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 py-2.5 text-xs font-semibold text-zinc-200 hover:bg-white/10"
                 >
-                  <Mail className="h-3.5 w-3.5" /> Send via Email
+                  <Mail className="h-3.5 w-3.5" /> {isRu ? 'Отправить на Email' : 'Send via Email'}
                 </a>
               )}
               <button
@@ -220,11 +247,11 @@ export const CustomBeatModal: React.FC<CustomBeatModalProps> = ({
               >
                 {copied ? (
                   <>
-                    <Check className="h-3.5 w-3.5 text-emerald-400" /> Copied Brief!
+                    <Check className="h-3.5 w-3.5 text-[#B9FF38]" /> {isRu ? 'Скопировано!' : 'Copied Brief!'}
                   </>
                 ) : (
                   <>
-                    <Copy className="h-3.5 w-3.5" /> Copy Brief Text
+                    <Copy className="h-3.5 w-3.5" /> {isRu ? 'Скопировать текст брифа' : 'Copy Brief Text'}
                   </>
                 )}
               </button>
@@ -238,10 +265,21 @@ export const CustomBeatModal: React.FC<CustomBeatModalProps> = ({
               </div>
             )}
 
+            <input
+              type="text"
+              name="website"
+              value={honeypot}
+              onChange={(e) => setHoneypot(e.target.value)}
+              tabIndex={-1}
+              autoComplete="off"
+              className="hidden"
+              aria-hidden="true"
+            />
+
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-medium text-zinc-300">
-                  Artist / Stage Name *
+                  {isRu ? 'Имя артиста *' : 'Artist / Stage Name *'}
                 </label>
                 <input
                   required
@@ -252,7 +290,9 @@ export const CustomBeatModal: React.FC<CustomBeatModalProps> = ({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-300">Email *</label>
+                <label className="mb-1 block text-xs font-medium text-zinc-300">
+                  {isRu ? 'Email *' : 'Email *'}
+                </label>
                 <input
                   required
                   type="email"
@@ -267,7 +307,7 @@ export const CustomBeatModal: React.FC<CustomBeatModalProps> = ({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-medium text-zinc-300">
-                  IG / TG Handle
+                  {isRu ? 'Telegram или Instagram' : 'Telegram / Instagram'}
                 </label>
                 <input
                   value={socialHandle}
@@ -278,7 +318,7 @@ export const CustomBeatModal: React.FC<CustomBeatModalProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-zinc-300">
-                  Preferred DM
+                  {isRu ? 'Предпочтительный канал' : 'Preferred DM'}
                 </label>
                 <select
                   value={contactChannel}
@@ -294,33 +334,62 @@ export const CustomBeatModal: React.FC<CustomBeatModalProps> = ({
               </div>
             </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-300">
-                Style / Vibe / Artist Type *
-              </label>
-              <input
-                required
-                value={style}
-                onChange={(e) => setStyle(e.target.value)}
-                placeholder="e.g. Playboi Carti / Ken Carson Rage, Dark Synth, Hard 808s"
-                className={inputClass}
-              />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-300">
+                  {isRu ? 'Жанр *' : 'Genre *'}
+                </label>
+                <input
+                  required
+                  value={genre}
+                  onChange={(e) => setGenre(e.target.value)}
+                  placeholder="Dark Trap / Rage"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-300">BPM</label>
+                <input
+                  value={bpm}
+                  onChange={(e) => setBpm(e.target.value)}
+                  placeholder="e.g. 152"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-300">
+                  {isRu ? 'Настроение' : 'Mood'}
+                </label>
+                <input
+                  value={mood}
+                  onChange={(e) => setMood(e.target.value)}
+                  placeholder="Dark / Aggressive"
+                  className={inputClass}
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-medium text-zinc-300">
-                  BPM / Mood (optional)
+                  {isRu ? 'Бюджет' : 'Budget'}
                 </label>
-                <input
-                  value={bpmMood}
-                  onChange={(e) => setBpmMood(e.target.value)}
-                  placeholder="e.g. 150-160 BPM, Dark / Energetic"
-                  className={inputClass}
-                />
+                <select
+                  value={budget}
+                  onChange={(e) => setBudget(e.target.value)}
+                  className={`${inputClass} cursor-pointer`}
+                >
+                  {BUDGET_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-300">Timeline</label>
+                <label className="mb-1 block text-xs font-medium text-zinc-300">
+                  {isRu ? 'Дедлайн' : 'Deadline'}
+                </label>
                 <select
                   value={deadline}
                   onChange={(e) => setDeadline(e.target.value)}
@@ -337,7 +406,7 @@ export const CustomBeatModal: React.FC<CustomBeatModalProps> = ({
 
             <div>
               <label className="mb-1 block text-xs font-medium text-zinc-300">
-                Reference Tracks (YouTube / Spotify links)
+                {isRu ? 'Ссылки на референсы' : 'Reference Links (YouTube / Spotify)'}
               </label>
               <input
                 value={references}
@@ -348,29 +417,14 @@ export const CustomBeatModal: React.FC<CustomBeatModalProps> = ({
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-300">Budget Range</label>
-              <select
-                value={budget}
-                onChange={(e) => setBudget(e.target.value)}
-                className={`${inputClass} cursor-pointer`}
-              >
-                {BUDGET_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
               <label className="mb-1 block text-xs font-medium text-zinc-300">
-                Extra Notes (instruments, structure, beat switch, etc.)
+                {isRu ? 'Дополнительные пожелания' : 'Additional Notes'}
               </label>
               <textarea
                 rows={2}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Any specific details you want in the beat..."
+                placeholder={isRu ? 'Инструменты, структура, свитч...' : 'Instruments, structure, beat switch...'}
                 className={inputClass}
               />
             </div>
@@ -378,9 +432,15 @@ export const CustomBeatModal: React.FC<CustomBeatModalProps> = ({
             <button
               type="submit"
               disabled={submitting}
-              className="w-full rounded-xl bg-white py-3 text-sm font-bold text-zinc-950 transition-all hover:bg-zinc-200 disabled:opacity-50 cursor-pointer"
+              className="btn-accent w-full rounded-xl py-3 text-sm font-bold disabled:opacity-50 cursor-pointer"
             >
-              {submitting ? 'Sending Custom Brief...' : 'Submit Custom Beat Request'}
+              {submitting
+                ? isRu
+                  ? 'Отправка...'
+                  : 'Sending Custom Brief...'
+                : isRu
+                ? 'Отправить заявку на кастом бит'
+                : 'Submit Custom Beat Request'}
             </button>
           </form>
         )}

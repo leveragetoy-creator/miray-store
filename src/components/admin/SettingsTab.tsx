@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
-import { Bell, Check, Save } from 'lucide-react';
+import { Bell, Check, Disc3, Plus, Save, Trash2 } from 'lucide-react';
 import {
   detectTelegramAdminChat,
   sendTestTelegramAlert,
   updateStoreSettings,
 } from '../../api/client';
-import type { AdminAuthConfig, LicenseTier, StoreSettings } from '../../types/store';
+import type { AdminAuthConfig, LicenseTier, PlacementItem, StoreSettings } from '../../types/store';
 
 interface SettingsTabProps {
   settings: StoreSettings;
@@ -23,6 +23,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   const [form, setForm] = useState<StoreSettings>(settings);
   const [licenseList, setLicenseList] = useState<LicenseTier[]>(licenses);
   const [newPassword, setNewPassword] = useState('');
+
+  // New Placement inputs
+  const [plArtist, setPlArtist] = useState('');
+  const [plTrack, setPlTrack] = useState('');
+  const [plYear, setPlYear] = useState(String(new Date().getFullYear()));
+  const [plUrl, setPlUrl] = useState('');
 
   // SMTP & Telegram OAuth settings
   const [smtpHost, setSmtpHost] = useState(authConfig?.smtpHost || '');
@@ -48,6 +54,31 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     setLicenseList((prev) =>
       prev.map((l) => (l.key === key ? { ...l, [field]: val } : l))
     );
+  };
+
+  const handleAddPlacement = () => {
+    if (!plArtist.trim() || !plTrack.trim()) return;
+    const item: PlacementItem = {
+      id: `pl-${Date.now()}`,
+      artist: plArtist.trim(),
+      trackTitle: plTrack.trim(),
+      year: plYear.trim(),
+      url: plUrl.trim() || undefined,
+    };
+    setForm((prev) => ({
+      ...prev,
+      placements: [...(prev.placements || []), item],
+    }));
+    setPlArtist('');
+    setPlTrack('');
+    setPlUrl('');
+  };
+
+  const handleRemovePlacement = (id: string) => {
+    setForm((prev) => ({
+      ...prev,
+      placements: (prev.placements || []).filter((p) => p.id !== id),
+    }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -83,12 +114,13 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   };
 
   const inputClass =
-    'w-full rounded-xl border border-white/10 bg-black/45 px-3 py-2 text-sm text-white outline-none focus:border-white/40';
+    'w-full rounded-xl border border-white/10 bg-black/45 px-3 py-2 text-sm text-white outline-none focus:border-[#B9FF38]/45';
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
-      <div className="rounded-3xl border border-white/10 bg-[#101013] p-6 space-y-4">
-        <h3 className="font-display text-lg font-bold text-white">Storefront Branding</h3>
+      {/* Storefront Branding & Visibility */}
+      <div className="rounded-3xl border border-white/[0.08] bg-[#101014] p-6 space-y-4">
+        <h3 className="font-display text-lg font-bold text-white">Storefront Branding &amp; Visibility</h3>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div>
@@ -131,23 +163,37 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
         <div>
           <label className="mb-1 block text-xs font-medium text-zinc-300">
-            Top Announcement Bar (optional)
+            About Producer (shown in About MIRAY section)
           </label>
-          <input
-            value={form.heroAnnouncement}
-            onChange={(e) => setForm({ ...form, heroAnnouncement: e.target.value })}
+          <textarea
+            rows={3}
+            value={form.aboutProducer || form.bio || ''}
+            onChange={(e) => setForm({ ...form, aboutProducer: e.target.value, bio: e.target.value })}
             className={inputClass}
           />
         </div>
 
-        <div>
-          <label className="mb-1 block text-xs font-medium text-zinc-300">Producer Bio</label>
-          <textarea
-            rows={2}
-            value={form.bio}
-            onChange={(e) => setForm({ ...form, bio: e.target.value })}
-            className={inputClass}
-          />
+        {/* Display toggles */}
+        <div className="flex flex-wrap items-center gap-5 rounded-2xl border border-white/10 bg-black/30 px-4 py-3">
+          <label className="inline-flex items-center gap-2 text-xs text-zinc-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(form.showPublicPlays)}
+              onChange={(e) => setForm({ ...form, showPublicPlays: e.target.checked })}
+              className="accent-[#B9FF38]"
+            />
+            Show Public Total Plays Counter on Homepage
+          </label>
+
+          <label className="inline-flex items-center gap-2 text-xs text-zinc-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.showSpotlight !== false}
+              onChange={(e) => setForm({ ...form, showSpotlight: e.target.checked })}
+              className="accent-[#B9FF38]"
+            />
+            Show Spotlight Selection Section
+          </label>
         </div>
 
         <div>
@@ -164,11 +210,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         </div>
       </div>
 
-      {/* Socials & Payments */}
-      <div className="rounded-3xl border border-white/10 bg-[#101013] p-6 space-y-4">
-        <h3 className="font-display text-lg font-bold text-white">Direct Order Channels &amp; PayPal</h3>
+      {/* Social Links & Payments */}
+      <div className="rounded-3xl border border-white/[0.08] bg-[#101014] p-6 space-y-4">
+        <h3 className="font-display text-lg font-bold text-white">Social Channels &amp; Payment</h3>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <label className="mb-1 block text-xs font-medium text-zinc-300">
               Telegram Handle (without @)
@@ -199,13 +245,31 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             />
           </div>
           <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-300">YouTube URL (optional)</label>
+            <input
+              value={form.youtubeUrl || ''}
+              onChange={(e) => setForm({ ...form, youtubeUrl: e.target.value })}
+              placeholder="https://youtube.com/@miray"
+              className={inputClass}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-300">SoundCloud URL (optional)</label>
+            <input
+              value={form.soundcloudUrl || ''}
+              onChange={(e) => setForm({ ...form, soundcloudUrl: e.target.value })}
+              placeholder="https://soundcloud.com/miray"
+              className={inputClass}
+            />
+          </div>
+          <div>
             <label className="mb-1 block text-xs font-medium text-zinc-300">
-              PayPal.me URL (optional — leave blank if you take payments via DM / exchanger)
+              PayPal.me URL (optional)
             </label>
             <input
               value={form.paypalMeUrl}
               onChange={(e) => setForm({ ...form, paypalMeUrl: e.target.value })}
-              placeholder="Leave blank for direct DM / exchanger checkout"
+              placeholder="Leave blank for DM checkout"
               className={inputClass}
             />
           </div>
@@ -213,37 +277,103 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
         <div>
           <label className="mb-1 block text-xs font-medium text-zinc-300">
-            Post-Order Payment Instructions (shown to artists after clicking Place Order)
+            Post-Order Payment Instructions
           </label>
           <textarea
             rows={2}
             value={form.paymentInstructions || ''}
             onChange={(e) => setForm({ ...form, paymentInstructions: e.target.value })}
-            placeholder="Message me on Telegram or IG DM with your Order ID to receive current PayPal / Cash App / Apple Pay / Crypto payment details..."
             className={inputClass}
           />
         </div>
       </div>
 
-      {/* Email Verification SMTP + Telegram OAuth */}
-      <div className="rounded-3xl border border-white/10 bg-[#101013] p-6 space-y-5">
+      {/* Real Placements Manager */}
+      <div className="rounded-3xl border border-white/[0.08] bg-[#101014] p-6 space-y-4">
         <div>
-          <h3 className="font-display text-lg font-bold text-white">
-            Auth &amp; Verification Integrations (SMTP / Telegram)
+          <h3 className="font-display text-lg font-bold text-white flex items-center gap-2">
+            <Disc3 className="h-4 w-4 text-[#B9FF38]" /> Official Placements (Hidden When Empty)
           </h3>
           <p className="mt-1 text-xs text-zinc-400">
-            Configure SMTP (e.g. Gmail App Password) to send real 5-digit email codes, and add Telegram Bot credentials for one-click Telegram login.
+            Add only real released tracks. The Placements section stays hidden on the storefront if this list is empty.
           </p>
         </div>
 
-        {/* SMTP & HTTPS Relay */}
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4">
+          <input
+            value={plArtist}
+            onChange={(e) => setPlArtist(e.target.value)}
+            placeholder="Artist Name"
+            className={inputClass}
+          />
+          <input
+            value={plTrack}
+            onChange={(e) => setPlTrack(e.target.value)}
+            placeholder="Track Title"
+            className={inputClass}
+          />
+          <input
+            value={plYear}
+            onChange={(e) => setPlYear(e.target.value)}
+            placeholder="Year"
+            className={`${inputClass} font-mono-tech`}
+          />
+          <div className="flex gap-2">
+            <input
+              value={plUrl}
+              onChange={(e) => setPlUrl(e.target.value)}
+              placeholder="Spotify / YouTube URL"
+              className={inputClass}
+            />
+            <button
+              type="button"
+              onClick={handleAddPlacement}
+              className="btn-accent shrink-0 rounded-xl px-3.5 text-xs font-bold cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {(form.placements || []).length > 0 && (
+          <div className="space-y-2">
+            {(form.placements || []).map((pl) => (
+              <div
+                key={pl.id}
+                className="flex items-center justify-between rounded-xl border border-white/10 bg-black/35 px-3.5 py-2.5 text-xs"
+              >
+                <div>
+                  <span className="font-semibold text-white">{pl.trackTitle}</span>{' '}
+                  <span className="text-zinc-400">— {pl.artist} ({pl.year})</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleRemovePlacement(pl.id)}
+                  className="text-zinc-500 hover:text-rose-400 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Email Verification SMTP + Telegram OAuth */}
+      <div className="rounded-3xl border border-white/[0.08] bg-[#101014] p-6 space-y-5">
+        <div>
+          <h3 className="font-display text-lg font-bold text-white">
+            Auth &amp; Notification Integrations (SMTP / Telegram)
+          </h3>
+        </div>
+
         <div className="space-y-3 border-t border-white/10 pt-4">
           <p className="font-mono-tech text-xs text-zinc-300 uppercase">
-            Email Delivery (HTTPS Webhook for Render Free / or SMTP)
+            Email Delivery (HTTPS Webhook / SMTP)
           </p>
           <div>
             <label className="mb-1 block text-xs font-medium text-zinc-300">
-              HTTPS Email Webhook URL (Recommended on Render Free — bypasses port 465 block)
+              HTTPS Email Webhook URL (Recommended on Render Free)
             </label>
             <input
               value={emailWebhookUrl}
@@ -255,99 +385,49 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label className="mb-1 block text-xs font-medium text-zinc-300">SMTP Host</label>
-              <input
-                value={smtpHost}
-                onChange={(e) => setSmtpHost(e.target.value)}
-                placeholder="smtp.gmail.com"
-                className={inputClass}
-              />
+              <input value={smtpHost} onChange={(e) => setSmtpHost(e.target.value)} placeholder="smtp.gmail.com" className={inputClass} />
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-zinc-300">SMTP Port</label>
-              <input
-                type="number"
-                value={smtpPort}
-                onChange={(e) => setSmtpPort(e.target.value)}
-                placeholder="465"
-                className={`${inputClass} font-mono-tech`}
-              />
+              <input type="number" value={smtpPort} onChange={(e) => setSmtpPort(e.target.value)} className={`${inputClass} font-mono-tech`} />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-300">From Header (optional)</label>
-              <input
-                value={smtpFrom}
-                onChange={(e) => setSmtpFrom(e.target.value)}
-                placeholder="MIRAY STORE <you@gmail.com>"
-                className={inputClass}
-              />
+              <label className="mb-1 block text-xs font-medium text-zinc-300">From Header</label>
+              <input value={smtpFrom} onChange={(e) => setSmtpFrom(e.target.value)} className={inputClass} />
             </div>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-300">SMTP Username / Email</label>
-              <input
-                value={smtpUser}
-                onChange={(e) => setSmtpUser(e.target.value)}
-                placeholder="yourname@gmail.com"
-                className={inputClass}
-              />
+              <label className="mb-1 block text-xs font-medium text-zinc-300">SMTP Username</label>
+              <input value={smtpUser} onChange={(e) => setSmtpUser(e.target.value)} className={inputClass} />
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-zinc-300">
-                SMTP Password / App Password {authConfig?.smtpPassSet ? '(saved)' : ''}
+                SMTP Password {authConfig?.smtpPassSet ? '(saved)' : ''}
               </label>
-              <input
-                type="password"
-                value={smtpPass}
-                onChange={(e) => setSmtpPass(e.target.value)}
-                placeholder={authConfig?.smtpPassSet ? 'Leave blank to keep saved' : 'App password'}
-                className={inputClass}
-              />
+              <input type="password" value={smtpPass} onChange={(e) => setSmtpPass(e.target.value)} placeholder={authConfig?.smtpPassSet ? 'Leave blank to keep saved' : 'App password'} className={inputClass} />
             </div>
           </div>
         </div>
 
-        {/* Telegram Login & Order Alerts */}
         <div className="space-y-3 border-t border-white/10 pt-4">
           <p className="font-mono-tech text-xs text-zinc-300 uppercase">
-            Telegram Login &amp; Instant Order Alerts (@BotFather)
+            Telegram Login &amp; Order Alerts (@BotFather)
           </p>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-300">
-                Bot Username (without @)
-              </label>
-              <input
-                value={tgBotUsername}
-                onChange={(e) => setTgBotUsername(e.target.value)}
-                placeholder="miray_store_bot"
-                className={inputClass}
-              />
+              <label className="mb-1 block text-xs font-medium text-zinc-300">Bot Username</label>
+              <input value={tgBotUsername} onChange={(e) => setTgBotUsername(e.target.value)} className={inputClass} />
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-zinc-300">
                 Bot Token {authConfig?.telegramBotTokenSet ? '(saved)' : ''}
               </label>
-              <input
-                type="password"
-                value={tgBotToken}
-                onChange={(e) => setTgBotToken(e.target.value)}
-                placeholder={
-                  authConfig?.telegramBotTokenSet ? 'Leave blank to keep saved' : '123456:ABC-DEF...'
-                }
-                className={inputClass}
-              />
+              <input type="password" value={tgBotToken} onChange={(e) => setTgBotToken(e.target.value)} placeholder={authConfig?.telegramBotTokenSet ? 'Leave blank to keep saved' : 'Token'} className={inputClass} />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-300">
-                Producer Alert Chat ID
-              </label>
-              <input
-                value={tgAdminChatId}
-                onChange={(e) => setTgAdminChatId(e.target.value)}
-                placeholder="Click Detect after /start in bot"
-                className={`${inputClass} font-mono-tech`}
-              />
+              <label className="mb-1 block text-xs font-medium text-zinc-300">Producer Alert Chat ID</label>
+              <input value={tgAdminChatId} onChange={(e) => setTgAdminChatId(e.target.value)} className={`${inputClass} font-mono-tech`} />
             </div>
           </div>
 
@@ -361,9 +441,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 try {
                   const res = await detectTelegramAdminChat();
                   setTgAdminChatId(res.chatId);
-                  setTgStatusMsg(
-                    `Connected! Chat ID ${res.chatId} (${res.username || 'you'}) saved & test alert sent.`
-                  );
+                  setTgStatusMsg(`Connected! Chat ID ${res.chatId} saved & test alert sent.`);
                   onSaved();
                 } catch (err) {
                   setTgStatusMsg(err instanceof Error ? err.message : 'Detection failed.');
@@ -384,7 +462,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 setTgStatusMsg(null);
                 try {
                   await sendTestTelegramAlert();
-                  setTgStatusMsg('Test Telegram alert sent! Check your bot chat.');
+                  setTgStatusMsg('Test Telegram alert sent!');
                 } catch (err) {
                   setTgStatusMsg(err instanceof Error ? err.message : 'Test failed.');
                 } finally {
@@ -405,55 +483,32 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         </div>
       </div>
 
-      {/* Full License Tiers & Contract Terms Editor */}
-      <div className="rounded-3xl border border-white/10 bg-[#101013] p-6 space-y-5">
-        <div>
-          <h3 className="font-display text-lg font-bold text-white">
-            License Tiers, Prices &amp; PDF Contract Terms
-          </h3>
-          <p className="mt-1 text-xs text-zinc-400">
-            Changes here update both the storefront pricing cards and the generated PDF license agreements automatically.
-          </p>
-        </div>
+      {/* License Tiers Editor */}
+      <div className="rounded-3xl border border-white/[0.08] bg-[#101014] p-6 space-y-5">
+        <h3 className="font-display text-lg font-bold text-white">
+          License Tiers, Prices &amp; PDF Contract Terms
+        </h3>
 
         <div className="space-y-4">
           {licenseList.map((tier) => (
-            <div
-              key={tier.key}
-              className="rounded-2xl border border-white/10 bg-black/35 p-4 space-y-3"
-            >
+            <div key={tier.key} className="rounded-2xl border border-white/10 bg-black/35 p-4 space-y-3">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-zinc-400">
-                    Tier Name ({tier.key.toUpperCase()})
-                  </label>
-                  <input
-                    value={tier.name}
-                    onChange={(e) => handleLicenseFieldChange(tier.key, 'name', e.target.value)}
-                    className={inputClass}
-                  />
+                  <label className="mb-1 block text-[11px] text-zinc-400">Tier Name ({tier.key.toUpperCase()})</label>
+                  <input value={tier.name} onChange={(e) => handleLicenseFieldChange(tier.key, 'name', e.target.value)} className={inputClass} />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-zinc-400">Badge</label>
-                  <input
-                    value={tier.badge}
-                    onChange={(e) => handleLicenseFieldChange(tier.key, 'badge', e.target.value)}
-                    className={inputClass}
-                  />
+                  <label className="mb-1 block text-[11px] text-zinc-400">Badge</label>
+                  <input value={tier.badge} onChange={(e) => handleLicenseFieldChange(tier.key, 'badge', e.target.value)} className={inputClass} />
                 </div>
                 {tier.key !== 'exclusive' ? (
                   <div>
-                    <label className="mb-1 block text-[11px] font-medium text-zinc-400">
-                      Default Price (USD)
-                    </label>
+                    <label className="mb-1 block text-[11px] text-zinc-400">Default Price (USD)</label>
                     <input
                       type="number"
                       step="0.01"
                       value={tier.price ?? 0}
-                      onChange={(e) => {
-                        const n = Number(e.target.value);
-                        handleLicenseFieldChange(tier.key, 'price', Number.isFinite(n) ? n : 0);
-                      }}
+                      onChange={(e) => handleLicenseFieldChange(tier.key, 'price', Number(e.target.value) || 0)}
                       className={`${inputClass} font-mono-tech`}
                     />
                   </div>
@@ -463,58 +518,8 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   </div>
                 )}
               </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <div>
-                  <label className="mb-1 block text-[11px] font-medium text-zinc-400">Format</label>
-                  <input
-                    value={tier.format}
-                    onChange={(e) => handleLicenseFieldChange(tier.key, 'format', e.target.value)}
-                    className={inputClass}
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[11px] font-medium text-zinc-400">
-                    Streams Cap
-                  </label>
-                  <input
-                    value={tier.streamsCap}
-                    onChange={(e) =>
-                      handleLicenseFieldChange(tier.key, 'streamsCap', e.target.value)
-                    }
-                    className={inputClass}
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[11px] font-medium text-zinc-400">
-                    Music Videos
-                  </label>
-                  <input
-                    value={tier.musicVideos}
-                    onChange={(e) =>
-                      handleLicenseFieldChange(tier.key, 'musicVideos', e.target.value)
-                    }
-                    className={inputClass}
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[11px] font-medium text-zinc-400">
-                    Radio / Live Rights
-                  </label>
-                  <input
-                    value={tier.radioRights}
-                    onChange={(e) =>
-                      handleLicenseFieldChange(tier.key, 'radioRights', e.target.value)
-                    }
-                    className={inputClass}
-                  />
-                </div>
-              </div>
-
               <div>
-                <label className="mb-1 block text-[11px] font-medium text-zinc-400">
-                  Bullet Features (one per line)
-                </label>
+                <label className="mb-1 block text-[11px] text-zinc-400">Features (one per line)</label>
                 <textarea
                   rows={2}
                   value={tier.features.join('\n')}
@@ -522,10 +527,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                     handleLicenseFieldChange(
                       tier.key,
                       'features',
-                      e.target.value
-                        .split('\n')
-                        .map((s) => s.trim())
-                        .filter(Boolean)
+                      e.target.value.split('\n').map((s) => s.trim()).filter(Boolean)
                     )
                   }
                   className={inputClass}
@@ -539,11 +541,11 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       <button
         type="submit"
         disabled={saving}
-        className="inline-flex items-center gap-2 rounded-xl bg-white px-6 py-3 text-sm font-bold text-zinc-950 hover:bg-zinc-200 cursor-pointer"
+        className="btn-accent inline-flex items-center gap-2 rounded-xl px-6 py-3 text-sm font-bold cursor-pointer"
       >
         {savedNotice ? (
           <>
-            <Check className="h-4 w-4 text-emerald-600" /> Settings Saved!
+            <Check className="h-4 w-4" /> Settings Saved!
           </>
         ) : (
           <>
