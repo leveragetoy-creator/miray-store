@@ -1,10 +1,44 @@
 export type LicenseKey = 'mp3' | 'wav' | 'stems' | 'unlimited' | 'exclusive';
 
-export type BulkDealType = 'NONE' | 'BOGO' | 'BUY2GET1' | 'BUY3GET2';
+export type BulkDealType = 'NONE' | 'BOGO' | 'BUY2GET1' | 'BUY3GET2' | 'CUSTOM_BUNDLE' | 'PERCENT' | 'FIXED';
 
 export type BeatStatus = 'active' | 'sold' | 'draft' | 'archived';
 
-export type OrderStatus = 'new' | 'negotiating' | 'paid' | 'delivered';
+export type OrderStatus =
+  | 'new'
+  | 'pending'
+  | 'negotiating'
+  | 'paid'
+  | 'delivered'
+  | 'failed'
+  | 'cancelled'
+  | 'refunded';
+
+export interface PaymentProviderInfo {
+  id: 'stripe' | 'yookassa' | 'paypal' | 'sandbox' | 'manual';
+  name: string;
+  mode: 'test' | 'live';
+  available: boolean;
+}
+
+export interface PaymentProvidersSummary {
+  providers: PaymentProviderInfo[];
+  onlineAvailable: boolean;
+  stripeReady: boolean;
+  yookassaReady: boolean;
+  paypalReady: boolean;
+  sandboxReady: boolean;
+}
+
+export interface DemoLead {
+  id: string;
+  artistName?: string;
+  email: string;
+  beatId: string;
+  beatTitle: string;
+  marketingOptIn: boolean;
+  createdAt: string;
+}
 
 export interface User {
   id: string;
@@ -103,6 +137,16 @@ export interface LicenseTier {
 export interface DealConfig {
   type: BulkDealType;
   active: boolean;
+  title?: string;
+  bannerTextEn?: string;
+  bannerTextRu?: string;
+  showBanner?: boolean;
+  buyCount?: number;
+  freeCount?: number;
+  value?: number;
+  repeatable?: boolean;
+  stackWithPromo?: boolean;
+  newBuyersOnly?: boolean;
   startDate: string | null;
   endDate: string | null;
   minSubtotal: number;
@@ -138,6 +182,8 @@ export interface StoreSettings {
   dealConfig?: DealConfig;
   showPublicPlays?: boolean;
   showSpotlight?: boolean;
+  heroAnimationEnabled?: boolean;
+  paymentSandboxEnabled?: boolean;
   featuredBeatId?: string;
   spotlightBeatIds?: string[];
   placements?: PlacementItem[];
@@ -148,6 +194,7 @@ export interface StoreData {
   settings: StoreSettings;
   contactsUnlocked?: boolean;
   authProviders?: AuthProvidersInfo;
+  paymentProviders?: PaymentProvidersSummary;
   licenses: LicenseTier[];
   beats: Beat[];
 }
@@ -266,7 +313,11 @@ export interface AdminAnalytics {
   totalLikes: number;
   totalCartAdds: number;
   uniqueListenersTotal?: number;
+  visitorsTotal?: number;
+  checkoutStartsTotal?: number;
   freeDownloadsTotal?: number;
+  promoUsageTotal?: number;
+  revenueByLicense?: Record<LicenseKey, number>;
   totalOrders: number;
   paidOrdersCount: number;
   customInquiriesCount: number;
@@ -281,7 +332,10 @@ export interface AdminStats {
   totalLikes?: number;
   totalCartAdds?: number;
   uniqueListenersTotal?: number;
+  visitorsTotal?: number;
+  checkoutStartsTotal?: number;
   freeDownloadsTotal?: number;
+  promoUsageTotal?: number;
   newOrdersCount: number;
   exclusiveOffersCount: number;
   customInquiriesCount?: number;
@@ -294,6 +348,7 @@ export interface AdminOverviewData extends StoreData {
   orders: Order[];
   users?: User[];
   promoCodes?: PromoCode[];
+  demoLeads?: DemoLead[];
   demoLeadsCount?: number;
   authConfig?: AdminAuthConfig;
   stats: AdminStats;

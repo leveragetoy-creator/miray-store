@@ -1,6 +1,11 @@
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { RotateCcw, SearchX } from 'lucide-react';
-import { fetchStoreData } from './api/client';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Heart, RotateCcw, SearchX, Tag, X } from 'lucide-react';
+import {
+  fetchPopularSearches,
+  fetchStoreData,
+  recordSearchTerm,
+  recordStoreVisit,
+} from './api/client';
 import { AccountModal } from './components/AccountModal';
 import { AuthModal } from './components/AuthModal';
 import { BeatCard } from './components/BeatCard';
@@ -8,6 +13,7 @@ import { BeatDetailPage } from './components/BeatDetailPage';
 import { BeatRow } from './components/BeatRow';
 import { CartDrawer } from './components/CartDrawer';
 import { CatalogSkeleton } from './components/CatalogSkeleton';
+import { CheckoutPage } from './components/CheckoutPages';
 import { CustomBeatModal } from './components/CustomBeatModal';
 import { FilterBar, type SortBy, type ViewMode } from './components/FilterBar';
 import { FreeDemoModal } from './components/FreeDemoModal';
@@ -17,28 +23,47 @@ import { LicenseSection } from './components/LicenseSection';
 import { MobileFullPlayer } from './components/MobileFullPlayer';
 import { Navbar } from './components/Navbar';
 import { NotFoundPage } from './components/NotFoundPage';
+import { PromoBanner } from './components/PromoBanner';
 import { StickyPlayer } from './components/StickyPlayer';
 import { StorefrontSections } from './components/StorefrontSections';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { CartProvider } from './context/CartContext';
+import { CartProvider, useCart } from './context/CartContext';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { PlayerProvider, usePlayer } from './context/PlayerContext';
 import { ToastProvider } from './context/ToastContext';
 import type { Beat, StoreData } from './types/store';
 import { matchesSmartSearch } from './utils/beatSearch';
+import { formatMoney } from './utils/cartDeals';
 
 const AdminPanel = lazy(() =>
   import('./components/admin/AdminPanel').then((m) => ({ default: m.AdminPanel }))
 );
 
+const RECENT_SEARCH_KEY = 'miray_recent_searches_v1';
+
+function readRecentSearches(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_SEARCH_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string').slice(0, 6) : [];
+  } catch {
+    return [];
+  }
+}
+
 function parseRoute(pathname: string):
   | { type: 'home' }
   | { type: 'admin' }
   | { type: 'beat'; slug: string }
+  | { type: 'checkout'; mode: 'success' | 'cancel' | 'sandbox' }
   | { type: 'not_found' } {
   const clean = pathname.replace(/\/+$/, '') || '/';
   if (clean === '/') return { type: 'home' };
   if (clean === '/admin') return { type: 'admin' };
+  if (clean === '/checkout/success') return { type: 'checkout', mode: 'success' };
+  if (clean === '/checkout/cancel') return { type: 'checkout', mode: 'cancel' };
+  if (clean === '/checkout/sandbox') return { type: 'checkout', mode: 'sandbox' };
   if (clean.startsWith('/beats/')) {
     const slug = decodeURIComponent(clean.slice('/beats/'.length));
     if (slug && !slug.includes('/')) return { type: 'beat', slug };
@@ -66,6 +91,7 @@ function readInitialFilters() {
 const BeatStoreApp: React.FC = () => {
   const { user, favoriteBeatIds, logout } = useAuth();
   const { currentBeat } = usePlayer();
+  const { globalLicense, clearGlobalLicense } = useCart();
   const { t } = useLanguage();
 
   const [store, setStore] = useState<StoreData | null>(null);
@@ -76,6 +102,9 @@ const BeatStoreApp: React.FC = () => {
   const initial = useMemo(() => readInitialFilters(), []);
   const [searchInput, setSearchInput] = useState(initial.q);
   const [debouncedQuery, setDebouncedQuery] = useState(initial.q);
+  const [recentSearches, setRecentSearches] = useState<string[]>(readRecentSearches);
+  const [popularSearches, setPopularSearches] = useState<string[]>([]);
+
   const [selectedGenre, setSelectedGenre] = useState(initial.genre);
   const [selectedKey, setSelectedKey] = useState(initial.key);
   const [selectedMood, setSelectedMood] = useState(initial.mood);
@@ -87,6 +116,9 @@ const BeatStoreApp: React.FC = () => {
   const [favoritesOnly, setFavoritesOnly] = useState(initial.saved);
   const [viewMode, setViewMode] = useState<ViewMode>('hybrid');
 
+  // Preserve catalog scroll position when opening/returning from /beats/:slug
+  const savedHomeScrollRef = useRef<number>(0);
+
   // Modals
   const [licenseModalBeat, setLicenseModalBeat] = useState<Beat | null>(null);
   const [licenseModalTab, setLicenseModalTab] = useState<'lease' | 'exclusive'>('lease');
@@ -96,18 +128,42 @@ const BeatStoreApp: React.FC = () => {
 
   const route = useMemo(() => parseRoute(pathname), [pathname]);
 
-  const navigate = useCallback((to: string) => {
-    if (window.location.pathname !== to) {
+  const navigate = useCallback((to: string, { restoreScroll = false } = {}) => {
+    const cleanPath = to.split('?')[0] || '/';
+    if (window.location.pathname === '/' && cleanPath !== '/') {
+      savedHomeScrollRef.current = window.scrollY;
+    }
+    if (`${window.location.pathname}${window.location.search}` !== to) {
       window.history.pushState({}, '', to);
     }
-    setPathname(to);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setPathname(cleanPath);
+    if (restoreScroll && cleanPath === '/') {
+      const targetY = savedHomeScrollRef.current;
+      requestAnimationFrame(() => {
+        window.scrollTo({ top: targetY, behavior: 'auto' });
+      });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   }, []);
 
   useEffect(() => {
-    const onPopState = () => setPathname(window.location.pathname);
+    const onPopState = () => {
+      const nextPath = window.location.pathname;
+      setPathname(nextPath);
+      if (nextPath === '/' && savedHomeScrollRef.current > 0) {
+        const y = savedHomeScrollRef.current;
+        requestAnimationFrame(() => window.scrollTo({ top: y, behavior: 'auto' }));
+      }
+    };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // Privacy-safe visit ping + real popular search terms
+  useEffect(() => {
+    recordStoreVisit();
+    fetchPopularSearches().then(setPopularSearches);
   }, []);
 
   // Debounce search input (160ms)
@@ -117,6 +173,30 @@ const BeatStoreApp: React.FC = () => {
     }, 160);
     return () => window.clearTimeout(timer);
   }, [searchInput]);
+
+  const commitSearch = useCallback((term: string) => {
+    const clean = term.trim();
+    if (clean.length < 2) return;
+    recordSearchTerm(clean);
+    setRecentSearches((prev) => {
+      const next = [clean, ...prev.filter((x) => x.toLowerCase() !== clean.toLowerCase())].slice(0, 6);
+      try {
+        localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const clearRecentSearches = useCallback(() => {
+    setRecentSearches([]);
+    try {
+      localStorage.removeItem(RECENT_SEARCH_KEY);
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const loadStore = useCallback(async () => {
     try {
@@ -134,7 +214,7 @@ const BeatStoreApp: React.FC = () => {
     loadStore();
   }, [loadStore, user?.id]);
 
-  // Support legacy /?beat=<id> share links by redirecting to /beats/<slug>
+  // Support legacy /?beat=<id> share links
   useEffect(() => {
     if (!store || !initial.legacyBeat) return;
     const target = store.beats.find(
@@ -166,9 +246,13 @@ const BeatStoreApp: React.FC = () => {
   }, [visibleBeats]);
 
   const effectiveBpmMin =
-    bpmMinOverride !== null ? Math.max(bpmBounds.min, Math.min(bpmMinOverride, bpmBounds.max)) : bpmBounds.min;
+    bpmMinOverride !== null
+      ? Math.max(bpmBounds.min, Math.min(bpmMinOverride, bpmBounds.max))
+      : bpmBounds.min;
   const effectiveBpmMax =
-    bpmMaxOverride !== null ? Math.max(effectiveBpmMin, Math.min(bpmMaxOverride, bpmBounds.max)) : bpmBounds.max;
+    bpmMaxOverride !== null
+      ? Math.max(effectiveBpmMin, Math.min(bpmMaxOverride, bpmBounds.max))
+      : bpmBounds.max;
 
   // Sync filters to URL on homepage
   useEffect(() => {
@@ -232,7 +316,7 @@ const BeatStoreApp: React.FC = () => {
       if (beat.bpm < effectiveBpmMin || beat.bpm > effectiveBpmMax) return false;
 
       if (activeTag) {
-        const hasTag = beat.tags.some((t) => t.toLowerCase() === activeTag.toLowerCase());
+        const hasTag = beat.tags.some((tg) => tg.toLowerCase() === activeTag.toLowerCase());
         if (!hasTag) return false;
       }
 
@@ -281,7 +365,7 @@ const BeatStoreApp: React.FC = () => {
     return (curated.length > 0 ? curated : visibleBeats).slice(0, 4);
   }, [visibleBeats, store?.settings.showSpotlight]);
 
-  const hasActiveFilters = Boolean(
+  const hasNonFavoriteFilters = Boolean(
     searchInput.trim() ||
       selectedGenre !== 'All' ||
       selectedKey !== 'All' ||
@@ -289,9 +373,11 @@ const BeatStoreApp: React.FC = () => {
       maxPrice > 0 ||
       effectiveBpmMin > bpmBounds.min ||
       effectiveBpmMax < bpmBounds.max ||
-      activeTag ||
-      favoritesOnly
+      activeTag
   );
+
+  const hasActiveFilters = hasNonFavoriteFilters || favoritesOnly;
+  const isEmptyFavoritesView = favoritesOnly && !hasNonFavoriteFilters && filteredBeats.length === 0;
 
   const resetAllFilters = () => {
     setSearchInput('');
@@ -307,9 +393,9 @@ const BeatStoreApp: React.FC = () => {
     setSortBy('newest');
   };
 
-  const openLicenseModal = (beat: Beat, tab: 'lease' | 'exclusive' = 'lease') => {
+  const openLicenseModal = (beat: Beat, tab?: 'lease' | 'exclusive') => {
     setLicenseModalBeat(beat);
-    setLicenseModalTab(tab);
+    setLicenseModalTab(tab || (globalLicense === 'exclusive' ? 'exclusive' : 'lease'));
   };
 
   const handleOpenBeatPage = (beat: Beat) => {
@@ -322,7 +408,7 @@ const BeatStoreApp: React.FC = () => {
       navigate('/');
     }
     setTimeout(() => {
-      document.getElementById('catalog')?.scrollIntoView({ behavior: 'smooth' });
+      document.getElementById('full-catalog-list')?.scrollIntoView({ behavior: 'smooth' });
     }, 60);
   };
 
@@ -344,7 +430,11 @@ const BeatStoreApp: React.FC = () => {
     );
   }, [route, store, visibleBeats]);
 
-  // Update document title dynamically for SPA route navigation
+  const activeGlobalLicenseTier = useMemo(() => {
+    if (!globalLicense || !store) return null;
+    return store.licenses.find((l) => l.key === globalLicense) || null;
+  }, [globalLicense, store]);
+
   useEffect(() => {
     if (!store) return;
     if (route.type === 'beat' && activeDetailBeat) {
@@ -383,11 +473,14 @@ const BeatStoreApp: React.FC = () => {
 
   return (
     <div className={`min-h-screen bg-[#070709] text-zinc-100 ${currentBeat ? 'pb-24' : 'pb-6'}`}>
+      {/* Active Promotion Banner above Navbar (auto-hidden unless real promo is active) */}
+      {route.type !== 'admin' && <PromoBanner dealConfig={store.settings.dealConfig} />}
+
       <Navbar
         settings={store.settings}
         licenses={store.licenses}
         isAdminRoute={route.type === 'admin'}
-        onNavigate={navigate}
+        onNavigate={(to) => navigate(to)}
         onOpenAccount={() => setAccountModalOpen(true)}
         onOpenCustomBeat={() => setCustomBeatOpen(true)}
       />
@@ -402,16 +495,18 @@ const BeatStoreApp: React.FC = () => {
         >
           <AdminPanel onStoreUpdated={loadStore} />
         </Suspense>
+      ) : route.type === 'checkout' ? (
+        <CheckoutPage mode={route.mode} onNavigate={(to) => navigate(to)} />
       ) : route.type === 'beat' ? (
         <BeatDetailPage
           beat={activeDetailBeat}
           allBeats={visibleBeats}
           licenses={store.licenses}
           settings={store.settings}
-          onBack={() => navigate('/')}
+          onBack={() => navigate('/', { restoreScroll: true })}
           onSelectBeat={handleOpenBeatPage}
           onSelectTag={handleSelectTag}
-          onOpenLicenseModal={(beat) => openLicenseModal(beat, 'lease')}
+          onOpenLicenseModal={(beat) => openLicenseModal(beat)}
           onOpenFreeDemo={(beat) => setFreeDemoBeat(beat)}
           onLikesChanged={handleLikesChanged}
         />
@@ -424,19 +519,23 @@ const BeatStoreApp: React.FC = () => {
             beats={visibleBeats}
             spotlightBeat={heroFeaturedBeat}
             searchQuery={searchInput}
+            recentSearches={recentSearches}
+            popularSearches={popularSearches}
             selectedGenre={selectedGenre}
             onSearchChange={setSearchInput}
+            onCommitSearch={commitSearch}
+            onClearRecentSearches={clearRecentSearches}
             onSelectGenre={(g) => {
               setSelectedGenre(g);
-              document.getElementById('catalog')?.scrollIntoView({ behavior: 'smooth' });
+              document.getElementById('full-catalog-list')?.scrollIntoView({ behavior: 'smooth' });
             }}
-            onOpenLicenseModal={(beat) => openLicenseModal(beat, 'lease')}
+            onOpenLicenseModal={(beat) => openLicenseModal(beat)}
             onOpenCustomBeat={() => setCustomBeatOpen(true)}
             onOpenBeatPage={handleOpenBeatPage}
           />
 
           <main id="catalog" className="mx-auto max-w-7xl px-4 py-8 sm:py-10 sm:px-6 lg:px-8">
-            {/* Spotlight Selection — Horizontal Carousel on Mobile, 4-col Grid on Desktop */}
+            {/* Spotlight Selection */}
             {viewMode === 'hybrid' && !hasActiveFilters && spotlightBeats.length > 0 && (
               <section className="mb-8 sm:mb-10">
                 <div className="mb-3.5 flex items-end justify-between">
@@ -469,7 +568,7 @@ const BeatStoreApp: React.FC = () => {
                         beat={beat}
                         queue={visibleBeats}
                         onSelectTag={handleSelectTag}
-                        onOpenLicenseModal={(b) => openLicenseModal(b, 'lease')}
+                        onOpenLicenseModal={(b) => openLicenseModal(b)}
                         onOpenBeatPage={handleOpenBeatPage}
                         onOpenFreeDemo={(b) => setFreeDemoBeat(b)}
                         onLikesChanged={handleLikesChanged}
@@ -480,9 +579,9 @@ const BeatStoreApp: React.FC = () => {
               </section>
             )}
 
-            {/* Full Catalog Header + Smart FilterBar */}
+            {/* Full Catalog Header + Active Global License Indicator + Smart FilterBar */}
             <div id="full-catalog-list" className="mb-4">
-              <div className="mb-3 flex items-end justify-between">
+              <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
                 <div>
                   <span className="font-mono-tech text-[10px] tracking-[0.2em] text-zinc-400 uppercase">
                     {t.catalog.fullCatalog}
@@ -491,6 +590,30 @@ const BeatStoreApp: React.FC = () => {
                     {t.catalog.browseBeats}
                   </h2>
                 </div>
+
+                {/* Visible Active Global License Tier Indicator + Reset */}
+                {activeGlobalLicenseTier && (
+                  <div
+                    data-testid="active-license-indicator"
+                    className="inline-flex items-center gap-2 rounded-xl border border-[#B9FF38]/40 bg-[#B9FF38]/12 px-3 py-1.5 text-xs font-semibold text-[#B9FF38]"
+                  >
+                    <Tag className="h-3.5 w-3.5" />
+                    <span>
+                      {t.catalog.selectedLicenseBanner}: {activeGlobalLicenseTier.name}
+                      {activeGlobalLicenseTier.price
+                        ? ` (${formatMoney(activeGlobalLicenseTier.price)})`
+                        : ''}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={clearGlobalLicense}
+                      aria-label={t.catalog.resetLicenseTier}
+                      className="ml-1 inline-flex items-center gap-0.5 rounded-lg bg-black/30 px-1.5 py-0.5 text-[10px] text-zinc-200 hover:bg-black/60 cursor-pointer"
+                    >
+                      <X className="h-3 w-3" /> {t.catalog.resetLicenseTier}
+                    </button>
+                  </div>
+                )}
               </div>
 
               <FilterBar
@@ -527,8 +650,30 @@ const BeatStoreApp: React.FC = () => {
               />
             </div>
 
-            {/* Catalog List / Cards / Empty State */}
-            {filteredBeats.length === 0 ? (
+            {/* Catalog List / Cards / Dedicated Empty Favorites vs Empty Search */}
+            {isEmptyFavoritesView ? (
+              <div
+                data-testid="empty-favorites-state"
+                className="mt-6 rounded-3xl border border-white/10 bg-[#101014] p-10 text-center"
+              >
+                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-rose-500/25 bg-rose-500/10 text-rose-400">
+                  <Heart className="h-6 w-6" />
+                </div>
+                <h3 className="font-display mt-4 text-lg font-bold text-white">
+                  {t.catalog.emptyFavoritesTitle}
+                </h3>
+                <p className="mt-1.5 max-w-md mx-auto text-xs sm:text-sm text-zinc-400">
+                  {t.catalog.emptyFavoritesDesc}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setFavoritesOnly(false)}
+                  className="btn-accent mt-5 rounded-xl px-5 py-2.5 text-xs font-bold cursor-pointer"
+                >
+                  {t.catalog.goToCatalog}
+                </button>
+              </div>
+            ) : filteredBeats.length === 0 ? (
               <div className="mt-6 rounded-3xl border border-white/10 bg-[#101014] p-10 text-center">
                 <SearchX className="mx-auto h-9 w-9 text-zinc-500" />
                 <h3 className="font-display mt-3 text-lg font-bold text-white">
@@ -550,7 +695,7 @@ const BeatStoreApp: React.FC = () => {
                     beat={beat}
                     queue={filteredBeats}
                     onSelectTag={handleSelectTag}
-                    onOpenLicenseModal={(b) => openLicenseModal(b, 'lease')}
+                    onOpenLicenseModal={(b) => openLicenseModal(b)}
                     onOpenBeatPage={handleOpenBeatPage}
                     onOpenFreeDemo={(b) => setFreeDemoBeat(b)}
                     onLikesChanged={handleLikesChanged}
@@ -576,7 +721,7 @@ const BeatStoreApp: React.FC = () => {
                     index={index}
                     queue={filteredBeats}
                     onSelectTag={handleSelectTag}
-                    onOpenLicenseModal={(b) => openLicenseModal(b, 'lease')}
+                    onOpenLicenseModal={(b) => openLicenseModal(b)}
                     onOpenBeatPage={handleOpenBeatPage}
                     onOpenFreeDemo={(b) => setFreeDemoBeat(b)}
                     onLikesChanged={handleLikesChanged}
@@ -599,7 +744,7 @@ const BeatStoreApp: React.FC = () => {
             beats={visibleBeats}
             settings={store.settings}
             onSelectTag={handleSelectTag}
-            onOpenLicenseModal={(b) => openLicenseModal(b, 'lease')}
+            onOpenLicenseModal={(b) => openLicenseModal(b)}
             onOpenBeatPage={handleOpenBeatPage}
             onOpenFreeDemo={(b) => setFreeDemoBeat(b)}
             onOpenCustomBeat={() => setCustomBeatOpen(true)}
@@ -608,7 +753,7 @@ const BeatStoreApp: React.FC = () => {
         </>
       )}
 
-      {/* Global Overlays & Players */}
+      {/* Global Portal Overlays & Players */}
       <LicenseModal
         beat={licenseModalBeat}
         licenses={store.licenses}
@@ -619,7 +764,12 @@ const BeatStoreApp: React.FC = () => {
 
       <FreeDemoModal beat={freeDemoBeat} onClose={() => setFreeDemoBeat(null)} />
 
-      <CartDrawer licenses={store.licenses} settings={store.settings} />
+      <CartDrawer
+        licenses={store.licenses}
+        settings={store.settings}
+        paymentProviders={store.paymentProviders}
+        onNavigate={(to) => navigate(to)}
+      />
 
       <CustomBeatModal
         isOpen={customBeatOpen}
@@ -634,17 +784,17 @@ const BeatStoreApp: React.FC = () => {
         beats={visibleBeats}
         onClose={() => setAccountModalOpen(false)}
         onSignOut={logout}
-        onOpenLicenseModal={(b) => openLicenseModal(b, 'lease')}
+        onOpenLicenseModal={(b) => openLicenseModal(b)}
       />
 
       <StickyPlayer
-        onOpenLicenseModal={(b) => openLicenseModal(b, 'lease')}
+        onOpenLicenseModal={(b) => openLicenseModal(b)}
         onOpenBeatPage={handleOpenBeatPage}
         onLikesChanged={handleLikesChanged}
       />
 
       <MobileFullPlayer
-        onOpenLicenseModal={(b) => openLicenseModal(b, 'lease')}
+        onOpenLicenseModal={(b) => openLicenseModal(b)}
         onLikesChanged={handleLikesChanged}
       />
     </div>

@@ -103,19 +103,32 @@ export function evaluatePromoCodeV2(store, rawCode, pricedItems, subtotal) {
 }
 
 /**
- * Authoritative server-side bundle deal calculator (BUY2GET1, BUY3GET2).
- * Respects active flag, date window, minSubtotal, and allowedLicenses.
+ * Authoritative server-side bundle & storewide deal calculator.
+ * Supports BUY2GET1, BUY3GET2, BOGO, CUSTOM_BUNDLE (buyCount + freeCount), PERCENT, FIXED,
+ * plus repeatable, stackWithPromo, newBuyersOnly, date window, minSubtotal, and allowedLicenses.
  */
-export function evaluateBundleDeal(store, pricedItems) {
+export function evaluateBundleDeal(store, pricedItems, { buyerEmail = '' } = {}) {
   const cfg = store.settings?.dealConfig || {};
   const dealType = cfg.active ? cfg.type : 'NONE';
   if (!dealType || dealType === 'NONE') {
-    return { active: false, freeIndices: new Set(), discountAmount: 0, label: '' };
+    return { active: false, freeIndices: new Set(), discountAmount: 0, label: '', stackWithPromo: false };
   }
 
   const dateCheck = isWithinDateWindow(cfg.startDate, cfg.endDate);
   if (!dateCheck.ok) {
-    return { active: false, freeIndices: new Set(), discountAmount: 0, label: '' };
+    return { active: false, freeIndices: new Set(), discountAmount: 0, label: '', stackWithPromo: false };
+  }
+
+  if (cfg.newBuyersOnly && buyerEmail) {
+    const cleanEmail = String(buyerEmail).trim().toLowerCase();
+    const hasPriorPaid = (store.orders || []).some(
+      (o) =>
+        String(o.email || '').toLowerCase() === cleanEmail &&
+        (o.status === 'paid' || o.status === 'delivered')
+    );
+    if (hasPriorPaid) {
+      return { active: false, freeIndices: new Set(), discountAmount: 0, label: '', stackWithPromo: false };
+    }
   }
 
   const allowed =
@@ -125,42 +138,104 @@ export function evaluateBundleDeal(store, pricedItems) {
 
   const eligible = pricedItems
     .map((item, idx) => ({ item, idx }))
-    .filter(({ item }) => allowed.includes(item.licenseKey));
+    .filter(({ item }) => item.licenseKey !== 'exclusive' && allowed.includes(item.licenseKey));
 
   const eligibleSubtotal = round2(eligible.reduce((s, e) => s + (Number(e.item.price) || 0), 0));
   const minSub = Math.max(0, Number(cfg.minSubtotal) || 0);
   if (minSub > 0 && eligibleSubtotal < minSub) {
-    return { active: false, freeIndices: new Set(), discountAmount: 0, label: '' };
+    return { active: false, freeIndices: new Set(), discountAmount: 0, label: '', stackWithPromo: false };
   }
 
-  let freeCount = 0;
-  let label = '';
-  if (dealType === 'BUY2GET1' && eligible.length >= 3) {
-    freeCount = Math.floor(eligible.length / 3);
-    label = 'Buy 2 Get 1 Free';
-  } else if (dealType === 'BUY3GET2' && eligible.length >= 5) {
-    freeCount = Math.floor(eligible.length / 5) * 2;
-    label = 'Buy 3 Get 2 Free';
+  const repeatable = cfg.repeatable !== false;
+  const stackWithPromo = Boolean(cfg.stackWithPromo);
+
+  // Percentage or Fixed storewide deals
+  if (dealType === 'PERCENT') {
+    const pct = Math.min(95, Math.max(1, Number(cfg.value) || 0));
+    const discountAmount = round2((eligibleSubtotal * pct) / 100);
+    if (discountAmount <= 0) {
+      return { active: false, freeIndices: new Set(), discountAmount: 0, label: '', stackWithPromo };
+    }
+    return {
+      active: true,
+      freeIndices: new Set(),
+      discountAmount,
+      label: cfg.title || `${pct}% Off Store Deal`,
+      stackWithPromo,
+    };
   }
 
-  if (freeCount <= 0) {
-    return { active: false, freeIndices: new Set(), discountAmount: 0, label: '' };
+  if (dealType === 'FIXED') {
+    const val = Math.max(0, Number(cfg.value) || 0);
+    const discountAmount = round2(Math.min(eligibleSubtotal, val));
+    if (discountAmount <= 0) {
+      return { active: false, freeIndices: new Set(), discountAmount: 0, label: '', stackWithPromo };
+    }
+    return {
+      active: true,
+      freeIndices: new Set(),
+      discountAmount,
+      label: cfg.title || `$${val.toFixed(2)} Off Deal`,
+      stackWithPromo,
+    };
+  }
+
+  // Bundle deals (Buy X Get Y Free)
+  let buyReq = 2;
+  let freeGive = 1;
+  let defaultLabel = 'Buy 2 Get 1 Free';
+
+  if (dealType === 'BUY2GET1') {
+    buyReq = 2;
+    freeGive = 1;
+    defaultLabel = 'Buy 2 Get 1 Free';
+  } else if (dealType === 'BUY3GET2') {
+    buyReq = 3;
+    freeGive = 2;
+    defaultLabel = 'Buy 3 Get 2 Free';
+  } else if (dealType === 'BOGO') {
+    buyReq = 1;
+    freeGive = 1;
+    defaultLabel = 'Buy 1 Get 1 Free';
+  } else if (dealType === 'CUSTOM_BUNDLE') {
+    buyReq = Math.max(1, Math.round(Number(cfg.buyCount) || 2));
+    freeGive = Math.max(1, Math.round(Number(cfg.freeCount) || 1));
+    defaultLabel = `Buy ${buyReq} Get ${freeGive} Free`;
+  } else {
+    return { active: false, freeIndices: new Set(), discountAmount: 0, label: '', stackWithPromo };
+  }
+
+  const groupSize = buyReq + freeGive;
+  if (eligible.length < groupSize) {
+    return { active: false, freeIndices: new Set(), discountAmount: 0, label: '', stackWithPromo };
+  }
+
+  const cycles = repeatable ? Math.floor(eligible.length / groupSize) : 1;
+  const totalFree = Math.min(eligible.length - 1, cycles * freeGive);
+  if (totalFree <= 0) {
+    return { active: false, freeIndices: new Set(), discountAmount: 0, label: '', stackWithPromo };
   }
 
   // Cheapest eligible items become free
   const sortedAsc = [...eligible].sort((a, b) => a.item.price - b.item.price);
-  const freeSlice = sortedAsc.slice(0, freeCount);
+  const freeSlice = sortedAsc.slice(0, totalFree);
   const freeIndices = new Set(freeSlice.map((e) => e.idx));
   const discountAmount = round2(freeSlice.reduce((s, e) => s + (Number(e.item.price) || 0), 0));
 
-  return { active: true, freeIndices, discountAmount, label };
+  return {
+    active: true,
+    freeIndices,
+    discountAmount,
+    label: cfg.title || defaultLabel,
+    stackWithPromo,
+  };
 }
 
 /**
  * Re-prices every cart item directly from authoritative store DB records and applies
- * the single best eligible discount (Bundle Deal OR Promo Code — never double-stacked).
+ * eligible bundle/promo discounts (preventing invalid stacking unless explicitly enabled).
  */
-export function calculateServerOrderPricing(store, rawItems, rawPromoCode = '') {
+export function calculateServerOrderPricing(store, rawItems, rawPromoCode = '', { buyerEmail = '' } = {}) {
   const pricedItems = [];
   for (const raw of rawItems) {
     const beatId = String(raw.beatId || '').trim();
@@ -187,17 +262,19 @@ export function calculateServerOrderPricing(store, rawItems, rawPromoCode = '') 
   }
 
   const subtotal = round2(pricedItems.reduce((sum, it) => sum + it.price, 0));
-  const bundle = evaluateBundleDeal(store, pricedItems);
+  const bundle = evaluateBundleDeal(store, pricedItems, { buyerEmail });
 
   let promoEval = null;
   if (String(rawPromoCode || '').trim()) {
-    promoEval = evaluatePromoCodeV2(store, rawPromoCode, pricedItems, subtotal);
+    const baseForPromo = bundle.active && bundle.stackWithPromo
+      ? Math.max(0, round2(subtotal - bundle.discountAmount))
+      : subtotal;
+    promoEval = evaluatePromoCodeV2(store, rawPromoCode, pricedItems, baseForPromo);
     if (!promoEval.ok) {
       return { ok: false, error: promoEval.error };
     }
   }
 
-  // Anti-stacking: choose the single best discount (promo vs bundle)
   let discount = 0;
   let appliedPromoCode = '';
   let appliedDealLabel = '';
@@ -205,7 +282,14 @@ export function calculateServerOrderPricing(store, rawItems, rawPromoCode = '') 
   const bundleSave = bundle.active ? bundle.discountAmount : 0;
   const promoSave = promoEval?.ok ? promoEval.discountAmount : 0;
 
-  if (promoSave > 0 && promoSave >= bundleSave) {
+  if (bundle.active && bundle.stackWithPromo && promoSave > 0) {
+    discount = Math.min(subtotal, round2(bundleSave + promoSave));
+    appliedPromoCode = promoEval.promo.code;
+    appliedDealLabel = bundle.label;
+    for (const idx of bundle.freeIndices) {
+      if (pricedItems[idx]) pricedItems[idx].isFreeBogo = true;
+    }
+  } else if (promoSave > 0 && promoSave >= bundleSave) {
     discount = promoSave;
     appliedPromoCode = promoEval.promo.code;
   } else if (bundleSave > 0) {
@@ -302,7 +386,10 @@ export function findSimilarBeats(targetBeat, allBeats, limit = 4) {
 
 // ==================== DAILY STATS & CSV EXPORT ====================
 
-export function recordDailyMetric(store, { play = false, listenerHash = '', orderRevenue = 0, newOrder = false }) {
+export function recordDailyMetric(
+  store,
+  { play = false, listenerHash = '', visitorHash = '', checkoutStart = false, orderRevenue = 0, newOrder = false }
+) {
   const day = getTodayDateKey();
   if (!store.dailyStats || typeof store.dailyStats !== 'object') {
     store.dailyStats = {};
@@ -310,16 +397,24 @@ export function recordDailyMetric(store, { play = false, listenerHash = '', orde
   const bucket = store.dailyStats[day] || {
     plays: 0,
     orders: 0,
+    checkoutStarts: 0,
     revenue: 0,
     uniqueHashes: [],
+    visitorHashes: [],
   };
   if (play) bucket.plays = (Number(bucket.plays) || 0) + 1;
   if (newOrder) bucket.orders = (Number(bucket.orders) || 0) + 1;
+  if (checkoutStart) bucket.checkoutStarts = (Number(bucket.checkoutStarts) || 0) + 1;
   if (orderRevenue > 0) bucket.revenue = round2((Number(bucket.revenue) || 0) + orderRevenue);
   if (listenerHash) {
     const set = new Set(Array.isArray(bucket.uniqueHashes) ? bucket.uniqueHashes : []);
     if (set.size < 5000) set.add(listenerHash);
     bucket.uniqueHashes = [...set];
+  }
+  if (visitorHash) {
+    const vset = new Set(Array.isArray(bucket.visitorHashes) ? bucket.visitorHashes : []);
+    if (vset.size < 10000) vset.add(visitorHash);
+    bucket.visitorHashes = [...vset];
   }
   store.dailyStats[day] = bucket;
 

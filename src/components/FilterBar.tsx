@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Heart, LayoutGrid, Layers, List, SlidersHorizontal, X } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
+import { ModalPortal } from './ModalPortal';
 
 export type ViewMode = 'hybrid' | 'list' | 'cards';
 export type SortBy = 'newest' | 'popular' | 'bpm_asc' | 'price_asc';
@@ -355,40 +356,94 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           </div>
         </div>
 
-        {/* Active mobile tag/reset pills */}
-        {(activeTag || hasActiveFilters) && (
-          <div className="flex flex-wrap items-center gap-2 md:hidden">
+        {/* Active individual filter clear pills */}
+        {hasActiveFilters && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            {selectedGenre !== 'All' && (
+              <button
+                type="button"
+                onClick={() => onGenreChange('All')}
+                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-white/30 cursor-pointer"
+              >
+                <span>{selectedGenre}</span>
+                <X className="h-3 w-3" />
+              </button>
+            )}
+            {selectedKey !== 'All' && (
+              <button
+                type="button"
+                onClick={() => onKeyChange('All')}
+                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-white/30 cursor-pointer"
+              >
+                <span>{selectedKey}</span>
+                <X className="h-3 w-3" />
+              </button>
+            )}
+            {selectedMood !== 'All' && (
+              <button
+                type="button"
+                onClick={() => onMoodChange('All')}
+                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-white/30 cursor-pointer"
+              >
+                <span>{selectedMood}</span>
+                <X className="h-3 w-3" />
+              </button>
+            )}
+            {maxPrice > 0 && (
+              <button
+                type="button"
+                onClick={() => onMaxPriceChange(0)}
+                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-white/30 cursor-pointer"
+              >
+                <span>≤ ${maxPrice}</span>
+                <X className="h-3 w-3" />
+              </button>
+            )}
+            {isBpmFiltered && (
+              <button
+                type="button"
+                onClick={() => onBpmChange(bpmBounds.min, bpmBounds.max)}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#B9FF38]/30 bg-[#B9FF38]/10 px-2.5 py-1 text-[11px] font-semibold text-[#B9FF38] cursor-pointer"
+              >
+                <span>
+                  {bpmMin}–{bpmMax} BPM
+                </span>
+                <X className="h-3 w-3" />
+              </button>
+            )}
             {activeTag && (
               <button
                 type="button"
                 onClick={onClearTag}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#B9FF38]/35 bg-[#B9FF38]/10 px-2.5 py-1 text-[11px] font-semibold text-[#B9FF38]"
+                className="inline-flex items-center gap-1 rounded-lg border border-[#B9FF38]/35 bg-[#B9FF38]/10 px-2.5 py-1 text-[11px] font-semibold text-[#B9FF38] cursor-pointer"
               >
-                #{activeTag} <X className="h-3 w-3" />
+                <span>#{activeTag}</span>
+                <X className="h-3 w-3" />
               </button>
             )}
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={onResetAll}
-                className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-zinc-300"
-              >
-                {t.catalog.reset}
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={onResetAll}
+              className="md:hidden rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-zinc-300 cursor-pointer"
+            >
+              {t.catalog.reset}
+            </button>
           </div>
         )}
       </div>
 
-      {/* Mobile Bottom Sheet Filter Drawer */}
-      {sheetOpen && (
+      {/* Mobile Bottom Sheet Filter Drawer (Portal above StickyPlayer!) */}
+      <ModalPortal isOpen={sheetOpen} onClose={() => setSheetOpen(false)} zIndexClass="z-[120]">
         <div
           onClick={() => setSheetOpen(false)}
-          className="fixed inset-0 z-[70] flex items-end bg-black/75 backdrop-blur-sm md:hidden"
+          className="flex h-[100dvh] w-full items-end bg-black/78 backdrop-blur-sm md:hidden"
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t.catalog.filters}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-h-[85vh] overflow-y-auto rounded-t-3xl border-t border-white/15 bg-[#101014] p-5 pb-safe shadow-2xl"
+            className="w-full max-h-[88dvh] overflow-y-auto rounded-t-3xl border-t border-white/15 bg-[#101014] p-5 pb-safe shadow-2xl"
           >
             <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-white/20" />
             <div className="flex items-center justify-between pb-4 border-b border-white/10">
@@ -396,8 +451,8 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               <button
                 type="button"
                 onClick={() => setSheetOpen(false)}
-                aria-label="Close filters"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-400"
+                aria-label={t.catalog.closeFilters}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-400 cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -406,9 +461,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             <div className="mt-4 space-y-3.5">
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="mb-1 block text-[11px] text-zinc-400">Genre</label>
+                  <label className="mb-1 block text-[11px] text-zinc-400">{t.catalog.genreLabel}</label>
                   <select
-                    aria-label="Filter by genre"
+                    aria-label={t.catalog.genreLabel}
                     value={selectedGenre}
                     onChange={(e) => onGenreChange(e.target.value)}
                     className={`${selectClass} w-full h-11`}
@@ -421,9 +476,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] text-zinc-400">Key</label>
+                  <label className="mb-1 block text-[11px] text-zinc-400">{t.catalog.keyLabel}</label>
                   <select
-                    aria-label="Filter by musical key"
+                    aria-label={t.catalog.keyLabel}
                     value={selectedKey}
                     onChange={(e) => onKeyChange(e.target.value)}
                     className={`${selectClass} w-full h-11`}
@@ -439,9 +494,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
 
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="mb-1 block text-[11px] text-zinc-400">Mood</label>
+                  <label className="mb-1 block text-[11px] text-zinc-400">{t.catalog.moodLabel}</label>
                   <select
-                    aria-label="Filter by mood"
+                    aria-label={t.catalog.moodLabel}
                     value={selectedMood}
                     onChange={(e) => onMoodChange(e.target.value)}
                     className={`${selectClass} w-full h-11`}
@@ -454,9 +509,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] text-zinc-400">Max Price</label>
+                  <label className="mb-1 block text-[11px] text-zinc-400">{t.catalog.maxPriceLabel}</label>
                   <select
-                    aria-label="Filter by max price"
+                    aria-label={t.catalog.maxPriceLabel}
                     value={maxPrice}
                     onChange={(e) => onMaxPriceChange(Number(e.target.value))}
                     className={`${selectClass} w-full h-11`}
@@ -473,9 +528,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               {renderDualBpmSlider(false)}
 
               <div>
-                <label className="mb-1 block text-[11px] text-zinc-400">Sort</label>
+                <label className="mb-1 block text-[11px] text-zinc-400">{t.catalog.sortLabel}</label>
                 <select
-                  aria-label="Sort beats"
+                  aria-label={t.catalog.sortLabel}
                   value={sortBy}
                   onChange={(e) => onSortChange(e.target.value as SortBy)}
                   className={`${selectClass} w-full h-11`}
@@ -496,7 +551,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                     onResetAll();
                     setSheetOpen(false);
                   }}
-                  className="h-11 rounded-xl border border-white/15 bg-white/5 px-4 text-xs font-semibold text-zinc-200"
+                  className="h-11 rounded-xl border border-white/15 bg-white/5 px-4 text-xs font-semibold text-zinc-200 cursor-pointer"
                 >
                   {t.catalog.reset}
                 </button>
@@ -504,14 +559,14 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               <button
                 type="button"
                 onClick={() => setSheetOpen(false)}
-                className="btn-accent h-11 flex-1 rounded-xl text-xs font-bold"
+                className="btn-accent h-11 flex-1 rounded-xl text-xs font-bold cursor-pointer"
               >
                 {t.catalog.applyFilters} ({resultCount})
               </button>
             </div>
           </div>
         </div>
-      )}
+      </ModalPortal>
     </>
   );
 };

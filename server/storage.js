@@ -53,6 +53,16 @@ export function createDefaultStore() {
       dealConfig: {
         type: 'NONE',
         active: false,
+        title: 'Buy 2 Get 1 Free',
+        bannerTextEn: 'BUY 2 GET 1 FREE — Add 3 beats to your cart.',
+        bannerTextRu: 'КУПИ 2 БИТА — ПОЛУЧИ 1 БЕСПЛАТНО — Добавь 3 бита в корзину.',
+        showBanner: true,
+        buyCount: 2,
+        freeCount: 1,
+        value: 0,
+        repeatable: true,
+        stackWithPromo: false,
+        newBuyersOnly: false,
         startDate: null,
         endDate: null,
         minSubtotal: 0,
@@ -60,6 +70,8 @@ export function createDefaultStore() {
       },
       showPublicPlays: false,
       showSpotlight: true,
+      heroAnimationEnabled: true,
+      paymentSandboxEnabled: false,
       featuredBeatId: '',
       spotlightBeatIds: [],
       aboutProducer:
@@ -242,6 +254,11 @@ function normalizeStoreShape(parsed) {
     demoLeads: Array.isArray(parsed?.demoLeads) ? parsed.demoLeads : [],
     dailyStats:
       parsed?.dailyStats && typeof parsed.dailyStats === 'object' ? parsed.dailyStats : {},
+    searchStats:
+      parsed?.searchStats && typeof parsed.searchStats === 'object' ? parsed.searchStats : {},
+    processedPaymentEvents: Array.isArray(parsed?.processedPaymentEvents)
+      ? parsed.processedPaymentEvents.slice(-500)
+      : [],
     authConfig: { ...defaults.authConfig, ...(parsed?.authConfig || {}) },
     authSecret,
   };

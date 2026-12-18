@@ -6,6 +6,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useToast } from '../context/ToastContext';
 import type { Order, StoreSettings } from '../types/store';
 import { buildChannelLinks } from '../utils/cartDeals';
+import { ModalPortal } from './ModalPortal';
 
 interface CustomBeatModalProps {
   isOpen: boolean;
@@ -33,7 +34,7 @@ export const CustomBeatModal: React.FC<CustomBeatModalProps> = ({
   onClose,
 }) => {
   const { user } = useAuth();
-  const { language } = useLanguage();
+  const { t } = useLanguage();
   const { showToast } = useToast();
 
   const [artistName, setArtistName] = useState(user?.artistName || '');
@@ -63,30 +64,21 @@ export const CustomBeatModal: React.FC<CustomBeatModalProps> = ({
     }
   }, [user]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
-
   if (!isOpen) return null;
-
-  const isRu = language === 'ru';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     if (!artistName.trim() || (!email.trim() && !socialHandle.trim())) {
-      setError(isRu ? 'Укажите имя артиста и Email или Telegram.' : 'Please enter your artist name and Email or Telegram.');
+      setError(`${t.customModal.artistLabel} & ${t.customModal.emailLabel}`);
       return;
     }
 
     setSubmitting(true);
     try {
-      const safeEmail = email.trim() || `${socialHandle.replace(/[^a-z0-9]/gi, '').toLowerCase() || 'artist'}@telegram.miray`;
+      const safeEmail =
+        email.trim() ||
+        `${socialHandle.replace(/[^a-z0-9]/gi, '').toLowerCase() || 'artist'}@telegram.miray`;
       const { order } = await submitOrder({
         type: 'custom_beat',
         artistName: artistName.trim(),
@@ -112,7 +104,7 @@ export const CustomBeatModal: React.FC<CustomBeatModalProps> = ({
         },
       });
       setConfirmed(order);
-      showToast(isRu ? 'Заявка на кастом бит отправлена!' : 'Custom beat inquiry sent!', 'success');
+      showToast(t.customModal.sentToast, 'success');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to submit custom beat inquiry.');
     } finally {
@@ -158,293 +150,300 @@ export const CustomBeatModal: React.FC<CustomBeatModalProps> = ({
     'w-full rounded-xl border border-white/10 bg-black/45 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#B9FF38]/45';
 
   return (
-    <div
-      onClick={handleClose}
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
-    >
+    <ModalPortal isOpen={isOpen} onClose={handleClose} zIndexClass="z-[120]">
       <div
-        onClick={(e) => e.stopPropagation()}
-        className="relative max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-3xl border border-white/10 bg-[#101014] p-5 sm:p-6 shadow-2xl"
+        onClick={handleClose}
+        className="flex h-[100dvh] w-full items-end sm:items-center justify-center bg-black/82 sm:p-4 backdrop-blur-md"
       >
-        <button
-          type="button"
-          onClick={handleClose}
-          aria-label="Close custom beat modal"
-          className="absolute right-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-400 hover:text-white cursor-pointer"
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.customModal.title}
+          onClick={(e) => e.stopPropagation()}
+          className="relative flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl border border-white/12 bg-[#101014] shadow-2xl"
         >
-          <X className="h-4 w-4" />
-        </button>
-
-        <div className="flex items-center gap-3 pr-8">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#B9FF38]/25 bg-[#B9FF38]/10 text-[#B9FF38]">
-            <Sliders className="h-5 w-5" />
-          </div>
-          <div>
-            <span className="font-mono-tech text-[10px] tracking-[0.2em] text-[#B9FF38] uppercase">
-              {isRu ? 'ИНДИВИДУАЛЬНЫЙ ПРОДАКШН' : 'BESPOKE PRODUCTION'}
-            </span>
-            <h3 className="font-display text-xl font-bold text-white">
-              {isRu ? 'Заказать кастомный бит' : 'Order a Custom Beat'}
-            </h3>
-          </div>
-        </div>
-
-        <p className="mt-2.5 text-xs text-zinc-400 leading-relaxed">
-          {isRu
-            ? 'Нужен бит с нуля под твой стиль и референсы? Заполни бриф ниже — без регистрации. Продюсер ответит напрямую.'
-            : 'Want a beat built from scratch around your sound and references? Send your brief below — no account required.'}
-        </p>
-
-        {confirmed ? (
-          <div className="mt-5 space-y-4 rounded-2xl border border-[#B9FF38]/35 bg-[#B9FF38]/[0.05] p-5">
-            <div>
-              <span className="font-mono-tech text-xs font-semibold text-[#B9FF38]">
-                {isRu ? 'ЗАЯВКА ПРИНЯТА' : 'BRIEF SENT'} • #{confirmed.orderCode}
-              </span>
-              <h4 className="font-display mt-1 text-lg font-bold text-white">
-                {isRu ? 'Запрос отправлен продюсеру!' : 'Inquiry Received!'}
-              </h4>
+          {/* Header */}
+          <div className="flex items-center justify-between border-b border-white/10 px-5 py-4 shrink-0">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#B9FF38]/25 bg-[#B9FF38]/10 text-[#B9FF38]">
+                <Sliders className="h-5 w-5" />
+              </div>
+              <div>
+                <span className="font-mono-tech text-[10px] tracking-[0.2em] text-[#B9FF38] uppercase">
+                  {t.customModal.eyebrow}
+                </span>
+                <h3 className="font-display text-lg sm:text-xl font-bold text-white">
+                  {t.customModal.title}
+                </h3>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={handleClose}
+              aria-label={t.licensing.closeModal}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-400 hover:text-white cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
 
-            <div className="rounded-xl border border-white/10 bg-black/45 p-3 font-mono-tech text-[11px] text-zinc-300 whitespace-pre-wrap">
-              {summaryText}
-            </div>
+          {/* Scrollable Form */}
+          <div className="flex-1 overflow-y-auto px-5 py-4">
+            <p className="text-xs text-zinc-400 leading-relaxed">{t.customModal.subtitle}</p>
 
-            <div className="grid grid-cols-1 gap-2">
-              {links?.telegramUrl && (
-                <a
-                  href={links.telegramUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="btn-accent inline-flex items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold"
-                >
-                  <Send className="h-3.5 w-3.5" /> {isRu ? 'Написать в Telegram' : 'Follow Up in Telegram DM'}
-                </a>
-              )}
-              {links?.instagramUrl && (
-                <a
-                  href={links.instagramUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={handleCopy}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 py-2.5 text-xs font-bold text-white hover:bg-white/20"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" /> {isRu ? 'Скопировать и открыть Instagram' : 'Copy & Open Instagram DM'}
-                </a>
-              )}
-              {links?.emailUrl && (
-                <a
-                  href={links.emailUrl}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 py-2.5 text-xs font-semibold text-zinc-200 hover:bg-white/10"
-                >
-                  <Mail className="h-3.5 w-3.5" /> {isRu ? 'Отправить на Email' : 'Send via Email'}
-                </a>
-              )}
-              <button
-                type="button"
-                onClick={handleCopy}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-black/30 py-2.5 text-xs font-semibold text-zinc-200 hover:bg-white/10 cursor-pointer"
-              >
-                {copied ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 text-[#B9FF38]" /> {isRu ? 'Скопировано!' : 'Copied Brief!'}
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3.5 w-3.5" /> {isRu ? 'Скопировать текст брифа' : 'Copy Brief Text'}
-                  </>
+            {confirmed ? (
+              <div className="mt-4 space-y-4 rounded-2xl border border-[#B9FF38]/35 bg-[#B9FF38]/[0.05] p-5">
+                <div>
+                  <span className="font-mono-tech text-xs font-semibold text-[#B9FF38]">
+                    {t.customModal.sentBadge} • #{confirmed.orderCode}
+                  </span>
+                  <h4 className="font-display mt-1 text-lg font-bold text-white">
+                    {t.customModal.sentTitle}
+                  </h4>
+                </div>
+
+                <div className="rounded-xl border border-white/10 bg-black/45 p-3 font-mono-tech text-[11px] text-zinc-300 whitespace-pre-wrap">
+                  {summaryText}
+                </div>
+
+                <div className="grid grid-cols-1 gap-2">
+                  {links?.telegramUrl && (
+                    <a
+                      href={links.telegramUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="btn-accent inline-flex items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold"
+                    >
+                      <Send className="h-3.5 w-3.5" /> {t.customModal.followTelegram}
+                    </a>
+                  )}
+                  {links?.instagramUrl && (
+                    <a
+                      href={links.instagramUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={handleCopy}
+                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 py-2.5 text-xs font-bold text-white hover:bg-white/20"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" /> {t.customModal.followInstagram}
+                    </a>
+                  )}
+                  {links?.emailUrl && (
+                    <a
+                      href={links.emailUrl}
+                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 py-2.5 text-xs font-semibold text-zinc-200 hover:bg-white/10"
+                    >
+                      <Mail className="h-3.5 w-3.5" /> {t.customModal.followEmail}
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleCopy}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-black/30 py-2.5 text-xs font-semibold text-zinc-200 hover:bg-white/10 cursor-pointer"
+                  >
+                    {copied ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-[#B9FF38]" /> {t.customModal.copiedBrief}
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" /> {t.customModal.copyBrief}
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form id="custom-beat-form" onSubmit={handleSubmit} className="mt-4 space-y-3">
+                {error && (
+                  <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                    {error}
+                  </div>
                 )}
+
+                <input
+                  type="text"
+                  name="website"
+                  value={honeypot}
+                  onChange={(e) => setHoneypot(e.target.value)}
+                  tabIndex={-1}
+                  autoComplete="off"
+                  className="hidden"
+                  aria-hidden="true"
+                />
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-zinc-300">
+                      {t.customModal.artistLabel}
+                    </label>
+                    <input
+                      required
+                      value={artistName}
+                      onChange={(e) => setArtistName(e.target.value)}
+                      placeholder={t.customModal.artistPlaceholder}
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-zinc-300">
+                      {t.customModal.emailLabel}
+                    </label>
+                    <input
+                      required
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder={t.customModal.emailPlaceholder}
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-zinc-300">
+                      {t.customModal.handleLabel}
+                    </label>
+                    <input
+                      value={socialHandle}
+                      onChange={(e) => setSocialHandle(e.target.value)}
+                      placeholder={t.customModal.handlePlaceholder}
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-zinc-300">
+                      {t.customModal.channelLabel}
+                    </label>
+                    <select
+                      value={contactChannel}
+                      onChange={(e) =>
+                        setContactChannel(e.target.value as 'telegram' | 'instagram' | 'email')
+                      }
+                      className={`${inputClass} cursor-pointer`}
+                    >
+                      <option value="telegram">Telegram DM</option>
+                      <option value="instagram">Instagram DM</option>
+                      <option value="email">Email</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-zinc-300">
+                      {t.customModal.genreLabel}
+                    </label>
+                    <input
+                      required
+                      value={genre}
+                      onChange={(e) => setGenre(e.target.value)}
+                      placeholder={t.customModal.genrePlaceholder}
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-zinc-300">
+                      {t.customModal.bpmLabel}
+                    </label>
+                    <input
+                      value={bpm}
+                      onChange={(e) => setBpm(e.target.value)}
+                      placeholder={t.customModal.bpmPlaceholder}
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-zinc-300">
+                      {t.customModal.moodLabel}
+                    </label>
+                    <input
+                      value={mood}
+                      onChange={(e) => setMood(e.target.value)}
+                      placeholder={t.customModal.moodPlaceholder}
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-zinc-300">
+                      {t.customModal.budgetLabel}
+                    </label>
+                    <select
+                      value={budget}
+                      onChange={(e) => setBudget(e.target.value)}
+                      className={`${inputClass} cursor-pointer`}
+                    >
+                      {BUDGET_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-zinc-300">
+                      {t.customModal.deadlineLabel}
+                    </label>
+                    <select
+                      value={deadline}
+                      onChange={(e) => setDeadline(e.target.value)}
+                      className={`${inputClass} cursor-pointer`}
+                    >
+                      {DEADLINE_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-300">
+                    {t.customModal.referencesLabel}
+                  </label>
+                  <input
+                    value={references}
+                    onChange={(e) => setReferences(e.target.value)}
+                    placeholder={t.customModal.referencesPlaceholder}
+                    className={inputClass}
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-300">
+                    {t.customModal.notesLabel}
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder={t.customModal.notesPlaceholder}
+                    className={inputClass}
+                  />
+                </div>
+              </form>
+            )}
+          </div>
+
+          {!confirmed && (
+            <div className="shrink-0 border-t border-white/10 bg-[#0D0D11] px-5 py-3.5 pb-safe">
+              <button
+                type="submit"
+                form="custom-beat-form"
+                disabled={submitting}
+                className="btn-accent h-12 w-full rounded-xl text-sm font-bold disabled:opacity-50 cursor-pointer"
+              >
+                {submitting ? t.customModal.submitting : t.customModal.submit}
               </button>
             </div>
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
-            {error && (
-              <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
-                {error}
-              </div>
-            )}
-
-            <input
-              type="text"
-              name="website"
-              value={honeypot}
-              onChange={(e) => setHoneypot(e.target.value)}
-              tabIndex={-1}
-              autoComplete="off"
-              className="hidden"
-              aria-hidden="true"
-            />
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-300">
-                  {isRu ? 'Имя артиста *' : 'Artist / Stage Name *'}
-                </label>
-                <input
-                  required
-                  value={artistName}
-                  onChange={(e) => setArtistName(e.target.value)}
-                  placeholder="Your artist name"
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-300">
-                  {isRu ? 'Email *' : 'Email *'}
-                </label>
-                <input
-                  required
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="artist@gmail.com"
-                  className={inputClass}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-300">
-                  {isRu ? 'Telegram или Instagram' : 'Telegram / Instagram'}
-                </label>
-                <input
-                  value={socialHandle}
-                  onChange={(e) => setSocialHandle(e.target.value)}
-                  placeholder="@handle"
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-300">
-                  {isRu ? 'Предпочтительный канал' : 'Preferred DM'}
-                </label>
-                <select
-                  value={contactChannel}
-                  onChange={(e) =>
-                    setContactChannel(e.target.value as 'telegram' | 'instagram' | 'email')
-                  }
-                  className={`${inputClass} cursor-pointer`}
-                >
-                  <option value="telegram">Telegram DM</option>
-                  <option value="instagram">Instagram DM</option>
-                  <option value="email">Email</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-300">
-                  {isRu ? 'Жанр *' : 'Genre *'}
-                </label>
-                <input
-                  required
-                  value={genre}
-                  onChange={(e) => setGenre(e.target.value)}
-                  placeholder="Dark Trap / Rage"
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-300">BPM</label>
-                <input
-                  value={bpm}
-                  onChange={(e) => setBpm(e.target.value)}
-                  placeholder="e.g. 152"
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-300">
-                  {isRu ? 'Настроение' : 'Mood'}
-                </label>
-                <input
-                  value={mood}
-                  onChange={(e) => setMood(e.target.value)}
-                  placeholder="Dark / Aggressive"
-                  className={inputClass}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-300">
-                  {isRu ? 'Бюджет' : 'Budget'}
-                </label>
-                <select
-                  value={budget}
-                  onChange={(e) => setBudget(e.target.value)}
-                  className={`${inputClass} cursor-pointer`}
-                >
-                  {BUDGET_OPTIONS.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-300">
-                  {isRu ? 'Дедлайн' : 'Deadline'}
-                </label>
-                <select
-                  value={deadline}
-                  onChange={(e) => setDeadline(e.target.value)}
-                  className={`${inputClass} cursor-pointer`}
-                >
-                  {DEADLINE_OPTIONS.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-300">
-                {isRu ? 'Ссылки на референсы' : 'Reference Links (YouTube / Spotify)'}
-              </label>
-              <input
-                value={references}
-                onChange={(e) => setReferences(e.target.value)}
-                placeholder="Paste 1–2 reference URLs or song names"
-                className={inputClass}
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-300">
-                {isRu ? 'Дополнительные пожелания' : 'Additional Notes'}
-              </label>
-              <textarea
-                rows={2}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder={isRu ? 'Инструменты, структура, свитч...' : 'Instruments, structure, beat switch...'}
-                className={inputClass}
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="btn-accent w-full rounded-xl py-3 text-sm font-bold disabled:opacity-50 cursor-pointer"
-            >
-              {submitting
-                ? isRu
-                  ? 'Отправка...'
-                  : 'Sending Custom Brief...'
-                : isRu
-                ? 'Отправить заявку на кастом бит'
-                : 'Submit Custom Beat Request'}
-            </button>
-          </form>
-        )}
+          )}
+        </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 };

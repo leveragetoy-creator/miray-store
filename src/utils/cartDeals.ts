@@ -22,11 +22,12 @@ export interface CartSummary {
   total: number;
   freeCount: number;
   dealLabel: string | null;
+  stackWithPromo: boolean;
   upsellMessage: string | null;
-  upsellProgress: { current: number; target: number } | null;
+  upsellProgress: { current: number; target: number; unlocked: boolean } | null;
 }
 
-function isDealDateActive(cfg?: DealConfig): boolean {
+export function isDealActiveNow(cfg?: DealConfig): boolean {
   if (!cfg || !cfg.active || cfg.type === 'NONE') return false;
   const now = Date.now();
   if (cfg.startDate && /^\d{4}-\d{2}-\d{2}$/.test(cfg.startDate)) {
@@ -44,7 +45,8 @@ export function calculateCartSummary(
   items: CartItem[],
   licenses: LicenseTier[],
   _legacyBulkDeal: BulkDealType,
-  dealConfig?: DealConfig
+  dealConfig?: DealConfig,
+  lang: 'en' | 'ru' = 'en'
 ): CartSummary {
   const baseList: PricedCartItem[] = items.map((item) => {
     const tier = licenses.find((l) => l.key === item.licenseKey);
@@ -61,7 +63,7 @@ export function calculateCartSummary(
 
   const subtotal = Number(baseList.reduce((acc, entry) => acc + entry.unitPrice, 0).toFixed(2));
 
-  if (!isDealDateActive(dealConfig) || !dealConfig) {
+  if (!isDealActiveNow(dealConfig) || !dealConfig) {
     return {
       pricedItems: baseList,
       subtotal,
@@ -69,10 +71,15 @@ export function calculateCartSummary(
       total: subtotal,
       freeCount: 0,
       dealLabel: null,
+      stackWithPromo: false,
       upsellMessage: null,
       upsellProgress: null,
     };
   }
+
+  const isRu = lang === 'ru';
+  const stackWithPromo = Boolean(dealConfig.stackWithPromo);
+  const repeatable = dealConfig.repeatable !== false;
 
   const allowed =
     Array.isArray(dealConfig.allowedLicenses) && dealConfig.allowedLicenses.length > 0
@@ -89,44 +96,120 @@ export function calculateCartSummary(
   );
   const meetsMin = !dealConfig.minSubtotal || eligibleSubtotal >= dealConfig.minSubtotal;
 
+  // Storewide percent / fixed deals
+  if (dealConfig.type === 'PERCENT') {
+    const pct = Math.min(95, Math.max(1, Number(dealConfig.value) || 0));
+    const discount = meetsMin ? Number(((eligibleSubtotal * pct) / 100).toFixed(2)) : 0;
+    return {
+      pricedItems: baseList,
+      subtotal,
+      discount,
+      total: Math.max(0, Number((subtotal - discount).toFixed(2))),
+      freeCount: 0,
+      dealLabel: discount > 0 ? dealConfig.title || `${pct}% OFF` : null,
+      stackWithPromo,
+      upsellMessage:
+        !meetsMin && dealConfig.minSubtotal
+          ? isRu
+            ? `Добавь биты до $${dealConfig.minSubtotal.toFixed(2)} для скидки ${pct}%`
+            : `Add beats to reach $${dealConfig.minSubtotal.toFixed(2)} for ${pct}% OFF`
+          : null,
+      upsellProgress: null,
+    };
+  }
+
+  if (dealConfig.type === 'FIXED') {
+    const val = Math.max(0, Number(dealConfig.value) || 0);
+    const discount = meetsMin ? Number(Math.min(eligibleSubtotal, val).toFixed(2)) : 0;
+    return {
+      pricedItems: baseList,
+      subtotal,
+      discount,
+      total: Math.max(0, Number((subtotal - discount).toFixed(2))),
+      freeCount: 0,
+      dealLabel: discount > 0 ? dealConfig.title || `$${val.toFixed(2)} OFF` : null,
+      stackWithPromo,
+      upsellMessage:
+        !meetsMin && dealConfig.minSubtotal
+          ? isRu
+            ? `Добавь биты до $${dealConfig.minSubtotal.toFixed(2)} для скидки $${val.toFixed(2)}`
+            : `Reach $${dealConfig.minSubtotal.toFixed(2)} to unlock $${val.toFixed(2)} OFF`
+          : null,
+      upsellProgress: null,
+    };
+  }
+
+  // Bundle deals (BUY2GET1, BUY3GET2, BOGO, CUSTOM_BUNDLE)
+  let buyReq = 2;
+  let freeGive = 1;
+  let defaultLabel = 'Buy 2 Get 1 Free';
+
+  if (dealConfig.type === 'BUY2GET1') {
+    buyReq = 2;
+    freeGive = 1;
+    defaultLabel = isRu ? 'Купи 2 — получи 1 бесплатно' : 'Buy 2 Get 1 Free';
+  } else if (dealConfig.type === 'BUY3GET2') {
+    buyReq = 3;
+    freeGive = 2;
+    defaultLabel = isRu ? 'Купи 3 — получи 2 бесплатно' : 'Buy 3 Get 2 Free';
+  } else if (dealConfig.type === 'BOGO') {
+    buyReq = 1;
+    freeGive = 1;
+    defaultLabel = isRu ? 'Купи 1 — получи 1 бесплатно' : 'Buy 1 Get 1 Free';
+  } else if (dealConfig.type === 'CUSTOM_BUNDLE') {
+    buyReq = Math.max(1, Math.round(Number(dealConfig.buyCount) || 2));
+    freeGive = Math.max(1, Math.round(Number(dealConfig.freeCount) || 1));
+    defaultLabel = isRu
+      ? `Купи ${buyReq} — получи ${freeGive} бесплатно`
+      : `Buy ${buyReq} Get ${freeGive} Free`;
+  }
+
+  const groupSize = buyReq + freeGive;
   let freeCount = 0;
   let dealLabel: string | null = null;
   let upsellMessage: string | null = null;
-  let upsellProgress: { current: number; target: number } | null = null;
+  let upsellProgress: { current: number; target: number; unlocked: boolean } | null = null;
 
-  if (dealConfig.type === 'BUY2GET1') {
-    const mod = eligibleCount % 3;
-    if (eligibleCount > 0 && eligibleCount < 3) {
-      const needed = 3 - eligibleCount;
-      upsellMessage =
-        needed === 1
-          ? 'Add 1 more beat to unlock a FREE beat!'
-          : `Add ${needed} more beats to unlock Buy 2 Get 1 FREE!`;
-      upsellProgress = { current: eligibleCount, target: 3 };
-    } else if (eligibleCount >= 3 && meetsMin) {
-      freeCount = Math.floor(eligibleCount / 3);
-      dealLabel = 'Buy 2 Get 1 Free';
-      if (mod > 0) {
-        const needed = 3 - mod;
-        upsellMessage = `Add ${needed} more ${needed === 1 ? 'beat' : 'beats'} for another FREE beat!`;
-        upsellProgress = { current: mod, target: 3 };
-      }
+  if (eligibleCount === 0) {
+    upsellMessage = isRu
+      ? `Купи ${buyReq} бита — получи ${freeGive} бесплатно`
+      : `Buy ${buyReq} Beats, Get ${freeGive} Free`;
+    upsellProgress = { current: 0, target: groupSize, unlocked: false };
+  } else if (eligibleCount < groupSize) {
+    const needed = groupSize - eligibleCount;
+    if (needed === 1) {
+      upsellMessage = isRu
+        ? 'Добавь ещё 1 бит бесплатно!'
+        : 'Add 1 more beat to unlock a FREE beat!';
+    } else {
+      upsellMessage = isRu
+        ? `Добавь ещё ${needed} ${needed === 2 || needed === 3 || needed === 4 ? 'бита' : 'битов'}, чтобы получить ${freeGive} бесплатно!`
+        : `Add ${needed} more beats to unlock ${freeGive} FREE!`;
     }
-  } else if (dealConfig.type === 'BUY3GET2') {
-    const mod = eligibleCount % 5;
-    if (eligibleCount > 0 && eligibleCount < 5) {
-      const needed = 5 - eligibleCount;
-      upsellMessage = `Add ${needed} more ${needed === 1 ? 'beat' : 'beats'} to unlock Buy 3 Get 2 FREE!`;
-      upsellProgress = { current: eligibleCount, target: 5 };
-    } else if (eligibleCount >= 5 && meetsMin) {
-      freeCount = Math.floor(eligibleCount / 5) * 2;
-      dealLabel = 'Buy 3 Get 2 Free';
-      if (mod > 0) {
-        const needed = 5 - mod;
-        upsellMessage = `Add ${needed} more ${needed === 1 ? 'beat' : 'beats'} for 2 more FREE beats!`;
-        upsellProgress = { current: mod, target: 5 };
-      }
+    upsellProgress = { current: eligibleCount, target: groupSize, unlocked: false };
+  } else if (meetsMin) {
+    const cycles = repeatable ? Math.floor(eligibleCount / groupSize) : 1;
+    freeCount = Math.min(eligibleCount - 1, cycles * freeGive);
+    dealLabel = dealConfig.title || defaultLabel;
+
+    const mod = repeatable ? eligibleCount % groupSize : 0;
+    if (repeatable && mod > 0) {
+      const needed = groupSize - mod;
+      upsellMessage = isRu
+        ? `Скидка применена (${freeCount} FREE)! Добавь ещё ${needed} для следующего подарка.`
+        : `Deal applied (${freeCount} FREE)! Add ${needed} more for another FREE beat!`;
+      upsellProgress = { current: mod, target: groupSize, unlocked: true };
+    } else {
+      upsellMessage = isRu
+        ? `Скидка применена. Бесплатных битов: ${freeCount}!`
+        : `Deal applied! ${freeCount} ${freeCount === 1 ? 'beat' : 'beats'} FREE!`;
+      upsellProgress = { current: groupSize, target: groupSize, unlocked: true };
     }
+  } else if (dealConfig.minSubtotal) {
+    upsellMessage = isRu
+      ? `Добавь биты до $${dealConfig.minSubtotal.toFixed(2)} для активации акции`
+      : `Reach $${dealConfig.minSubtotal.toFixed(2)} minimum to unlock ${defaultLabel}`;
+    upsellProgress = { current: eligibleCount, target: groupSize, unlocked: false };
   }
 
   let discount = 0;
@@ -153,27 +236,27 @@ export function calculateCartSummary(
     total,
     freeCount,
     dealLabel,
+    stackWithPromo,
     upsellMessage,
     upsellProgress,
   };
 }
 
 export function formatMoney(amount: number): string {
-  return `$${amount.toFixed(2)}`;
+  return `$${Number(amount || 0).toFixed(2)}`;
 }
 
 export function buildOrderSummaryText(params: {
+  storeName: string;
   orderCode: string;
   artistName: string;
   email: string;
-  socialHandle?: string;
+  socialHandle: string;
   items: OrderItem[];
   subtotal: number;
   discount: number;
   total: number;
   promoCode?: string;
-  dealLabel?: string;
-  storeName: string;
   notes?: string;
 }): string {
   const lines = [
@@ -181,48 +264,39 @@ export function buildOrderSummaryText(params: {
     `Order ID: #${params.orderCode}`,
     `Artist: ${params.artistName}`,
     `Email: ${params.email}`,
-  ];
-  if (params.socialHandle) {
-    lines.push(`Social / IG / TG: ${params.socialHandle}`);
-  }
-  lines.push('', 'Tracks:');
-  for (const item of params.items) {
-    const priceLabel = item.isFreeBogo ? 'FREE (DEAL)' : formatMoney(item.price);
-    lines.push(`• ${item.beatTitle} [${item.licenseName}] — ${priceLabel}`);
-  }
-  lines.push('');
-  if (params.discount > 0) {
-    lines.push(`Subtotal: ${formatMoney(params.subtotal)}`);
-    lines.push(
-      params.promoCode
-        ? `Promo (${params.promoCode}): -${formatMoney(params.discount)}`
-        : params.dealLabel
-        ? `Deal (${params.dealLabel}): -${formatMoney(params.discount)}`
-        : `Discount: -${formatMoney(params.discount)}`
-    );
-  }
-  lines.push(`Total: ${formatMoney(params.total)}`);
-  if (params.notes) {
-    lines.push(`Notes: ${params.notes}`);
-  }
+    params.socialHandle ? `Social / IG / TG: ${params.socialHandle}` : '',
+    '',
+    'Tracks:',
+    ...params.items.map(
+      (i) =>
+        `• ${i.beatTitle} [${i.licenseName}] — ${
+          i.isFreeBogo ? 'FREE (Bundle Deal)' : formatMoney(i.price)
+        }`
+    ),
+    '',
+    params.discount > 0
+      ? `Subtotal: ${formatMoney(params.subtotal)} | Discount${
+          params.promoCode ? ` (${params.promoCode})` : ''
+        }: -${formatMoney(params.discount)}`
+      : '',
+    `Total: ${formatMoney(params.total)}`,
+    params.notes ? `Note: ${params.notes}` : '',
+  ].filter(Boolean);
+
   return lines.join('\n');
 }
 
-export function buildChannelLinks(settings: StoreSettings, messageText: string) {
-  const encoded = encodeURIComponent(messageText);
+export function buildChannelLinks(settings: StoreSettings, summaryText: string) {
+  const encoded = encodeURIComponent(summaryText);
   const tgHandle = (settings.telegramHandle || '').replace(/^@/, '').trim();
   const igHandle = (settings.instagramHandle || '').replace(/^@/, '').trim();
-  const waDigits = (settings.whatsappNumber || '').replace(/[^0-9]/g, '');
+  const email = (settings.contactEmail || '').trim();
 
   return {
-    telegramUrl: tgHandle ? `https://t.me/${tgHandle}?text=${encoded}` : null,
-    instagramUrl: igHandle ? `https://ig.me/m/${igHandle}` : null,
-    instagramProfileUrl: igHandle ? `https://instagram.com/${igHandle}` : null,
-    whatsappUrl: waDigits ? `https://wa.me/${waDigits}?text=${encoded}` : null,
-    emailUrl: settings.contactEmail
-      ? `mailto:${settings.contactEmail}?subject=${encodeURIComponent(
-          `Beat Order — ${settings.storeName}`
-        )}&body=${encoded}`
-      : null,
+    telegramUrl: tgHandle ? `https://t.me/${tgHandle}?text=${encoded}` : '',
+    instagramUrl: igHandle ? `https://instagram.com/${igHandle}` : '',
+    emailUrl: email
+      ? `mailto:${email}?subject=${encodeURIComponent(`Beat Order — ${settings.storeName}`)}&body=${encoded}`
+      : '',
   };
 }

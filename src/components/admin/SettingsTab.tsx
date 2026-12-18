@@ -5,12 +5,19 @@ import {
   sendTestTelegramAlert,
   updateStoreSettings,
 } from '../../api/client';
-import type { AdminAuthConfig, LicenseTier, PlacementItem, StoreSettings } from '../../types/store';
+import type {
+  AdminAuthConfig,
+  LicenseTier,
+  PaymentProvidersSummary,
+  PlacementItem,
+  StoreSettings,
+} from '../../types/store';
 
 interface SettingsTabProps {
   settings: StoreSettings;
   licenses: LicenseTier[];
   authConfig?: AdminAuthConfig;
+  paymentProviders?: PaymentProvidersSummary;
   onSaved: () => void;
 }
 
@@ -18,6 +25,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   settings,
   licenses,
   authConfig,
+  paymentProviders,
   onSaved,
 }) => {
   const [form, setForm] = useState<StoreSettings>(settings);
@@ -173,7 +181,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           />
         </div>
 
-        {/* Display toggles */}
+        {/* Visual & Display toggles */}
         <div className="flex flex-wrap items-center gap-5 rounded-2xl border border-white/10 bg-black/30 px-4 py-3">
           <label className="inline-flex items-center gap-2 text-xs text-zinc-200 cursor-pointer">
             <input
@@ -182,7 +190,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               onChange={(e) => setForm({ ...form, showPublicPlays: e.target.checked })}
               className="accent-[#B9FF38]"
             />
-            Show Public Total Plays Counter on Homepage
+            Show Public Total Plays Counter
           </label>
 
           <label className="inline-flex items-center gap-2 text-xs text-zinc-200 cursor-pointer">
@@ -194,7 +202,56 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             />
             Show Spotlight Selection Section
           </label>
+
+          <label className="inline-flex items-center gap-2 text-xs text-zinc-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.heroAnimationEnabled !== false}
+              onChange={(e) => setForm({ ...form, heroAnimationEnabled: e.target.checked })}
+              className="accent-[#B9FF38]"
+            />
+            Enable Animated Hero Background
+          </label>
+
+          <label className="inline-flex items-center gap-2 text-xs text-amber-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(form.paymentSandboxEnabled)}
+              onChange={(e) => setForm({ ...form, paymentSandboxEnabled: e.target.checked })}
+              className="accent-[#B9FF38]"
+            />
+            Enable Test Payment Sandbox Mode
+          </label>
         </div>
+
+        {/* Connected Online Payment Providers Status */}
+        {paymentProviders && (
+          <div className="rounded-2xl border border-white/10 bg-black/35 p-4 space-y-2">
+            <p className="font-mono-tech text-[11px] font-semibold uppercase text-zinc-300">
+              Online Payment Providers Status (Configured via Server Env)
+            </p>
+            <div className="flex flex-wrap gap-2 text-xs">
+              {[
+                { label: 'Stripe', ready: paymentProviders.stripeReady },
+                { label: 'ЮKassa', ready: paymentProviders.yookassaReady },
+                { label: 'PayPal REST', ready: paymentProviders.paypalReady },
+                { label: 'Sandbox Test', ready: paymentProviders.sandboxReady },
+                { label: 'Manual DM Checkout', ready: true },
+              ].map((p) => (
+                <span
+                  key={p.label}
+                  className={`rounded-lg border px-2.5 py-1 font-mono-tech text-[11px] ${
+                    p.ready
+                      ? 'border-[#B9FF38]/35 bg-[#B9FF38]/12 text-[#B9FF38]'
+                      : 'border-white/10 bg-white/5 text-zinc-500'
+                  }`}
+                >
+                  {p.label}: {p.ready ? 'READY' : 'NOT SET'}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div>
           <label className="mb-1 block text-xs font-medium text-zinc-300">

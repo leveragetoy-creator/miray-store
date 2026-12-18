@@ -171,7 +171,9 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
               <span>•</span>
               <span>{beat.mood}</span>
               <span>•</span>
-              <span>Prod. by {beat.producer || settings.producerLegalName || 'MIRAY'}</span>
+              <span>
+                {t.beatPage.producedBy} {beat.producer || settings.producerLegalName || 'MIRAY'}
+              </span>
             </div>
 
             <h1 className="font-display mt-3 text-3xl sm:text-4xl font-bold tracking-tight text-white">
@@ -299,7 +301,7 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
                 onClick={() => onOpenLicenseModal(beat)}
                 className="inline-flex h-12 items-center justify-center rounded-xl border border-white/15 bg-[#101014] px-4 text-xs font-semibold text-zinc-200 hover:border-white/30 hover:text-white cursor-pointer"
               >
-                {t.licensing.makeOffer} / Details
+                {t.beatPage.detailsLink}
               </button>
             )}
 
@@ -324,7 +326,8 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
                   wasLiked ? 'info' : 'success'
                 );
               }}
-              aria-label="Favorite"
+              aria-label={liked ? t.catalog.removeFromFavorites : t.catalog.addToFavorites}
+              aria-pressed={liked}
               className={`inline-flex h-12 w-12 items-center justify-center rounded-xl border transition-colors cursor-pointer ${
                 liked
                   ? 'border-rose-500/40 bg-rose-500/15 text-rose-400'

@@ -209,8 +209,9 @@ export const BeatRow: React.FC<BeatRowProps> = ({
         <button
           type="button"
           onClick={handleFavorite}
-          title={liked ? t.catalog.removedFromFavorites : t.catalog.addedToFavorites}
-          aria-label={liked ? t.catalog.removedFromFavorites : t.catalog.addedToFavorites}
+          title={liked ? t.catalog.removeFromFavorites : t.catalog.addToFavorites}
+          aria-label={liked ? t.catalog.removeFromFavorites : t.catalog.addToFavorites}
+          aria-pressed={liked}
           className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border transition-colors cursor-pointer ${
             liked
               ? 'border-rose-500/40 bg-rose-500/15 text-rose-400'
@@ -251,15 +252,20 @@ export const BeatRow: React.FC<BeatRowProps> = ({
           ) : cartEntry ? (
             <>
               <Check className="h-3.5 w-3.5" />
-              <span>{formatMoney(displayPrice.price)}</span>
+              <span>{formatMoney(displayPrice.price ?? 29.99)}</span>
               <span className="font-mono-tech text-[9px] uppercase opacity-80">
                 {cartEntry.licenseKey}
               </span>
             </>
+          ) : displayPrice.isExclusive ? (
+            <>
+              <ShoppingBag className="h-3.5 w-3.5" />
+              <span>{t.catalog.makeOfferShort}</span>
+            </>
           ) : (
             <>
               <ShoppingBag className="h-3.5 w-3.5" />
-              <span>{formatMoney(displayPrice.price)}</span>
+              <span>{formatMoney(displayPrice.price ?? 29.99)}</span>
               {displayPrice.licenseKey !== 'mp3' && (
                 <span className="rounded bg-black/20 px-1 py-0.5 font-mono-tech text-[9px] uppercase">
                   {displayPrice.licenseKey}

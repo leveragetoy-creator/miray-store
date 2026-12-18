@@ -100,8 +100,37 @@ export function parseSmartSearchQuery(rawQuery: string): {
   return { bpm, musicalKey, textTokens };
 }
 
+function levenshtein(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  const prev = new Array(b.length + 1);
+  const curr = new Array(b.length + 1);
+  for (let j = 0; j <= b.length; j++) prev[j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    curr[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    for (let j = 0; j <= b.length; j++) prev[j] = curr[j];
+  }
+  return prev[b.length];
+}
+
+function tokenMatchesHaystack(token: string, haystack: string, words: string[]): boolean {
+  if (haystack.includes(token)) return true;
+  if (token.length < 4) return false;
+  const maxDist = token.length >= 7 ? 2 : 1;
+  for (const w of words) {
+    if (Math.abs(w.length - token.length) > maxDist) continue;
+    if (levenshtein(token, w) <= maxDist) return true;
+  }
+  return false;
+}
+
 /**
- * Matches a beat against a smart search query.
+ * Matches a beat against a smart search query (with BPM, Key, and typo-tolerant text matching).
  */
 export function matchesSmartSearch(beat: Beat, rawQuery: string): boolean {
   const { bpm, musicalKey, textTokens } = parseSmartSearchQuery(rawQuery);
@@ -110,9 +139,10 @@ export function matchesSmartSearch(beat: Beat, rawQuery: string): boolean {
   const beatKeyNorm = normalizeMusicalKeyQuery(beat.musicalKey) || beat.musicalKey.toLowerCase();
 
   if (bpm !== null) {
-    // Allow exact BPM match (and also allow matching if the title contains the number)
     const titleHasNum = beat.title.toLowerCase().includes(String(bpm));
-    if (beat.bpm !== bpm && !titleHasNum) return false;
+    const allowRange = textTokens.length > 0 && bpm % 5 === 0;
+    const bpmMatches = allowRange ? Math.abs(beat.bpm - bpm) <= 6 : beat.bpm === bpm;
+    if (!bpmMatches && !titleHasNum) return false;
   }
 
   if (musicalKey !== null && beatKeyNorm !== musicalKey) {
@@ -135,8 +165,10 @@ export function matchesSmartSearch(beat: Beat, rawQuery: string): boolean {
       .join(' ')
       .toLowerCase();
 
+    const words = haystack.split(/[^a-z0-9#]+/).filter((w) => w.length >= 3);
+
     for (const token of textTokens) {
-      if (!haystack.includes(token)) return false;
+      if (!tokenMatchesHaystack(token, haystack, words)) return false;
     }
   }
 

@@ -17,9 +17,13 @@ interface OrdersTabProps {
 
 const STATUS_BADGE: Record<OrderStatus, string> = {
   new: 'bg-white/15 text-white border-white/30',
+  pending: 'bg-amber-500/20 text-amber-300 border-amber-500/35',
   negotiating: 'bg-zinc-700/40 text-zinc-200 border-zinc-500/40',
-  paid: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/35',
+  paid: 'bg-[#B9FF38]/20 text-[#B9FF38] border-[#B9FF38]/35',
   delivered: 'bg-sky-500/20 text-sky-300 border-sky-500/35',
+  failed: 'bg-rose-500/20 text-rose-300 border-rose-500/35',
+  cancelled: 'bg-zinc-700/40 text-zinc-400 border-zinc-600/40',
+  refunded: 'bg-purple-500/20 text-purple-300 border-purple-500/35',
 };
 
 export const OrdersTab: React.FC<OrdersTabProps> = ({ orders, settings, onRefresh }) => {
@@ -170,9 +174,13 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ orders, settings, onRefres
                 className="rounded-xl border border-white/10 bg-black/50 px-2.5 py-1.5 text-xs text-white outline-none cursor-pointer"
               >
                 <option value="new">New</option>
+                <option value="pending">Pending</option>
                 <option value="negotiating">Negotiating</option>
                 <option value="paid">Paid</option>
                 <option value="delivered">Delivered</option>
+                <option value="failed">Failed</option>
+                <option value="cancelled">Cancelled</option>
+                <option value="refunded">Refunded</option>
               </select>
 
               <button

@@ -125,8 +125,9 @@ export const BeatCard: React.FC<BeatCardProps> = ({
             <button
               type="button"
               onClick={handleToggleFavorite}
-              title={liked ? t.catalog.removedFromFavorites : t.catalog.addedToFavorites}
-              aria-label={liked ? t.catalog.removedFromFavorites : t.catalog.addedToFavorites}
+              title={liked ? t.catalog.removeFromFavorites : t.catalog.addToFavorites}
+              aria-label={liked ? t.catalog.removeFromFavorites : t.catalog.addToFavorites}
+              aria-pressed={liked}
               className={`inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1 rounded-lg px-1.5 text-[11px] transition-colors cursor-pointer ${
                 liked
                   ? 'text-rose-400 bg-rose-500/10'
@@ -193,13 +194,18 @@ export const BeatCard: React.FC<BeatCardProps> = ({
               <>
                 <Check className="h-3.5 w-3.5" />
                 <span>
-                  {t.catalog.inCart} ({cartEntry.licenseKey.toUpperCase()} • {formatMoney(displayPrice.price)})
+                  {t.catalog.inCart} ({cartEntry.licenseKey.toUpperCase()} • {formatMoney(displayPrice.price ?? 29.99)})
                 </span>
+              </>
+            ) : displayPrice.isExclusive ? (
+              <>
+                <ShoppingBag className="h-3.5 w-3.5" />
+                <span>{t.licensing.makeOffer}</span>
               </>
             ) : (
               <>
                 <ShoppingBag className="h-3.5 w-3.5" />
-                <span>{formatMoney(displayPrice.price)}</span>
+                <span>{formatMoney(displayPrice.price ?? 29.99)}</span>
                 {displayPrice.licenseKey !== 'mp3' && (
                   <span className="rounded bg-black/20 px-1 py-0.5 font-mono-tech text-[9px] uppercase">
                     {displayPrice.licenseKey}

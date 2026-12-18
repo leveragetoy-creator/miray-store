@@ -125,6 +125,53 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({ analytics }) => {
         </div>
       </div>
 
+      {/* Funnel & Revenue by License Breakdown */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="rounded-2xl border border-white/[0.08] bg-[#101014] p-5">
+          <h4 className="font-display text-sm font-bold text-white mb-3">Conversion Funnel (Real Data)</h4>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            <div className="rounded-xl border border-white/10 bg-black/35 p-3">
+              <span className="text-zinc-400">Visitors</span>
+              <p className="font-mono-tech mt-1 text-lg font-bold text-white">
+                {(analytics.visitorsTotal || 0).toLocaleString()}
+              </p>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-black/35 p-3">
+              <span className="text-zinc-400">Checkouts</span>
+              <p className="font-mono-tech mt-1 text-lg font-bold text-white">
+                {(analytics.checkoutStartsTotal || 0).toLocaleString()}
+              </p>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-black/35 p-3">
+              <span className="text-zinc-400">Paid Orders</span>
+              <p className="font-mono-tech mt-1 text-lg font-bold text-[#B9FF38]">
+                {analytics.paidOrdersCount}
+              </p>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-black/35 p-3">
+              <span className="text-zinc-400">Promo Uses</span>
+              <p className="font-mono-tech mt-1 text-lg font-bold text-white">
+                {analytics.promoUsageTotal || 0}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-white/[0.08] bg-[#101014] p-5">
+          <h4 className="font-display text-sm font-bold text-white mb-3">Revenue by License Tier</h4>
+          <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 text-xs">
+            {(['mp3', 'wav', 'stems', 'unlimited', 'exclusive'] as const).map((tier) => (
+              <div key={tier} className="rounded-xl border border-white/10 bg-black/35 p-2.5 text-center">
+                <span className="font-mono-tech text-[10px] uppercase text-zinc-400">{tier}</span>
+                <p className="font-mono-tech mt-1 text-xs font-bold text-[#B9FF38]">
+                  {formatMoney(analytics.revenueByLicense?.[tier] || 0)}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
       {/* 14-Day Plays & Revenue Charts */}
       {daily.length > 0 && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
