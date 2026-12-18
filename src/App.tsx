@@ -270,6 +270,7 @@ function StorefrontContent() {
             beats={storeData.beats}
             spotlightBeat={spotlightBeat}
             searchQuery={searchQuery}
+            selectedGenre={selectedGenre}
             onSearchChange={setSearchQuery}
             onSelectGenre={(g) => setSelectedGenre(g)}
             onOpenLicenseModal={(beat) => handleOpenLicenseModal(beat, 'lease')}
@@ -376,8 +377,8 @@ function StorefrontContent() {
                 <div className="space-y-2.5">
                   {/* Table Header on desktop */}
                   <div className="hidden md:grid grid-cols-[44px_minmax(190px,1.4fr)_minmax(180px,1.8fr)_72px_76px_64px_204px] items-center gap-3 px-3 pb-1 font-mono-tech text-[10px] tracking-wider text-zinc-500 uppercase">
-                    <span>#</span>
-                    <span>Title &amp; Tags</span>
+                    <span>Track</span>
+                    <span>Title</span>
                     <span className="px-2">Waveform</span>
                     <span className="text-center">BPM</span>
                     <span className="text-center">Key</span>
@@ -413,23 +414,23 @@ function StorefrontContent() {
           />
 
           {/* Custom Beat Production CTA Banner */}
-          <section className="mx-auto max-w-7xl px-4 pb-14 sm:px-6 lg:px-8">
-            <div className="flex flex-col items-start justify-between gap-6 rounded-3xl border border-white/10 bg-[#101013] p-6 sm:flex-row sm:items-center sm:p-8">
+          <section className="mx-auto max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
+            <div className="flex flex-col items-start justify-between gap-6 rounded-3xl border border-dashed border-white/20 bg-gradient-to-br from-[#121216] via-[#0E0E11] to-[#0A0A0B] p-6 sm:flex-row sm:items-center sm:p-8">
               <div className="max-w-xl">
                 <span className="inline-flex items-center gap-1.5 font-mono-tech text-[11px] tracking-[0.2em] text-zinc-400 uppercase">
-                  <Sliders className="h-3.5 w-3.5" /> BESPOKE PRODUCTION
+                  <Sliders className="h-3.5 w-3.5" /> CUSTOM BEAT FROM SCRATCH
                 </span>
                 <h3 className="font-display mt-2 text-2xl font-bold text-white">
                   Need a Custom Beat Built Around Your Sound?
                 </h3>
                 <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">
-                  Send 1–2 reference tracks, target BPM/vibe, and your budget. Get a tailored 1-of-1 instrumental with full stems and direct producer communication.
+                  Send 1–2 reference tracks, target BPM/vibe, and your budget. Get a tailored 1-of-1 instrumental crafted specifically for your next release.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handleOpenCustomBeat}
-                className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-white px-5 py-3 text-xs font-bold text-zinc-950 transition-all hover:bg-zinc-200 cursor-pointer"
+                className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-5 py-3 text-xs font-bold text-white transition-all hover:bg-white hover:text-zinc-950 cursor-pointer"
               >
                 <Sliders className="h-4 w-4" /> Order Custom Beat
               </button>

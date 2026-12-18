@@ -43,16 +43,18 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
               }`}
             >
               <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-display text-lg font-bold text-white">{tier.name}</span>
+                <div className="flex flex-col items-start gap-2">
                   <span
-                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                    className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
                       tier.popular
                         ? 'bg-white text-zinc-950'
                         : 'bg-white/5 text-zinc-400'
                     }`}
                   >
                     {tier.badge}
+                  </span>
+                  <span className="font-display text-lg font-bold text-white leading-tight">
+                    {tier.name}
                   </span>
                 </div>
 
@@ -63,7 +65,9 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
                   <span className="text-xs text-zinc-500">/ beat</span>
                 </div>
 
-                <p className="mt-2 font-mono-tech text-[11px] text-zinc-300">{tier.format}</p>
+                <p className="mt-2 min-h-[32px] font-mono-tech text-[11px] leading-relaxed text-zinc-300">
+                  {tier.format}
+                </p>
 
                 <ul className="mt-5 space-y-2.5 border-t border-white/10 pt-5 text-xs text-zinc-300">
                   {tier.features.map((feat, idx) => (
@@ -101,19 +105,19 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
           ))}
         </div>
 
-        {/* Exclusive Rights / Custom Banner */}
+        {/* Exclusive 1-of-1 Ownership Banner */}
         {exclusiveTier && (
           <div className="mt-6 flex flex-col items-start justify-between gap-6 rounded-3xl border border-white/15 bg-[#111114] p-6 sm:flex-row sm:items-center sm:p-8">
             <div className="space-y-2">
-              <div className="inline-flex items-center gap-2 text-xs font-semibold tracking-wider text-zinc-300 uppercase">
-                <Crown className="h-4 w-4" />
-                <span>Exclusive Rights &amp; Custom Production</span>
+              <div className="inline-flex items-center gap-2 font-mono-tech text-[11px] font-semibold tracking-[0.2em] text-zinc-300 uppercase">
+                <Crown className="h-3.5 w-3.5" />
+                <span>Exclusive 1-of-1 Buyout</span>
               </div>
               <h3 className="font-display text-2xl font-bold text-white">
-                Need 1-of-1 Ownership or a Custom Beat?
+                Want Full Exclusive Ownership of a Catalog Beat?
               </h3>
-              <p className="max-w-2xl text-sm text-zinc-400">
-                {exclusiveTier.features.join(' • ')}
+              <p className="max-w-2xl text-xs leading-relaxed text-zinc-400">
+                Permanently retired from the store upon purchase • 100% master ownership • 24-bit WAV master, full trackout stems &amp; original MIDI files.
               </p>
             </div>
 
@@ -130,7 +134,7 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
                 onClick={onOpenExclusiveContact}
                 className="rounded-xl bg-white px-6 py-3 text-xs font-bold text-zinc-950 transition-all hover:bg-zinc-200 cursor-pointer"
               >
-                Make an Offer / Inquire
+                Make Exclusive Offer
               </button>
             </div>
           </div>

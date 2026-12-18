@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { Pause, Play, Search, ShoppingBag, X } from 'lucide-react';
 import { usePlayer } from '../context/PlayerContext';
 import type { Beat, StoreSettings } from '../types/store';
@@ -11,6 +11,7 @@ interface HeroSpotlightProps {
   beats: Beat[];
   spotlightBeat: Beat | null;
   searchQuery: string;
+  selectedGenre: string;
   onSearchChange: (q: string) => void;
   onSelectGenre: (genre: string) => void;
   onOpenLicenseModal: (beat: Beat) => void;
@@ -21,6 +22,7 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
   beats,
   spotlightBeat,
   searchQuery,
+  selectedGenre,
   onSearchChange,
   onSelectGenre,
   onOpenLicenseModal,
@@ -45,7 +47,20 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
   const progress =
     isSpotlightActive && duration > 0 ? Math.min(1, currentTime / duration) : 0;
 
-  const quickGenres = ['All', 'Dark Trap', 'Rage', 'Drill', 'Melodic Trap', 'Pluggnb'];
+  const quickGenres = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const b of beats) {
+      const g = (b.genre || '').trim();
+      if (!g) continue;
+      counts.set(g, (counts.get(g) || 0) + 1);
+    }
+    const sorted = [...counts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([genre, count]) => ({ genre, count }))
+      .slice(0, 6);
+    return [{ genre: 'All', count: beats.length }, ...sorted];
+  }, [beats]);
+
   const totalPlays = beats.reduce((acc, b) => acc + (b.plays || 0), 0);
 
   return (
@@ -94,21 +109,35 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
             )}
           </div>
 
-          {/* Quick Genre Chips */}
+          {/* Quick Genre Chips (dynamically built from real catalog genres) */}
           <div className="flex flex-wrap items-center gap-2">
-            {quickGenres.map((g) => (
-              <button
-                key={g}
-                type="button"
-                onClick={() => {
-                  onSelectGenre(g);
-                  document.getElementById('catalog')?.scrollIntoView({ behavior: 'smooth' });
-                }}
-                className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-zinc-300 transition-all hover:border-white/25 hover:bg-white/10 hover:text-white cursor-pointer"
-              >
-                {g}
-              </button>
-            ))}
+            {quickGenres.map(({ genre, count }) => {
+              const isActive = selectedGenre === genre;
+              return (
+                <button
+                  key={genre}
+                  type="button"
+                  onClick={() => {
+                    onSelectGenre(genre);
+                    document.getElementById('catalog')?.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-all cursor-pointer ${
+                    isActive
+                      ? 'border-white bg-white text-zinc-950 font-semibold'
+                      : 'border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/25 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <span>{genre}</span>
+                  <span
+                    className={`font-mono-tech text-[10px] ${
+                      isActive ? 'text-zinc-600' : 'text-zinc-500'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
           {/* Stats bar */}
