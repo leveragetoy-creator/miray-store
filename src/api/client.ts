@@ -1043,3 +1043,157 @@ export async function cleanupAdminExpiredReceipts(): Promise<{ ok: boolean; purg
   });
   return handleJson(res);
 }
+
+// ==================== GUEST ORDER HISTORY, PERSONAL DISCOUNTS, PRICE OFFERS & FUNNEL ====================
+
+export async function requestGuestHistoryCodeApi(email: string): Promise<{ ok: boolean; message: string }> {
+  const res = await fetch('/api/exchange/guest-history/request-code', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  return handleJson(res);
+}
+
+export async function verifyGuestHistoryCodeApi(
+  email: string,
+  code: string
+): Promise<{ ok: boolean; email: string; sessionToken: string }> {
+  const res = await fetch('/api/exchange/guest-history/verify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, code }),
+  });
+  return handleJson(res);
+}
+
+export async function fetchGuestHistoryOrdersApi(sessionToken?: string): Promise<{
+  email: string;
+  orders: Array<BuyerExchangeOrder & { accessToken?: string | null }>;
+  personalDiscounts: Array<{
+    id: string;
+    code: string;
+    discountType: 'percent' | 'fixed';
+    value: number;
+    currency: string;
+    expiresAt: string | null;
+    allowedLicenses: string[];
+    remainingUses: number | null;
+  }>;
+}> {
+  const headers: Record<string, string> = userAuthHeaders();
+  if (sessionToken) headers['x-guest-history-token'] = sessionToken;
+  const res = await fetch('/api/exchange/guest-history/orders', { headers });
+  return handleJson(res);
+}
+
+export async function fetchPriceOfferApi(
+  offerCode: string,
+  accessToken: string
+): Promise<{ offer: Record<string, any> }> {
+  const res = await fetch(`/api/exchange/offers/${encodeURIComponent(offerCode)}`, {
+    headers: { 'x-offer-access': accessToken },
+  });
+  return handleJson(res);
+}
+
+export async function acceptPriceOfferApi(
+  offerCode: string,
+  accessToken: string,
+  paymentMethod: ExchangeMethodId
+): Promise<{ order: BuyerExchangeOrder; guestAccessToken: string | null; orderUrl: string | null }> {
+  const res = await fetch(`/api/exchange/offers/${encodeURIComponent(offerCode)}/accept`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-offer-access': accessToken,
+    },
+    body: JSON.stringify({ paymentMethod }),
+  });
+  return handleJson(res);
+}
+
+export async function fetchAdminPersonalDiscounts(): Promise<{ discounts: Array<Record<string, any>> }> {
+  const res = await fetch('/api/admin/exchange/personal-discounts', { headers: adminAuthHeaders() });
+  return handleJson(res);
+}
+
+export async function createAdminPersonalDiscount(payload: Record<string, any>): Promise<{ ok: boolean; discount: Record<string, any> }> {
+  const res = await fetch('/api/admin/exchange/personal-discounts', {
+    method: 'POST',
+    headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function revokeAdminPersonalDiscount(id: string): Promise<{ ok: boolean }> {
+  const res = await fetch(`/api/admin/exchange/personal-discounts/${encodeURIComponent(id)}/revoke`, {
+    method: 'POST',
+    headers: adminAuthHeaders(),
+  });
+  return handleJson(res);
+}
+
+export async function fetchAdminPriceOffers(): Promise<{
+  offers: Array<Record<string, any>>;
+  offerEnabledLicenses: string[];
+}> {
+  const res = await fetch('/api/admin/exchange/offers', { headers: adminAuthHeaders() });
+  return handleJson(res);
+}
+
+export async function updateAdminOfferConfig(offerEnabledLicenses: string[]): Promise<{ ok: boolean }> {
+  const res = await fetch('/api/admin/exchange/offers/config', {
+    method: 'PUT',
+    headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ offerEnabledLicenses }),
+  });
+  return handleJson(res);
+}
+
+export async function respondAdminPriceOffer(
+  id: string,
+  payload: { decision: 'accept' | 'reject' | 'counter'; counterPrice?: number; expiresInHours?: number; ownerNote?: string }
+): Promise<{ ok: boolean; offer: Record<string, any> }> {
+  const res = await fetch(`/api/admin/exchange/offers/${encodeURIComponent(id)}/respond`, {
+    method: 'POST',
+    headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function fetchAdminFunnelAnalytics(params?: {
+  range?: string;
+  beatId?: string;
+  licenseKey?: string;
+}): Promise<{
+  range: string;
+  playRule: string;
+  conversionFormula: string;
+  funnel: {
+    plays: number;
+    cartAdds: number;
+    ordersCreated: number;
+    proofsSubmitted: number;
+    confirmedSales: number;
+    licensesIssued: number;
+    deliveryJobsCount: number;
+    readyPackages: number;
+    deliveryEmailsSent: number;
+    confirmedRevenueCents: number;
+    orderToPaidPct: number;
+    proofToPaidPct: number;
+  };
+  byMethod: Record<string, { orders: number; confirmedSales: number; revenueCents: number }>;
+}> {
+  const qs = new URLSearchParams();
+  if (params?.range) qs.set('range', params.range);
+  if (params?.beatId) qs.set('beatId', params.beatId);
+  if (params?.licenseKey) qs.set('licenseKey', params.licenseKey);
+  const res = await fetch(`/api/admin/exchange/funnel${qs.toString() ? `?${qs.toString()}` : ''}`, {
+    headers: adminAuthHeaders(),
+  });
+  return handleJson(res);
+}

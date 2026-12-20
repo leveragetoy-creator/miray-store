@@ -38,6 +38,7 @@ import { BeatPacksTab } from './BeatPacksTab';
 import { BulkMetadataTab } from './BulkMetadataTab';
 import { BulkUploadModal } from './BulkUploadModal';
 import { ExchangePaymentsTab } from './ExchangePaymentsTab';
+import { GrowthTab } from './GrowthTab';
 import { OrdersTab } from './OrdersTab';
 import { PromosTab } from './PromosTab';
 import { SettingsTab } from './SettingsTab';
@@ -55,10 +56,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
   const [overview, setOverview] = useState<AdminOverviewData | null>(null);
   const [analyticsRange, setAnalyticsRange] = useState<AnalyticsRange>('30d');
   const [activeTab, setActiveTab] = useState<
-    'beats' | 'bulk_meta' | 'packs' | 'orders' | 'payments' | 'promos' | 'leads' | 'analytics' | 'users' | 'settings'
+    'beats' | 'bulk_meta' | 'packs' | 'orders' | 'payments' | 'growth' | 'promos' | 'leads' | 'analytics' | 'users' | 'settings'
   >(() => {
     const p = new URLSearchParams(window.location.search).get('tab');
-    if (p === 'orders' || p === 'payments') return p;
+    if (p === 'orders' || p === 'payments' || p === 'growth') return p;
     return 'beats';
   });
   const [editingBeat, setEditingBeat] = useState<Beat | null>(null);
@@ -320,6 +321,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
           { id: 'packs', label: `Beat Packs (${overview?.packs?.length || 0})`, icon: <Layers className="h-3.5 w-3.5" /> },
           { id: 'orders', label: `Заказы и финансы (${overview?.orders.length || 0})`, icon: <ShoppingBag className="h-3.5 w-3.5" /> },
           { id: 'payments', label: 'Оплата', icon: <CreditCard className="h-3.5 w-3.5" /> },
+          { id: 'growth', label: 'Скидки и торг', icon: <Tag className="h-3.5 w-3.5" /> },
           { id: 'promos', label: `Promotions & Codes (${overview?.promoCodes?.length || 0})`, icon: <Tag className="h-3.5 w-3.5" /> },
           { id: 'leads', label: `Free Downloads & Subs (${overview?.demoLeadsCount || 0})`, icon: <Download className="h-3.5 w-3.5" /> },
           { id: 'analytics', label: 'Sales Analytics', icon: <BarChart3 className="h-3.5 w-3.5" /> },
@@ -600,12 +602,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
         ) : overview && activeTab === 'analytics' && overview.analytics ? (
           <AnalyticsTab
             analytics={overview.analytics}
+            beats={overview.beats}
             range={analyticsRange}
             onRangeChange={(nextRange) => {
               setAnalyticsRange(nextRange);
               loadOverview(nextRange);
             }}
           />
+        ) : overview && activeTab === 'growth' ? (
+          <GrowthTab />
         ) : overview && activeTab === 'users' ? (
           <div className="space-y-2.5">
             {!overview.users || overview.users.length === 0 ? (

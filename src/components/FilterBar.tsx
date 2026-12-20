@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Heart,
   LayoutGrid,
@@ -11,10 +11,21 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { localizeMood } from '../utils/licenseI18n';
+import { formatBeatsCount } from '../utils/pluralize';
 import { ModalPortal } from './ModalPortal';
 
 export type ViewMode = 'hybrid' | 'list' | 'cards';
 export type SortBy = 'newest' | 'popular' | 'bpm_asc' | 'price_asc';
+
+export interface MobileFilterDraft {
+  genre: string;
+  key: string;
+  mood: string;
+  typeBeat: string;
+  maxPrice: number;
+  bpmMin: number;
+  bpmMax: number;
+}
 
 interface FilterBarProps {
   searchQuery: string;
@@ -51,6 +62,8 @@ interface FilterBarProps {
   onResetAll: () => void;
   onPlayAll?: () => void;
   hasActiveFilters: boolean;
+  onApplyMobileFilters?: (draft: MobileFilterDraft) => void;
+  computeDraftCount?: (draft: MobileFilterDraft) => number;
 }
 
 export const FilterBar: React.FC<FilterBarProps> = ({
@@ -88,9 +101,59 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onResetAll,
   onPlayAll,
   hasActiveFilters,
+  onApplyMobileFilters,
+  computeDraftCount,
 }) => {
   const { t, lang } = useLanguage();
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [draft, setDraft] = useState<MobileFilterDraft>({
+    genre: selectedGenre,
+    key: selectedKey,
+    mood: selectedMood,
+    typeBeat: selectedTypeBeat,
+    maxPrice,
+    bpmMin,
+    bpmMax,
+  });
+
+  // Sync draft snapshot cleanly whenever opening Mobile Bottom Sheet
+  const openMobileSheet = () => {
+    setDraft({
+      genre: selectedGenre,
+      key: selectedKey,
+      mood: selectedMood,
+      typeBeat: selectedTypeBeat,
+      maxPrice,
+      bpmMin,
+      bpmMax,
+    });
+    setSheetOpen(true);
+  };
+
+  useEffect(() => {
+    if (!sheetOpen) {
+      setDraft({
+        genre: selectedGenre,
+        key: selectedKey,
+        mood: selectedMood,
+        typeBeat: selectedTypeBeat,
+        maxPrice,
+        bpmMin,
+        bpmMax,
+      });
+    }
+  }, [sheetOpen, selectedGenre, selectedKey, selectedMood, selectedTypeBeat, maxPrice, bpmMin, bpmMax]);
+
+  const draftResultCount = computeDraftCount ? computeDraftCount(draft) : resultCount;
+  const draftHasFilters = Boolean(
+    draft.genre !== 'All' ||
+      draft.key !== 'All' ||
+      draft.mood !== 'All' ||
+      draft.typeBeat !== 'All' ||
+      draft.maxPrice > 0 ||
+      draft.bpmMin > bpmBounds.min ||
+      draft.bpmMax < bpmBounds.max
+  );
 
   const selectClass =
     'h-9 rounded-xl border border-white/10 bg-[#141418] px-2.5 text-xs font-medium text-zinc-200 outline-none transition-colors focus:border-[#B9FF38]/40 hover:border-white/20 cursor-pointer';
@@ -197,7 +260,8 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => setSheetOpen(true)}
+              onClick={openMobileSheet}
+              data-testid="mobile-filters-open-btn"
               aria-label={t.catalog.filters}
               className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-all cursor-pointer ${
                 activeFilterCount > 0
@@ -246,8 +310,8 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="font-mono-tech text-[11px] text-zinc-400">
-                {resultCount} {resultCount === 1 ? t.catalog.beatFound : t.catalog.beatsFound}
+              <span className="font-mono-tech text-[11px] text-zinc-400" data-testid="catalog-result-count-mobile">
+                {formatBeatsCount(resultCount, lang)}
               </span>
               <div className="inline-flex items-center rounded-xl border border-white/10 bg-black/40 p-0.5">
                 <button
@@ -416,8 +480,8 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               </button>
             )}
 
-            <span className="font-mono-tech text-xs text-zinc-400">
-              {resultCount} {resultCount === 1 ? t.catalog.beatFound : t.catalog.beatsFound}
+            <span className="font-mono-tech text-xs text-zinc-400" data-testid="catalog-result-count-desktop">
+              {formatBeatsCount(resultCount, lang)}
             </span>
 
             <div className="inline-flex items-center rounded-xl border border-white/10 bg-black/40 p-1">
@@ -571,10 +635,16 @@ export const FilterBar: React.FC<FilterBarProps> = ({
         )}
       </div>
 
-      {/* Mobile Bottom Sheet via ModalPortal (ALWAYS above StickyPlayer!) */}
+      {/* Mobile Bottom Sheet via ModalPortal — uses DRAFT state until "Apply" is clicked! */}
       <ModalPortal isOpen={sheetOpen} onClose={() => setSheetOpen(false)}>
-        <div className="fixed inset-0 flex items-end bg-black/80 backdrop-blur-sm md:hidden">
+        <div
+          onClick={() => setSheetOpen(false)}
+          className="fixed inset-0 flex items-end bg-black/80 backdrop-blur-sm md:hidden"
+        >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t.catalog.filters}
             onClick={(e) => e.stopPropagation()}
             className="flex max-h-[88dvh] w-full flex-col rounded-t-3xl border-t border-white/15 bg-[#101014] shadow-2xl"
           >
@@ -586,6 +656,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               <button
                 type="button"
                 onClick={() => setSheetOpen(false)}
+                data-testid="mobile-filters-close-btn"
                 aria-label={t.licensing.closeModal}
                 className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/[0.06] text-zinc-300 cursor-pointer"
               >
@@ -599,8 +670,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                   {t.catalog.allGenres}
                 </label>
                 <select
-                  value={selectedGenre}
-                  onChange={(e) => onGenreChange(e.target.value)}
+                  aria-label={t.catalog.allGenres}
+                  value={draft.genre}
+                  onChange={(e) => setDraft((d) => ({ ...d, genre: e.target.value }))}
                   className={`${selectClass} w-full h-11`}
                 >
                   {genres.map((g) => (
@@ -617,8 +689,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                     {t.v3.typeBeatFilter}
                   </label>
                   <select
-                    value={selectedTypeBeat}
-                    onChange={(e) => onTypeBeatChange(e.target.value)}
+                    aria-label={t.v3.typeBeatFilter}
+                    value={draft.typeBeat}
+                    onChange={(e) => setDraft((d) => ({ ...d, typeBeat: e.target.value }))}
                     className={`${selectClass} w-full h-11`}
                   >
                     {typeBeats.map((tb) => (
@@ -636,8 +709,10 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                     {t.catalog.allKeys}
                   </label>
                   <select
-                    value={selectedKey}
-                    onChange={(e) => onKeyChange(e.target.value)}
+                    aria-label={t.catalog.allKeys}
+                    data-testid="mobile-filter-key-select"
+                    value={draft.key}
+                    onChange={(e) => setDraft((d) => ({ ...d, key: e.target.value }))}
                     className={`${selectClass} w-full h-11`}
                   >
                     {keys.map((k) => (
@@ -652,8 +727,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                     {t.catalog.allMoods}
                   </label>
                   <select
-                    value={selectedMood}
-                    onChange={(e) => onMoodChange(e.target.value)}
+                    aria-label={t.catalog.allMoods}
+                    value={draft.mood}
+                    onChange={(e) => setDraft((d) => ({ ...d, mood: e.target.value }))}
                     className={`${selectClass} w-full h-11`}
                   >
                     {moods.map((m) => (
@@ -670,8 +746,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                   {t.catalog.allPrices}
                 </label>
                 <select
-                  value={maxPrice}
-                  onChange={(e) => onMaxPriceChange(Number(e.target.value))}
+                  aria-label={t.catalog.allPrices}
+                  value={draft.maxPrice}
+                  onChange={(e) => setDraft((d) => ({ ...d, maxPrice: Number(e.target.value) }))}
                   className={`${selectClass} w-full h-11`}
                 >
                   <option value={0}>{t.catalog.allPrices}</option>
@@ -682,17 +759,57 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 </select>
               </div>
 
-              {renderDualBpmSlider(false)}
+              {/* Draft BPM range controls */}
+              <div className="rounded-xl border border-white/10 bg-[#141418] p-3 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-mono-tech text-[10px] uppercase text-zinc-400">BPM</span>
+                  <span className="font-mono-tech font-bold text-[#B9FF38]">
+                    {draft.bpmMin}–{draft.bpmMax}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="number"
+                    min={bpmBounds.min}
+                    max={draft.bpmMax}
+                    value={draft.bpmMin}
+                    onChange={(e) => {
+                      const v = Math.max(bpmBounds.min, Math.min(draft.bpmMax, Number(e.target.value) || bpmBounds.min));
+                      setDraft((d) => ({ ...d, bpmMin: v }));
+                    }}
+                    className="h-10 rounded-lg border border-white/10 bg-black/50 px-2.5 font-mono-tech text-xs text-white"
+                  />
+                  <input
+                    type="number"
+                    min={draft.bpmMin}
+                    max={bpmBounds.max}
+                    value={draft.bpmMax}
+                    onChange={(e) => {
+                      const v = Math.min(bpmBounds.max, Math.max(draft.bpmMin, Number(e.target.value) || bpmBounds.max));
+                      setDraft((d) => ({ ...d, bpmMax: v }));
+                    }}
+                    className="h-10 rounded-lg border border-white/10 bg-black/50 px-2.5 font-mono-tech text-xs text-white"
+                  />
+                </div>
+              </div>
             </div>
 
             <div className="shrink-0 flex items-center gap-2.5 border-t border-white/10 bg-[#0B0B0F] px-5 pt-3 pb-safe">
-              {hasActiveFilters && (
+              {draftHasFilters && (
                 <button
                   type="button"
-                  onClick={() => {
-                    onResetAll();
-                    setSheetOpen(false);
-                  }}
+                  data-testid="mobile-filters-reset-draft-btn"
+                  onClick={() =>
+                    setDraft({
+                      genre: 'All',
+                      key: 'All',
+                      mood: 'All',
+                      typeBeat: 'All',
+                      maxPrice: 0,
+                      bpmMin: bpmBounds.min,
+                      bpmMax: bpmBounds.max,
+                    })
+                  }
                   className="h-11 rounded-xl border border-white/15 px-4 text-xs font-semibold text-zinc-300 cursor-pointer"
                 >
                   {t.catalog.resetAll}
@@ -700,10 +817,23 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               )}
               <button
                 type="button"
-                onClick={() => setSheetOpen(false)}
+                data-testid="mobile-filters-apply-btn"
+                onClick={() => {
+                  if (onApplyMobileFilters) {
+                    onApplyMobileFilters(draft);
+                  } else {
+                    onGenreChange(draft.genre);
+                    onKeyChange(draft.key);
+                    onMoodChange(draft.mood);
+                    onTypeBeatChange?.(draft.typeBeat);
+                    onMaxPriceChange(draft.maxPrice);
+                    onBpmChange(draft.bpmMin, draft.bpmMax);
+                  }
+                  setSheetOpen(false);
+                }}
                 className="btn-accent h-11 flex-1 rounded-xl text-xs font-bold cursor-pointer"
               >
-                {t.catalog.applyFilters} ({resultCount})
+                {t.catalog.applyFilters} ({formatBeatsCount(draftResultCount, lang)})
               </button>
             </div>
           </div>

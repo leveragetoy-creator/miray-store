@@ -4,6 +4,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { usePlayer } from '../context/PlayerContext';
 import type { Beat } from '../types/store';
 import { localizeMood } from '../utils/licenseI18n';
+import { formatBeatsCount } from '../utils/pluralize';
 import { buildTypeBeatCollections, type ComputedTypeBeatCollection } from '../utils/taxonomy';
 
 interface CollectionsSectionProps {
@@ -93,7 +94,7 @@ export const CollectionsSection: React.FC<CollectionsSectionProps> = ({
                   <div className="relative z-10">
                     <span className="inline-flex items-center gap-1 rounded-md border border-[#B9FF38]/30 bg-[#B9FF38]/10 px-2 py-0.5 font-mono-tech text-[10px] font-bold text-[#B9FF38]">
                       <Sparkles className="h-2.5 w-2.5" />
-                      {col.beatCount} {t.v3.beatsCountShort}
+                      {formatBeatsCount(col.beatCount, lang)}
                     </span>
                     <h3 className="font-display mt-1.5 text-lg font-bold text-white leading-tight">
                       {col.title}
@@ -171,7 +172,7 @@ export const CollectionsSection: React.FC<CollectionsSectionProps> = ({
                       {localizeMood(mood, lang)}
                     </p>
                     <p className="font-mono-tech text-[11px] text-zinc-400">
-                      {moodBeats.length} {t.v3.beatsCountShort}
+                      {formatBeatsCount(moodBeats.length, lang)}
                     </p>
                   </div>
                 </div>

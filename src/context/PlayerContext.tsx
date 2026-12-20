@@ -464,10 +464,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       pushRecentlyPlayed(beat.id);
 
-      if (!recordedPlaysRef.current.has(beat.id)) {
-        recordedPlaysRef.current.add(beat.id);
-        recordBeatPlay(beat.id).catch(() => {});
-      }
+      // Play count is recorded strictly on the audio 'playing' event (actual audio start — never on error or pause/resume)
     },
     [pushRecentlyPlayed, ensureAudioAnalyser, flushListenSession]
   );
@@ -718,6 +715,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       audio.muted = volStateRef.current.muted;
       setIsPlaying(true);
     };
+    const onPlaying = () => {
+      const curr = currentBeatRef.current;
+      if (curr && !recordedPlaysRef.current.has(curr.id)) {
+        recordedPlaysRef.current.add(curr.id);
+        recordBeatPlay(curr.id).catch(() => {});
+      }
+    };
     const onPause = () => setIsPlaying(false);
     const onEnded = () => {
       if (listenSessionRef.current) {
@@ -730,6 +734,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     audio.addEventListener('timeupdate', onTimeUpdate);
     audio.addEventListener('loadedmetadata', onLoadedMetadata);
     audio.addEventListener('play', onPlay);
+    audio.addEventListener('playing', onPlaying);
     audio.addEventListener('pause', onPause);
     audio.addEventListener('ended', onEnded);
 
@@ -743,6 +748,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       audio.removeEventListener('timeupdate', onTimeUpdate);
       audio.removeEventListener('loadedmetadata', onLoadedMetadata);
       audio.removeEventListener('play', onPlay);
+      audio.removeEventListener('playing', onPlaying);
       audio.removeEventListener('pause', onPause);
       audio.removeEventListener('ended', onEnded);
       if (audioCtxRef.current) {

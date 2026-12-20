@@ -382,7 +382,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             <div className="flex items-center gap-2.5">
               <ShoppingBag className="h-4 w-4 text-[#B9FF38]" />
               <h2 className="font-display text-base font-bold text-white">
-                {t.cart.title} ({items.length})
+                {t.cart.title} ({totalCartCount})
               </h2>
             </div>
             <button
@@ -411,19 +411,35 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   <span>{summary.upsellMessage}</span>
                 </div>
                 {summary.upsellProgress && (
-                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-                    <div
-                      className="h-full rounded-full bg-[#B9FF38] transition-all duration-300"
-                      style={{
-                        width: `${Math.min(
-                          100,
-                          Math.round(
-                            (summary.upsellProgress.current / summary.upsellProgress.target) * 100
-                          )
-                        )}%`,
-                      }}
-                    />
-                  </div>
+                  <>
+                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className="h-full rounded-full bg-[#B9FF38] transition-all duration-300"
+                        style={{
+                          width: `${Math.min(
+                            100,
+                            Math.round(
+                              (summary.upsellProgress.current / summary.upsellProgress.target) * 100
+                            )
+                          )}%`,
+                        }}
+                      />
+                    </div>
+                    {!summary.upsellProgress.unlocked && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsOpen(false);
+                          document
+                            .getElementById('full-catalog-list')
+                            ?.scrollIntoView({ behavior: 'smooth' });
+                        }}
+                        className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-white underline decoration-[#B9FF38]/60 underline-offset-2 hover:text-[#B9FF38] cursor-pointer"
+                      >
+                        {lang === 'ru' ? 'Выбрать бит из каталога →' : 'Pick a beat from catalog →'}
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             )}
@@ -635,27 +651,23 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                             </button>
                           </div>
 
-                          <div className="mt-2 flex items-center justify-between gap-2">
+                          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
                             <select
-                              aria-label={`${item.beat.title} license`}
+                              aria-label={`${item.beat.title} ${lang === 'ru' ? 'лицензия' : 'license'}`}
                               value={item.licenseKey}
                               onChange={(e) =>
                                 updateLicense(item.beat.id, e.target.value as LeaseLicenseKey)
                               }
-                              className="rounded-lg border border-white/10 bg-black/50 px-2 py-1 text-[11px] font-medium text-zinc-200 outline-none cursor-pointer"
+                              className="min-w-0 flex-1 max-w-full basis-[140px] rounded-lg border border-white/10 bg-black/50 px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 outline-none focus:border-[#B9FF38]/50 cursor-pointer"
                             >
                               {leaseTiers.map((tier) => (
                                 <option key={tier.key} value={tier.key}>
-                                  {tier.name} (
-                                  {formatMoney(
-                                    Number(item.beat.prices[tier.key as LeaseLicenseKey] ?? tier.price ?? 29.99)
-                                  )}
-                                  )
+                                  {tier.name}
                                 </option>
                               ))}
                             </select>
 
-                            <div className="text-right font-mono-tech">
+                            <div className="shrink-0 text-right font-mono-tech" data-testid={`cart-item-price-${item.beat.id}`}>
                               {isFreeBogo ? (
                                 <div className="flex items-center gap-1.5">
                                   <span className="text-[11px] text-zinc-500 line-through">
@@ -666,7 +678,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                                   </span>
                                 </div>
                               ) : (
-                                <span className="text-xs font-bold text-white">
+                                <span className="text-xs font-bold text-white whitespace-nowrap">
                                   {formatMoney(finalPrice)}
                                 </span>
                               )}
@@ -897,20 +909,20 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         }
                         className={`${inputClass} cursor-pointer`}
                       >
-                        <option value="telegram">Telegram DM</option>
-                        <option value="instagram">Instagram DM</option>
+                        <option value="telegram">{lang === 'ru' ? 'Написать в Telegram' : 'Telegram'}</option>
+                        <option value="instagram">{lang === 'ru' ? 'Написать в Instagram' : 'Instagram'}</option>
                         <option value="email">Email</option>
                       </select>
                     </div>
                   </div>
                   <div>
                     <label className="mb-1 block text-[11px] font-medium text-zinc-300">
-                      {t.cart.noteLabel}
+                      {lang === 'ru' ? 'Комментарий к заказу (необязательно)' : 'Order comment (optional)'}
                     </label>
                     <input
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
-                      placeholder={t.cart.notePlaceholder}
+                      placeholder={lang === 'ru' ? 'Пожелания по заказу или альтернативный контакт' : 'Optional note or contact preference'}
                       className={inputClass}
                     />
                   </div>
@@ -920,29 +932,54 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           </div>
 
           {/* Sticky Bottom Checkout CTA */}
-          {totalCartCount > 0 && !confirmedOrder && (
-            <div className="shrink-0 border-t border-white/10 bg-[#0A0A0E] px-5 py-3.5 pb-safe">
-              <button
-                type="submit"
-                form="cart-checkout-form"
-                data-testid="cart-checkout-submit-btn"
-                disabled={submitting}
-                className="btn-accent inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl text-xs sm:text-sm font-bold disabled:opacity-50 cursor-pointer"
-              >
-                {submitting
-                  ? t.cart.creatingOrder
-                  : selectedProvider === 'exchange:stripe'
-                  ? `${lang === 'ru' ? 'Перейти к оплате (Stripe)' : 'Continue to Stripe'} — ${formatMoney(finalTotal)} ${orderCurrency}`
-                  : selectedProvider === 'exchange:paypal'
-                  ? `${lang === 'ru' ? 'Перейти к оплате (PayPal)' : 'Continue to PayPal'} — ${formatMoney(finalTotal)} ${orderCurrency}`
-                  : selectedProvider === 'sandbox'
-                  ? `${t.cart.paySandbox} — ${formatMoney(finalTotal)}`
-                  : selectedProvider !== 'manual'
-                  ? `${t.cart.payOnline} — ${formatMoney(finalTotal)}`
-                  : `${t.cart.placeOrder} (${formatMoney(finalTotal)})`}
-              </button>
-            </div>
-          )}
+          {totalCartCount > 0 && !confirmedOrder && (() => {
+            const activeExMethod = selectedProvider.startsWith('exchange:')
+              ? exchangeMethods.find((m) => `exchange:${m.id}` === selectedProvider)
+              : null;
+            const needsCustomLink = Boolean(
+              activeExMethod &&
+                (activeExMethod.amountMode === 'unknown' ||
+                  (activeExMethod.amountMode === 'fixed' &&
+                    activeExMethod.fixedAmountCents !== Math.round(finalTotal * 100)))
+            );
+            const ctaText = submitting
+              ? t.cart.creatingOrder
+              : activeExMethod
+              ? needsCustomLink
+                ? `${lang === 'ru' ? 'Запросить ссылку на оплату' : 'Request Payment Link'} · ${formatMoney(finalTotal)} ${orderCurrency}`
+                : `${lang === 'ru' ? 'Перейти к оплате' : 'Proceed to Payment'} · ${formatMoney(finalTotal)} ${orderCurrency}`
+              : selectedProvider === 'sandbox'
+              ? `${t.cart.paySandbox} · ${formatMoney(finalTotal)}`
+              : selectedProvider !== 'manual'
+              ? `${t.cart.payOnline} · ${formatMoney(finalTotal)}`
+              : `${lang === 'ru' ? 'Запросить ссылку на оплату' : 'Request Payment Link'} · ${formatMoney(finalTotal)}`;
+
+            return (
+              <div className="shrink-0 border-t border-white/10 bg-[#0A0A0E] px-5 py-3.5 pb-safe space-y-2">
+                <button
+                  type="submit"
+                  form="cart-checkout-form"
+                  data-testid="cart-checkout-submit-btn"
+                  disabled={submitting}
+                  className="btn-accent inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold disabled:opacity-50 cursor-pointer text-center"
+                >
+                  {ctaText}
+                </button>
+                <div className="text-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsOpen(false);
+                      onNavigate?.('/my-orders');
+                    }}
+                    className="text-[11px] text-zinc-400 hover:text-[#B9FF38] underline underline-offset-2 cursor-pointer"
+                  >
+                    {lang === 'ru' ? 'Уже покупали? Восстановить покупку' : 'Already purchased? Restore purchase'}
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       </div>
     </ModalPortal>

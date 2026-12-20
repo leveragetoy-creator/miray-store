@@ -85,7 +85,7 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
   onOpenCustomBeat,
   onLikesChanged,
 }) => {
-  const { language, t } = useLanguage();
+  const { lang, language, t } = useLanguage();
   const { recentlyPlayedIds } = usePlayer();
   const { favoriteBeatIds } = useAuth();
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
@@ -213,8 +213,12 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
                 {t.sections.aboutTitle}
               </h2>
               <p className="text-sm leading-relaxed text-zinc-300 max-w-2xl">
-                {settings.aboutProducer ||
-                  'Independent Dark Trap & Rage producer crafting aggressive 808s, atmospheric dark synths, and release-ready instrumentals built for vocal space and streaming clarity.'}
+                {lang === 'ru' &&
+                (!settings.aboutProducer ||
+                  /^Independent producer crafting dark trap/i.test(settings.aboutProducer.trim()))
+                  ? 'Независимый продюсер, создающий Dark Trap, Rage и Underground инструменталы для артистов по всему миру. Чистое студийное звучание, пространство под вокал и прозрачные условия лицензирования.'
+                  : settings.aboutProducer ||
+                    'Independent Dark Trap & Rage producer crafting aggressive 808s, atmospheric dark synths, and release-ready instrumentals built for vocal space and streaming clarity.'}
               </p>
             </div>
 
@@ -316,6 +320,16 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
                 </div>
               );
             })}
+          </div>
+          <div className="mt-4 text-center">
+            <a
+              href="/my-orders"
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#B9FF38] hover:underline underline-offset-4"
+            >
+              {lang === 'ru'
+                ? 'Потеряли письмо или ссылку на заказ? Восстановить покупку →'
+                : 'Lost your order email or download link? Restore purchase →'}
+            </a>
           </div>
         </div>
       </section>
@@ -439,18 +453,29 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
                 {t.sections.footerLegal}
               </p>
               <ul className="space-y-2 text-xs text-zinc-400">
-                {(['mp3', 'wav', 'stems', 'unlimited', 'exclusive'] as LicenseKey[]).map((key) => (
-                  <li key={key}>
-                    <button
-                      type="button"
-                      onClick={() => setPreviewLicense(key)}
-                      className="inline-flex items-center gap-1.5 hover:text-[#B9FF38] cursor-pointer"
-                    >
-                      <FileText className="h-3 w-3" />
-                      <span className="uppercase">{key} License (PDF)</span>
-                    </button>
-                  </li>
-                ))}
+                {(['mp3', 'wav', 'stems', 'unlimited', 'exclusive'] as LicenseKey[]).map((key) => {
+                  const labelRu: Record<LicenseKey, string> = {
+                    mp3: 'Лицензия MP3 (PDF)',
+                    wav: 'Лицензия WAV (PDF)',
+                    stems: 'Лицензия Trackout Stems (PDF)',
+                    unlimited: 'Безлимитная лицензия (PDF)',
+                    exclusive: 'Эксклюзивный договор (PDF)',
+                  };
+                  return (
+                    <li key={key}>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewLicense(key)}
+                        className="inline-flex items-center gap-1.5 hover:text-[#B9FF38] cursor-pointer"
+                      >
+                        <FileText className="h-3 w-3" />
+                        <span>
+                          {lang === 'ru' ? labelRu[key] : `${key.toUpperCase()} License (PDF)`}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           </div>

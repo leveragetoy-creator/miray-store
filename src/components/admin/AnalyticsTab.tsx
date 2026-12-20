@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BarChart3,
   Download,
@@ -9,23 +9,38 @@ import {
   TrendingUp,
   Users,
 } from 'lucide-react';
-import { downloadAdminAnalyticsCsv } from '../../api/client';
-import type { AdminAnalytics, AnalyticsRange } from '../../types/store';
+import { downloadAdminAnalyticsCsv, fetchAdminFunnelAnalytics } from '../../api/client';
+import type { AdminAnalytics, AnalyticsRange, Beat } from '../../types/store';
 import { formatDuration } from '../../utils/audioPeaks';
 import { formatMoney } from '../../utils/cartDeals';
 
 interface AnalyticsTabProps {
   analytics: AdminAnalytics;
+  beats?: Beat[];
   range?: AnalyticsRange;
   onRangeChange?: (range: AnalyticsRange) => void;
 }
 
 export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
   analytics,
+  beats = [],
   range = '30d',
   onRangeChange,
 }) => {
   const [exporting, setExporting] = useState(false);
+  const [filterBeatId, setFilterBeatId] = useState('');
+  const [filterLicense, setFilterLicense] = useState('');
+  const [funnelData, setFunnelData] = useState<Awaited<ReturnType<typeof fetchAdminFunnelAnalytics>> | null>(null);
+
+  useEffect(() => {
+    fetchAdminFunnelAnalytics({
+      range,
+      beatId: filterBeatId || undefined,
+      licenseKey: filterLicense || undefined,
+    })
+      .then(setFunnelData)
+      .catch(() => setFunnelData(null));
+  }, [range, filterBeatId, filterLicense]);
 
   const maxPlays = Math.max(1, ...analytics.topBeats.map((b) => b.plays));
   const cartRate =
@@ -52,6 +67,83 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Server-Verified Sales Funnel & Method Breakdown */}
+      <div className="rounded-3xl border border-white/10 bg-[#101014] p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h4 className="font-display text-sm font-bold text-white">
+              Воронка прослушиваний, заказов и подтверждённых продаж (серверные события)
+            </h4>
+            <p className="mt-0.5 text-[11px] text-zinc-400">
+              {funnelData?.playRule ||
+                'Прослушивание засчитывается только после старта аудио (playing), 1 раз за сессию.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <select
+              value={filterBeatId}
+              onChange={(e) => setFilterBeatId(e.target.value)}
+              className="rounded-xl border border-white/10 bg-black/50 px-3 py-1.5 text-xs text-zinc-200"
+            >
+              <option value="">Все биты</option>
+              {beats.slice(0, 200).map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.title}
+                </option>
+              ))}
+            </select>
+            <select
+              value={filterLicense}
+              onChange={(e) => setFilterLicense(e.target.value)}
+              className="rounded-xl border border-white/10 bg-black/50 px-3 py-1.5 text-xs text-zinc-200"
+            >
+              <option value="">Все лицензии</option>
+              <option value="mp3">MP3 Lease</option>
+              <option value="wav">WAV Lease</option>
+              <option value="stems">Trackout Stems</option>
+              <option value="unlimited">Unlimited</option>
+              <option value="exclusive">Exclusive</option>
+            </select>
+          </div>
+        </div>
+
+        {funnelData && (
+          <>
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 text-xs">
+              {[
+                { label: 'Прослушивания', val: funnelData.funnel.plays },
+                { label: 'В корзину', val: funnelData.funnel.cartAdds },
+                { label: 'Оформлено заказов', val: funnelData.funnel.ordersCreated },
+                { label: 'На проверке', val: funnelData.funnel.proofsSubmitted },
+                { label: 'Подтв. продажи', val: funnelData.funnel.confirmedSales, accent: true },
+                { label: 'Выдано лицензий', val: funnelData.funnel.licensesIssued, accent: true },
+                { label: 'Готовые комплекты', val: funnelData.funnel.readyPackages },
+                { label: 'Писем отправлено', val: funnelData.funnel.deliveryEmailsSent },
+              ].map((s, idx) => (
+                <div key={idx} className="rounded-xl border border-white/8 bg-black/40 p-2.5">
+                  <p className="text-[10px] text-zinc-400">{s.label}</p>
+                  <p className={`font-mono-tech mt-1 text-base font-extrabold ${s.accent ? 'text-[#B9FF38]' : 'text-white'}`}>
+                    {s.val}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/8 bg-black/30 px-3.5 py-2.5 text-[11px] text-zinc-300">
+              <span>
+                Конверсия ({funnelData.conversionFormula}, период <strong>{range}</strong>):{' '}
+                <strong className="font-mono-tech text-[#B9FF38]">{funnelData.funnel.orderToPaidPct}%</strong>
+              </span>
+              <span className="font-mono-tech text-zinc-400">
+                Stripe: {funnelData.byMethod.stripe?.confirmedSales || 0}/{funnelData.byMethod.stripe?.orders || 0} · PayPal:{' '}
+                {funnelData.byMethod.paypal?.confirmedSales || 0}/{funnelData.byMethod.paypal?.orders || 0} · Manual:{' '}
+                {funnelData.byMethod.manual?.confirmedSales || 0}/{funnelData.byMethod.manual?.orders || 0}
+              </span>
+            </div>
+          </>
+        )}
+      </div>
+
       {/* Header + CSV Export */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>

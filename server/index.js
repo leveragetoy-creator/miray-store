@@ -39,6 +39,7 @@ import {
 } from './storage.js';
 import { sanitizePublicExchangeMethods } from './exchange.js';
 import { createExchangeRouter } from './exchangeRoutes.js';
+import { setGrowthAdapters } from './growthEngine.js';
 import {
   cleanupExpiredExclusiveReserves,
   resumePendingDeliveryJobs,
@@ -3984,14 +3985,16 @@ if (fs.existsSync(distDir)) {
     if (
       req.path === '/' ||
       req.path === '/admin' ||
+      req.path === '/my-orders' ||
       req.path === '/checkout/success' ||
       req.path === '/checkout/cancel' ||
       req.path === '/checkout/sandbox' ||
-      /^\/order\/[A-Za-z0-9-]+\/?$/i.test(req.path)
+      /^\/order\/[A-Za-z0-9-]+\/?$/i.test(req.path) ||
+      /^\/offer\/[A-Za-z0-9-]+\/?$/i.test(req.path)
     ) {
       const html = injectSeoIntoHtml(template, { store, req, beat: null });
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      if (/^\/order\//i.test(req.path)) {
+      if (/^\/(order|offer|my-orders)/i.test(req.path)) {
         res.setHeader('Referrer-Policy', 'no-referrer');
         res.setHeader('X-Robots-Tag', 'noindex, nofollow');
         res.setHeader('Cache-Control', 'private, no-store');
@@ -4087,10 +4090,23 @@ if (fs.existsSync(distDir)) {
   });
 }
 
-// Wire production email & personal MIRAY Telegram adapters into orderEngine
+// Wire production email & personal MIRAY Telegram adapters into orderEngine + growthEngine
 setOrderEngineAdapters({
   emailSender: sendStoreEmail,
   telegramNotifier: (eventType, order, extra) => notifyOwnerTelegram(eventType, order, extra || {}, ''),
+});
+setGrowthAdapters({
+  emailSender: sendStoreEmail,
+  telegramNotifier: (eventType, offer, extra) => {
+    const cfg = readStore();
+    const tg = resolveAuthConfig(cfg);
+    if (!tg.telegramBotToken || !tg.telegramAdminChatId) return Promise.resolve();
+    return sendTelegramMessage(
+      tg.telegramBotToken,
+      tg.telegramAdminChatId,
+      `💬 Новое предложение цены ${offer.offerCode}\nБит: ${offer.beatTitle} (${offer.licenseName})\nСумма: ${(offer.offeredCents / 100).toFixed(2)} ${offer.currency}\nАртист: ${offer.artistName} (${offer.email})\n${offer.comment ? `Комментарий: ${offer.comment}` : ''}`
+    ).catch(() => {});
+  },
 });
 
 // Background maintenance: resume pending deliveries, flush Telegram outbox, release expired Exclusive reserves

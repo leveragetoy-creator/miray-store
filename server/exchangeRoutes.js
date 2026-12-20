@@ -11,6 +11,19 @@ import {
   validatePaymentMethodUrl,
 } from './exchange.js';
 import {
+  acceptPriceOfferToOrder,
+  computeAdminFunnelAnalytics,
+  createPersonalDiscount,
+  createPriceOffer,
+  listVerifiedBuyerOrders,
+  requestGuestHistoryCode,
+  respondToPriceOffer,
+  revokePersonalDiscount,
+  verifyGuestHistoryCode,
+  verifyGuestHistorySessionToken,
+  verifyOfferAccess,
+} from './growthEngine.js';
+import {
   assignOrderPaymentLink,
   cleanupExpiredExclusiveReserves,
   confirmOrderPaymentByOwner,
@@ -152,6 +165,125 @@ export function createExchangeRouter({
       ok: true,
       message:
         'Если по указанному email найдены заказы, мы отправили защищённую ссылку доступа на вашу почту.',
+    });
+  });
+
+  // ==================== GUEST ORDER HISTORY (ONE-TIME CODE + VERIFIED SESSION) ====================
+
+  router.post('/exchange/guest-history/request-code', recoveryLimiter, async (req, res) => {
+    const { email = '' } = req.body || {};
+    await requestGuestHistoryCode({
+      email,
+      siteUrl: getRequestOrigin(req),
+    }).catch(() => {});
+
+    // Always identical external response!
+    return res.json({
+      ok: true,
+      message:
+        'Если по указанному email найдены покупки, мы отправили одноразовый 6-значный код на почту.',
+    });
+  });
+
+  router.post('/exchange/guest-history/verify', recoveryLimiter, async (req, res) => {
+    const { email = '', code = '' } = req.body || {};
+    const result = await verifyGuestHistoryCode({ email, code });
+    if (!result.ok) {
+      return res.status(401).json({ error: result.error });
+    }
+    return res.json({
+      ok: true,
+      email: result.email,
+      sessionToken: result.sessionToken,
+    });
+  });
+
+  router.get('/exchange/guest-history/orders', async (req, res) => {
+    const store = readStore();
+    let verifiedEmail = '';
+
+    // Allow either verified logged-in account OR verified guest-history session token
+    const authedUser = extractAuthenticatedUser(req, store);
+    if (authedUser?.email && authedUser.emailVerified !== false) {
+      verifiedEmail = authedUser.email;
+    } else {
+      const ghToken = String(req.headers['x-guest-history-token'] || req.query.session || '').trim();
+      verifiedEmail = verifyGuestHistorySessionToken(ghToken, store.authSecret) || '';
+    }
+
+    if (!verifiedEmail) {
+      return res.status(401).json({ error: 'Подтвердите владение email одноразовым кодом.' });
+    }
+    const data = await listVerifiedBuyerOrders(verifiedEmail);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.json({ email: verifiedEmail, ...data });
+  });
+
+  // ==================== PRICE OFFERS («ПРЕДЛОЖИТЬ СВОЮ ЦЕНУ») ====================
+
+  router.post('/exchange/offers', orderLimiter, async (req, res) => {
+    const body = req.body || {};
+    if (String(body.website || '').trim()) {
+      return res.status(400).json({ error: 'Spam check failed.' });
+    }
+    const result = await createPriceOffer({
+      beatId: body.beatId,
+      licenseKey: body.licenseKey || 'exclusive',
+      offeredCents:
+        body.offeredCents !== undefined
+          ? Number(body.offeredCents)
+          : Math.round(Number(body.offeredPrice || 0) * 100),
+      currency: body.currency || 'USD',
+      artistName: body.artistName,
+      email: body.email,
+      contact: body.contact || '',
+      comment: body.comment || '',
+      idempotencyKey: body.idempotencyKey || '',
+      siteUrl: getRequestOrigin(req),
+    });
+    if (!result.ok) {
+      return res.status(result.status || 400).json({ error: result.error });
+    }
+    const { accessTokenHash: _omit, ...safeOffer } = result.offer;
+    return res.status(result.deduplicated ? 200 : 201).json({
+      offer: safeOffer,
+      accessToken: result.accessToken,
+      offerUrl: result.offerUrl,
+      deduplicated: Boolean(result.deduplicated),
+    });
+  });
+
+  router.get('/exchange/offers/:offerCode', (req, res) => {
+    const store = readStore();
+    const cleanCode = String(req.params.offerCode || '').trim().toUpperCase();
+    const offer = (store.priceOffers || []).find(
+      (o) => String(o.offerCode || '').toUpperCase() === cleanCode
+    );
+    const token = String(req.headers['x-offer-access'] || req.query.access || '').trim();
+    if (!offer || !verifyOfferAccess(offer, token)) {
+      return res.status(401).json({ error: 'Нет доступа к этому предложению.' });
+    }
+    const { accessTokenHash: _omit, ...safeOffer } = offer;
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.json({ offer: safeOffer });
+  });
+
+  router.post('/exchange/offers/:offerCode/accept', orderLimiter, async (req, res) => {
+    const token = String(req.headers['x-offer-access'] || req.body?.accessToken || '').trim();
+    const result = await acceptPriceOfferToOrder({
+      offerCode: req.params.offerCode,
+      accessToken: token,
+      paymentMethod: req.body?.paymentMethod || 'stripe',
+      siteUrl: getRequestOrigin(req),
+    });
+    if (!result.ok) {
+      return res.status(result.status || 400).json({ error: result.error });
+    }
+    return res.status(result.deduplicated ? 200 : 201).json({
+      order: serializeOrderForBuyer(result.order, readStore()),
+      guestAccessToken: result.guestAccessToken,
+      orderUrl: result.orderUrl || null,
+      deduplicated: Boolean(result.deduplicated),
     });
   });
 
@@ -729,6 +861,73 @@ export function createExchangeRouter({
       await deletePrivateObject(key).catch(() => {});
     }
     return res.json({ ok: true, purgedCount: expiredKeys.length });
+  });
+
+  // ==================== ADMIN PERSONAL DISCOUNTS, PRICE OFFERS & FUNNEL ANALYTICS ====================
+
+  router.get('/admin/exchange/personal-discounts', requireAdmin, (_req, res) => {
+    const store = readStore();
+    return res.json({ discounts: store.personalDiscounts || [] });
+  });
+
+  router.post('/admin/exchange/personal-discounts', requireAdmin, async (req, res) => {
+    const result = await createPersonalDiscount(req.body || {});
+    if (!result.ok) return res.status(400).json({ error: result.error });
+    return res.status(201).json(result);
+  });
+
+  router.post('/admin/exchange/personal-discounts/:id/revoke', requireAdmin, async (req, res) => {
+    const result = await revokePersonalDiscount(req.params.id);
+    if (!result.ok) return res.status(404).json({ error: result.error });
+    return res.json(result);
+  });
+
+  router.get('/admin/exchange/offers', requireAdmin, (_req, res) => {
+    const store = readStore();
+    const offers = (store.priceOffers || []).map(({ accessTokenHash: _omit, ...rest }) => rest);
+    return res.json({
+      offers,
+      offerEnabledLicenses: store.exchangeSettings?.offerEnabledLicenses || ['exclusive'],
+    });
+  });
+
+  router.put('/admin/exchange/offers/config', requireAdmin, async (req, res) => {
+    const allowed = Array.isArray(req.body?.offerEnabledLicenses)
+      ? req.body.offerEnabledLicenses.filter((k) => ['mp3', 'wav', 'stems', 'unlimited', 'exclusive'].includes(k))
+      : ['exclusive'];
+    await mutateStore((store) => {
+      store.exchangeSettings.offerEnabledLicenses = allowed;
+      return store;
+    });
+    return res.json({ ok: true, offerEnabledLicenses: allowed });
+  });
+
+  router.post('/admin/exchange/offers/:id/respond', requireAdmin, async (req, res) => {
+    const body = req.body || {};
+    const result = await respondToPriceOffer({
+      offerId: req.params.id,
+      decision: body.decision,
+      counterCents:
+        body.counterCents !== undefined
+          ? Number(body.counterCents)
+          : body.counterPrice !== undefined
+          ? Math.round(Number(body.counterPrice) * 100)
+          : null,
+      expiresInHours: body.expiresInHours || 48,
+      ownerNote: body.ownerNote || '',
+      siteUrl: getRequestOrigin(req),
+    });
+    if (!result.ok) return res.status(result.status || 400).json({ error: result.error });
+    const { accessTokenHash: _omit, ...safeOffer } = result.offer;
+    return res.json({ ok: true, offer: safeOffer });
+  });
+
+  router.get('/admin/exchange/funnel', requireAdmin, (req, res) => {
+    const store = readStore();
+    const range = String(req.query.range || '30d');
+    const beatId = String(req.query.beatId || '').trim();
+    const licenseKey = String(req.query.licenseKey || '').trim();
+    return res.json(computeAdminFunnelAnalytics(store, { range, beatId, licenseKey }));
   });
 
   return router;

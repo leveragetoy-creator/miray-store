@@ -152,12 +152,29 @@ export function applyExchangePaymentsMigration(store) {
       7,
       Math.min(365, Number(rawEx.receiptRetentionDays) || 90)
     ),
+    offerEnabledLicenses: Array.isArray(rawEx.offerEnabledLicenses)
+      ? rawEx.offerEnabledLicenses
+      : ['exclusive'],
     methods: {
       stripe: mergeMethod('stripe'),
       paypal: mergeMethod('paypal'),
     },
     auditLog: Array.isArray(rawEx.auditLog) ? rawEx.auditLog.slice(0, 300) : [],
   };
+
+  store.guestHistoryCodes = Array.isArray(store.guestHistoryCodes)
+    ? store.guestHistoryCodes.slice(-500)
+    : [];
+  store.personalDiscounts = Array.isArray(store.personalDiscounts)
+    ? store.personalDiscounts
+    : [];
+  store.priceOffers = Array.isArray(store.priceOffers) ? store.priceOffers : [];
+  let maxOfferSeq = Number(store.offerSequence) || 1000;
+  for (const ofr of store.priceOffers) {
+    const om = /^OF-(\d+)$/i.exec(String(ofr?.offerCode || ''));
+    if (om && Number(om[1]) > maxOfferSeq) maxOfferSeq = Number(om[1]);
+  }
+  store.offerSequence = maxOfferSeq;
 
   // Monotonic sequence for MR-1042 style readable order codes
   let maxSeq = Number(store.orderSequence) || 1041;
