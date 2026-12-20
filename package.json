@@ -12,8 +12,13 @@
     "server": "node server/index.js",
     "client": "vite",
     "dev": "concurrently \"npm run server\" \"npm run client\"",
+    "typecheck": "tsc -b",
     "build": "tsc -b && vite build",
-    "start": "node scripts/seed-demo.mjs && node server/index.js"
+    "start": "node scripts/seed-demo.mjs && node server/index.js",
+    "test:i18n": "node scripts/check-i18n.mjs",
+    "test:deals": "node scripts/test-cart-deals.mjs",
+    "test:order-e2e": "node scripts/test-order-verify-e2e.mjs",
+    "test:verify-all": "npm run typecheck && npm run test:i18n && npm run test:deals && node scripts/test-exchange-payments.mjs && node scripts/test-full-acceptance.mjs && npm run test:order-e2e"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.1",

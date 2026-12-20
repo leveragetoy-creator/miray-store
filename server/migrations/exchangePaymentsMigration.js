@@ -65,6 +65,7 @@ export function createDefaultExchangeSettings() {
     currency: 'USD',
     exchangerBotUrl: '',
     supportContact: '',
+    allowManualLinkRequest: true,
     exclusiveReserveMinutes: 30,
     receiptRetentionDays: 90,
     methods: {
@@ -144,6 +145,7 @@ export function applyExchangePaymentsMigration(store) {
     currency: String(rawEx.currency || 'USD').toUpperCase().slice(0, 3) || 'USD',
     exchangerBotUrl: String(rawEx.exchangerBotUrl || ''),
     supportContact: String(rawEx.supportContact || ''),
+    allowManualLinkRequest: rawEx.allowManualLinkRequest !== false,
     exclusiveReserveMinutes: Math.max(
       5,
       Math.min(1440, Number(rawEx.exclusiveReserveMinutes) || 30)
@@ -161,6 +163,47 @@ export function applyExchangePaymentsMigration(store) {
     },
     auditLog: Array.isArray(rawEx.auditLog) ? rawEx.auditLog.slice(0, 300) : [],
   };
+
+  // Normalize legacy "Instant Lease Contract PDF" copy in catalog tier definitions ONLY
+  // (NEVER modifies existing order snapshots or already-issued licenses!)
+  if (Array.isArray(store.licenses)) {
+    const cleanEn =
+      'Once we verify your payment, we’ll automatically email your files and personalized PDF license.';
+    const cleanRu =
+      'После проверки оплаты мы автоматически отправим файлы и именную PDF-лицензию на ваш email';
+    store.licenses = store.licenses.map((lic) => {
+      if (!lic || typeof lic !== 'object') return lic;
+      const nextFeatures = Array.isArray(lic.features)
+        ? lic.features.map((f) =>
+            /instant\s+lease\s+contract\s+pdf|instant\s+pdf/i.test(String(f || '')) ? cleanEn : f
+          )
+        : lic.features;
+      const nextFeaturesRu = Array.isArray(lic.featuresRu)
+        ? lic.featuresRu.map((f) =>
+            /мгновенн\S*\s+договор|instant\s+lease\s+contract\s+pdf|instant\s+pdf/i.test(String(f || ''))
+              ? cleanRu
+              : f
+          )
+        : lic.featuresRu;
+      return {
+        ...lic,
+        features: nextFeatures,
+        featuresRu: nextFeaturesRu,
+      };
+    });
+  }
+
+  // Replace verbatim legacy default paymentInstructions that promised delivery "right after payment"
+  if (
+    store.settings &&
+    typeof store.settings.paymentInstructions === 'string' &&
+    /Files & signed PDF license are delivered right after payment\./i.test(
+      store.settings.paymentInstructions
+    )
+  ) {
+    store.settings.paymentInstructions =
+      'The owner verifies every payment manually before delivery. Once confirmed, clean untagged files and your personalized PDF license are automatically emailed to you and unlocked on your order page.';
+  }
 
   store.guestHistoryCodes = Array.isArray(store.guestHistoryCodes)
     ? store.guestHistoryCodes.slice(-500)

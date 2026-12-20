@@ -114,8 +114,27 @@ function translatePhrase(raw: string | undefined, lang: 'en' | 'ru'): string {
   return out;
 }
 
+const EN_LEGACY_DELIVERY_COPY =
+  'Once we verify your payment, we’ll automatically email your files and personalized PDF license.';
+const RU_LEGACY_DELIVERY_COPY =
+  'После проверки оплаты мы автоматически отправим файлы и именную PDF-лицензию на ваш email';
+
+function normalizeFeatureCopy(raw: string | undefined, lang: 'en' | 'ru'): string {
+  const s = String(raw || '').trim();
+  if (!s) return s;
+  if (/instant\s+lease\s+contract\s+pdf|instant\s+pdf|мгновенн\S*\s+договор/i.test(s)) {
+    return lang === 'ru' ? RU_LEGACY_DELIVERY_COPY : EN_LEGACY_DELIVERY_COPY;
+  }
+  return lang === 'ru' ? translatePhrase(s, 'ru') : s;
+}
+
 export function localizeLicenseTier(tier: LicenseTier, lang: 'en' | 'ru'): LicenseTier {
-  if (lang === 'en') return tier;
+  if (lang === 'en') {
+    return {
+      ...tier,
+      features: (tier.features || []).map((f) => normalizeFeatureCopy(f, 'en')),
+    };
+  }
   return {
     ...tier,
     name: tier.nameRu || translatePhrase(tier.name, 'ru'),
@@ -127,8 +146,8 @@ export function localizeLicenseTier(tier: LicenseTier, lang: 'en' | 'ru'): Licen
     radioRights: tier.radioRightsRu || translatePhrase(tier.radioRights, 'ru'),
     features:
       Array.isArray(tier.featuresRu) && tier.featuresRu.length > 0
-        ? tier.featuresRu
-        : (tier.features || []).map((f) => translatePhrase(f, 'ru')),
+        ? tier.featuresRu.map((f) => normalizeFeatureCopy(f, 'ru'))
+        : (tier.features || []).map((f) => normalizeFeatureCopy(f, 'ru')),
   };
 }
 

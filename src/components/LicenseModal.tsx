@@ -10,12 +10,19 @@ import {
   ShoppingBag,
   X,
 } from 'lucide-react';
-import { submitOrder } from '../api/client';
+import { createPriceOfferApi, submitOrder } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useCart, type LeaseLicenseKey } from '../context/CartContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useToast } from '../context/ToastContext';
-import type { Beat, LicenseKey, LicenseTier, Order, StoreSettings } from '../types/store';
+import type {
+  Beat,
+  LicenseKey,
+  LicenseTier,
+  Order,
+  PublicExchangePaymentsSummary,
+  StoreSettings,
+} from '../types/store';
 import { buildChannelLinks, buildOrderSummaryText, formatMoney } from '../utils/cartDeals';
 import { localizeLicenseTier } from '../utils/licenseI18n';
 import { ContractPreviewModal } from './ContractPreviewModal';
@@ -25,16 +32,20 @@ interface LicenseModalProps {
   beat: Beat | null;
   licenses: LicenseTier[];
   settings: StoreSettings;
+  exchangePayments?: PublicExchangePaymentsSummary;
   initialTab?: 'lease' | 'exclusive';
   onClose: () => void;
+  onNavigate?: (path: string) => void;
 }
 
 export const LicenseModal: React.FC<LicenseModalProps> = ({
   beat,
   licenses,
   settings,
+  exchangePayments,
   initialTab = 'lease',
   onClose,
+  onNavigate,
 }) => {
   const { user } = useAuth();
   const { addItem, setIsOpen, isInCart, globalLicense, getSelectedLicense, setSelectedLicense } =
@@ -57,6 +68,10 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [offerError, setOfferError] = useState<string | null>(null);
   const [confirmedOffer, setConfirmedOffer] = useState<Order | null>(null);
+  const [leaseOfferOpen, setLeaseOfferOpen] = useState(false);
+  const [leaseOfferAmount, setLeaseOfferAmount] = useState('');
+  const [leaseOfferSubmitting, setLeaseOfferSubmitting] = useState(false);
+  const [leaseOfferError, setLeaseOfferError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!beat) return;
@@ -73,6 +88,8 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
     }
     setConfirmedOffer(null);
     setOfferError(null);
+    setLeaseOfferOpen(false);
+    setLeaseOfferError(null);
     setShowCompare(false);
     setHoneypot('');
   }, [beat, initialTab, globalLicense, isInCart, getSelectedLicense]);
@@ -112,6 +129,52 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
     showToast(`${t.catalog.addedToCart}: ${beat.title} (${selectedKey.toUpperCase()})`, 'success');
     onClose();
     setIsOpen(true);
+  };
+
+  const offerEnabledLicenses = exchangePayments?.offerEnabledLicenses || ['exclusive'];
+  const leaseOfferAllowed = !isSold && offerEnabledLicenses.includes(selectedKey);
+
+  const handleLeasePriceOfferSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLeaseOfferError(null);
+    const numOffer = Number(leaseOfferAmount);
+    if (!Number.isFinite(numOffer) || numOffer <= 0) {
+      setLeaseOfferError(lang === 'ru' ? 'Укажите корректную цену.' : 'Enter a valid offer price.');
+      return;
+    }
+    setLeaseOfferSubmitting(true);
+    try {
+      const res = await createPriceOfferApi({
+        beatId: beat.id,
+        licenseKey: selectedKey,
+        offeredPrice: numOffer,
+        artistName: artistName.trim(),
+        email: email.trim(),
+        contact: socialHandle.trim(),
+        comment: notes.trim(),
+        website: honeypot,
+        idempotencyKey: `po-${beat.id}-${selectedKey}-${Date.now()}`,
+      });
+      showToast(
+        lang === 'ru'
+          ? `Предложение ${res.offer.offerCode} отправлено`
+          : `Offer ${res.offer.offerCode} submitted`,
+        'success'
+      );
+      onClose();
+      const targetUrl = `/offer/${encodeURIComponent(res.offer.offerCode)}${
+        res.accessToken ? `?access=${encodeURIComponent(res.accessToken)}` : ''
+      }`;
+      if (onNavigate) {
+        onNavigate(targetUrl);
+      } else {
+        window.location.href = targetUrl;
+      }
+    } catch (err) {
+      setLeaseOfferError(err instanceof Error ? err.message : 'Failed to submit price offer.');
+    } finally {
+      setLeaseOfferSubmitting(false);
+    }
   };
 
   const handleExclusiveSubmit = async (e: React.FormEvent) => {
@@ -532,22 +595,108 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
             </div>
 
             {/* Pinned Sticky Action Footer — ALWAYS above StickyPlayer & 100% clickable! */}
-            <div className="shrink-0 border-t border-white/10 bg-[#0D0D11] px-5 py-3.5 pb-safe">
-              {tab === 'lease' ? (
-                <button
-                  type="button"
-                  data-testid="license-add-to-cart-btn"
-                  disabled={isSold}
-                  onClick={handleAddToCart}
-                  className="btn-accent inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl text-sm font-bold disabled:opacity-40 cursor-pointer"
+            <div className="shrink-0 border-t border-white/10 bg-[#0D0D11] px-5 py-3.5 pb-safe space-y-2">
+              {tab === 'lease' && leaseOfferAllowed && leaseOfferOpen && (
+                <form
+                  onSubmit={handleLeasePriceOfferSubmit}
+                  data-testid="lease-price-offer-form"
+                  className="rounded-2xl border border-[#B9FF38]/25 bg-black/55 p-3 space-y-2"
                 >
-                  <ShoppingBag className="h-4 w-4" />
-                  <span>
-                    {cartEntry
-                      ? `${t.licensing.updateCart} • ${formatMoney(getTierPrice(selectedKey))}`
-                      : `${t.licensing.addToCart} • ${formatMoney(getTierPrice(selectedKey))}`}
-                  </span>
-                </button>
+                  <div className="flex items-center justify-between text-xs font-bold text-[#B9FF38]">
+                    <span>
+                      {lang === 'ru'
+                        ? `Предложить свою цену (${selectedKey.toUpperCase()})`
+                        : `Make a Price Offer (${selectedKey.toUpperCase()})`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setLeaseOfferOpen(false)}
+                      className="text-[11px] text-zinc-400 hover:text-white cursor-pointer"
+                    >
+                      {lang === 'ru' ? 'Скрыть' : 'Close'}
+                    </button>
+                  </div>
+                  {leaseOfferError && (
+                    <p className="text-[11px] text-rose-300">{leaseOfferError}</p>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input
+                      required
+                      value={artistName}
+                      onChange={(e) => setArtistName(e.target.value)}
+                      placeholder={t.cart.artistPlaceholder}
+                      className="rounded-xl border border-white/10 bg-black/60 px-2.5 py-2 text-xs text-white outline-none focus:border-[#B9FF38]/50"
+                    />
+                    <input
+                      required
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder={t.cart.emailPlaceholder}
+                      className="rounded-xl border border-white/10 bg-black/60 px-2.5 py-2 text-xs text-white outline-none focus:border-[#B9FF38]/50"
+                    />
+                    <input
+                      required
+                      type="number"
+                      step="0.01"
+                      min={1}
+                      value={leaseOfferAmount}
+                      onChange={(e) => setLeaseOfferAmount(e.target.value)}
+                      placeholder={lang === 'ru' ? 'Цена USD' : 'Offer USD'}
+                      className="rounded-xl border border-white/10 bg-black/60 px-2.5 py-2 font-mono-tech text-xs text-white outline-none focus:border-[#B9FF38]/50"
+                    />
+                  </div>
+                  <p className="text-[10px] text-zinc-400">
+                    {lang === 'ru'
+                      ? 'Согласование цены не открывает файлы — после одобрения создаётся заказ на оплату и ручную проверку.'
+                      : 'Agreeing on a price never unlocks files — once accepted, an order is created for payment and manual owner verification.'}
+                  </p>
+                  <button
+                    type="submit"
+                    disabled={leaseOfferSubmitting}
+                    className="btn-accent inline-flex h-9 w-full items-center justify-center rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {leaseOfferSubmitting
+                      ? lang === 'ru'
+                        ? 'Отправка...'
+                        : 'Sending...'
+                      : lang === 'ru'
+                      ? 'Отправить предложение цены'
+                      : 'Submit Price Offer'}
+                  </button>
+                </form>
+              )}
+
+              {tab === 'lease' ? (
+                <div className="flex flex-col gap-2">
+                  <button
+                    type="button"
+                    data-testid="license-add-to-cart-btn"
+                    disabled={isSold}
+                    onClick={handleAddToCart}
+                    className="btn-accent inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl text-sm font-bold disabled:opacity-40 cursor-pointer"
+                  >
+                    <ShoppingBag className="h-4 w-4" />
+                    <span>
+                      {cartEntry
+                        ? `${t.licensing.updateCart} • ${formatMoney(getTierPrice(selectedKey))}`
+                        : `${t.licensing.addToCart} • ${formatMoney(getTierPrice(selectedKey))}`}
+                    </span>
+                  </button>
+                  {leaseOfferAllowed && !leaseOfferOpen && (
+                    <button
+                      type="button"
+                      data-testid="lease-make-offer-toggle-btn"
+                      onClick={() => {
+                        setLeaseOfferAmount(String(Math.max(10, Math.round(getTierPrice(selectedKey) * 0.8))));
+                        setLeaseOfferOpen(true);
+                      }}
+                      className="inline-flex h-9 w-full items-center justify-center rounded-xl border border-white/15 bg-white/[0.04] text-xs font-semibold text-zinc-200 hover:border-[#B9FF38]/40 hover:text-white cursor-pointer"
+                    >
+                      {lang === 'ru' ? 'Предложить свою цену' : 'Make a Price Offer'}
+                    </button>
+                  )}
+                </div>
               ) : !confirmedOffer ? (
                 <button
                   type="submit"

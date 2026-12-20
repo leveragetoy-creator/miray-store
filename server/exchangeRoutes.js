@@ -574,6 +574,9 @@ export function createExchangeRouter({
       if (body.supportContact !== undefined) {
         ex.supportContact = clampText(body.supportContact, 160);
       }
+      if (body.allowManualLinkRequest !== undefined) {
+        ex.allowManualLinkRequest = Boolean(body.allowManualLinkRequest);
+      }
       if (body.exclusiveReserveMinutes !== undefined) {
         ex.exclusiveReserveMinutes = Math.max(
           5,
@@ -595,6 +598,63 @@ export function createExchangeRouter({
     });
 
     return res.json({ ok: true, exchangeSettings: savedSettings });
+  });
+
+  router.get('/admin/telegram/diagnostics', requireAdmin, async (_req, res) => {
+    const store = readStore();
+    const tg = resolveTelegramOrdersConfig(store);
+    const out = {
+      botTokenConfigured: Boolean(tg.botToken),
+      ownerIdConfigured: Boolean(tg.ownerId),
+      ownerChatIdConfigured: Boolean(tg.ownerChatId),
+      webhookSecretConfigured: Boolean(tg.webhookSecret),
+      outboxCount: (store.telegramState?.outbox || []).length,
+      getMe: null,
+      webhookInfo: null,
+      error: null,
+    };
+    if (!tg.botToken) {
+      return res.json(out);
+    }
+    try {
+      const [meRes, whRes] = await Promise.all([
+        fetch(`https://api.telegram.org/bot${tg.botToken}/getMe`, { signal: AbortSignal.timeout(8000) }),
+        fetch(`https://api.telegram.org/bot${tg.botToken}/getWebhookInfo`, { signal: AbortSignal.timeout(8000) }),
+      ]);
+      const meJson = await meRes.json().catch(() => ({}));
+      const whJson = await whRes.json().catch(() => ({}));
+      if (meJson?.ok && meJson.result) {
+        out.getMe = {
+          id: meJson.result.id,
+          username: meJson.result.username || '',
+          firstName: meJson.result.first_name || '',
+        };
+      }
+      if (whJson?.ok && whJson.result) {
+        let webhookHost = '';
+        let webhookPath = '';
+        if (whJson.result.url) {
+          try {
+            const u = new URL(whJson.result.url);
+            webhookHost = u.hostname;
+            webhookPath = u.pathname;
+          } catch {
+            webhookHost = 'invalid';
+          }
+        }
+        out.webhookInfo = {
+          isSet: Boolean(whJson.result.url),
+          host: webhookHost,
+          path: webhookPath,
+          pendingUpdateCount: Number(whJson.result.pending_update_count) || 0,
+          lastErrorDate: whJson.result.last_error_date || null,
+          lastErrorMessage: whJson.result.last_error_message || null,
+        };
+      }
+    } catch (err) {
+      out.error = err instanceof Error ? err.message : 'Telegram diagnostic request failed.';
+    }
+    return res.json(out);
   });
 
   router.post('/admin/exchange/revoke-links', requireAdmin, async (req, res) => {

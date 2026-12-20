@@ -270,6 +270,8 @@ export interface PublicExchangeMethod {
 export interface PublicExchangePaymentsSummary {
   currency: string;
   supportContact: string;
+  allowManualLinkRequest?: boolean;
+  offerEnabledLicenses?: LicenseKey[];
   methods: PublicExchangeMethod[];
 }
 
@@ -303,6 +305,7 @@ export interface ExchangeSettingsAdmin {
   currency: string;
   exchangerBotUrl: string;
   supportContact: string;
+  allowManualLinkRequest?: boolean;
   exclusiveReserveMinutes: number;
   receiptRetentionDays: number;
   methods: {

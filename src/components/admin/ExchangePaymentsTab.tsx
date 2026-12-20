@@ -335,6 +335,17 @@ export const ExchangePaymentsTab: React.FC<ExchangePaymentsTabProps> = ({ onStor
             </div>
           </div>
         </div>
+        <label className="flex items-center gap-2.5 rounded-2xl border border-white/10 bg-black/35 px-3.5 py-2.5 text-xs text-zinc-200 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={draft.allowManualLinkRequest !== false}
+            onChange={(e) => setDraft({ ...draft, allowManualLinkRequest: e.target.checked })}
+            className="h-4 w-4 accent-[#B9FF38]"
+          />
+          <span>
+            Разрешить ручной запрос ссылки на оплату (если активных ссылок нет — при выключении покупатель увидит контакты поддержки без создания пустого заказа)
+          </span>
+        </label>
       </div>
 
       {/* Method Cards: Stripe & PayPal */}
