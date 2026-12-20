@@ -40,7 +40,7 @@ const FAQ_EN = [
   },
   {
     q: 'How are files delivered after payment?',
-    a: 'Once your payment is confirmed, clean untagged files and your personalized PDF license agreement are delivered to your email and unlocked inside your account Downloads dashboard.',
+    a: 'Every payment is manually verified by the owner first (if you request a payment link, it arrives on your order status page and by email). Once payment is confirmed, clean untagged files and your personalized PDF license agreement are automatically emailed to you and unlocked in your account Downloads section — or via guest “My Orders” (/my-orders) using a one-time email code.',
   },
   {
     q: 'What happens when I buy an Exclusive License?',
@@ -63,7 +63,7 @@ const FAQ_RU = [
   },
   {
     q: 'Как происходит доставка файлов после оплаты?',
-    a: 'После подтверждения оплаты чистые файлы без тегов и именной PDF-договор отправляются на вашу почту и открываются в разделе Downloads личного кабинета.',
+    a: 'Владелец вручную проверяет каждую оплату до выдачи (при ручном запросе платёжная ссылка приходит на страницу заказа и на ваш email). После подтверждения поступления чистые файлы без тегов и именной PDF-договор автоматически отправляются на почту и открываются в разделе «Загрузки» личного кабинета, а для гостей без аккаунта — в разделе «Мои заказы» (/my-orders) по одноразовому коду на email.',
   },
   {
     q: 'Что происходит при покупке Exclusive-лицензии?',

@@ -71,6 +71,7 @@ export function buildContractData({
   beat,
   order,
   priceOverride,
+  licenseRevision = 'v1',
   isSample = false,
 }) {
   const tierKey = license.key || 'mp3';
@@ -248,6 +249,7 @@ export function buildContractData({
     beatTitle,
     beatMeta,
     licenseName: license.name,
+    licenseRevision: String(licenseRevision || 'v1'),
     feeDisplay,
     hasSignatureImage: fs.existsSync(SIGNATURE_PATH),
     clauses,
@@ -311,7 +313,9 @@ export function generateLicensePdfBuffer(params) {
       .text(
         `${fmt(data.agreementSubtitle)}   |   Ref: #${fmt(
           data.agreementCode
-        )}${data.isSample ? '   |   SAMPLE' : ''}`,
+        )}   |   Terms: ${fmt(data.licenseRevision)}   |   Date: ${fmt(data.effectiveDate)}${
+          data.isSample ? '   |   SAMPLE' : ''
+        }`,
         50,
         64,
         { width: pageWidth }

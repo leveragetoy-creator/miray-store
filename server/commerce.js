@@ -473,15 +473,26 @@ export function suggestDropTimeFromWaveform(waveform, durationSeconds) {
 
 // ==================== EXACT INTEGER-CENT PROMOS, DEALS & PACK PRICING ====================
 
-export function evaluatePromoCodeV2(store, rawCode, pricedItems, subtotal) {
+export function evaluatePromoCodeV2(store, rawCode, pricedItems, subtotal, { buyerEmail = '' } = {}) {
   const cleanCode = String(rawCode || '').trim().toUpperCase();
   if (!cleanCode) {
     return { ok: false, error: 'Please enter a promo code.' };
   }
-  const promo = (store.promoCodes || []).find(
+  let promo = (store.promoCodes || []).find(
     (p) => String(p.code || '').toUpperCase() === cleanCode
   );
-  if (!promo || !promo.active) {
+  let isPersonalDiscount = false;
+  if (!promo) {
+    const cleanEmail = String(buyerEmail || '').trim().toLowerCase();
+    const pd = (store.personalDiscounts || []).find(
+      (d) => String(d.code || '').toUpperCase() === cleanCode
+    );
+    if (pd && pd.active && !pd.revokedAt && cleanEmail && String(pd.targetEmail || '').toLowerCase() === cleanEmail) {
+      promo = pd;
+      isPersonalDiscount = true;
+    }
+  }
+  if (!promo || !promo.active || promo.revokedAt) {
     return { ok: false, error: 'Invalid or inactive promo code.' };
   }
   const dateCheck = isWithinDateWindow(promo.startDate, promo.expiresAt);
@@ -536,12 +547,16 @@ export function evaluatePromoCodeV2(store, rawCode, pricedItems, subtotal) {
     discountCents = Math.round((eligibleSubtotalCents * pct) / 100);
   }
 
-  const finalTotalCents = Math.max(0, subtotalCents - discountCents);
+  const finalTotalCents = isPersonalDiscount
+    ? Math.max(100, subtotalCents - discountCents)
+    : Math.max(0, subtotalCents - discountCents);
+  const effectiveDiscountCents = Math.max(0, subtotalCents - finalTotalCents);
 
   return {
     ok: true,
     promo,
-    discountAmount: fromCents(discountCents),
+    isPersonalDiscount,
+    discountAmount: fromCents(effectiveDiscountCents),
     finalTotal: fromCents(finalTotalCents),
   };
 }
@@ -773,7 +788,9 @@ export function calculateServerOrderPricing(
       bundle.active && bundle.stackWithPromo
         ? Math.max(0, subtotalCents - toCents(bundle.discountAmount))
         : subtotalCents;
-    promoEval = evaluatePromoCodeV2(store, rawPromoCode, pricedItems, fromCents(baseForPromoCents));
+    promoEval = evaluatePromoCodeV2(store, rawPromoCode, pricedItems, fromCents(baseForPromoCents), {
+      buyerEmail,
+    });
     if (!promoEval.ok) {
       return { ok: false, error: promoEval.error };
     }
@@ -1017,16 +1034,34 @@ export function buildAnalyticsCsv(store, topBeats) {
 
 // ==================== SERVER-SIDE SEO / OPENGRAPH / SCHEMA.ORG ====================
 
-export function resolveSiteUrl(req) {
-  const configured = String(process.env.SITE_URL || '').trim().replace(/\/$/, '');
+export function resolveSiteUrl(reqOrUrl) {
+  if (typeof reqOrUrl === 'string') {
+    const clean = reqOrUrl.trim().replace(/\/+$/, '');
+    if (clean && /^https?:\/\//i.test(clean)) {
+      return clean;
+    }
+  }
+  const configured = String(
+    process.env.APP_BASE_URL || process.env.SITE_URL || process.env.RENDER_EXTERNAL_URL || ''
+  )
+    .trim()
+    .replace(/\/+$/, '');
   if (configured && /^https?:\/\//i.test(configured)) {
     return configured;
   }
-  const forwardedProto = req.headers['x-forwarded-proto'];
-  const proto =
-    typeof forwardedProto === 'string' ? forwardedProto.split(',')[0].trim() : req.protocol;
-  const host = req.headers['x-forwarded-host'] || req.get('host') || 'localhost:3040';
-  return `${proto}://${host}`;
+  if (reqOrUrl && typeof reqOrUrl === 'object' && reqOrUrl.headers) {
+    const forwardedProto = reqOrUrl.headers['x-forwarded-proto'];
+    const proto =
+      typeof forwardedProto === 'string'
+        ? forwardedProto.split(',')[0].trim()
+        : reqOrUrl.protocol || 'http';
+    const host =
+      reqOrUrl.headers['x-forwarded-host'] ||
+      (typeof reqOrUrl.get === 'function' ? reqOrUrl.get('host') : reqOrUrl.headers.host) ||
+      'localhost:3040';
+    return `${proto}://${host}`;
+  }
+  return 'http://localhost:3040';
 }
 
 export function injectSeoIntoHtml(

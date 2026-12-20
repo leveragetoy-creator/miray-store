@@ -118,7 +118,7 @@ export function createDefaultStore() {
       contactEmail: 'contact@miraystore.com',
       paypalMeUrl: '',
       paymentInstructions:
-        'Message me on Telegram, Instagram DM, or Email with your Order ID to receive current PayPal / Cash App / Apple Pay / Crypto payment details. Files & signed PDF license are delivered right after payment.',
+        'The owner verifies every payment manually before delivery. Once confirmed, clean untagged files and your personalized PDF license are automatically emailed to you and unlocked on your order page.',
       stripeEnabled: false,
       bulkDeal: 'NONE',
       dealConfig: {

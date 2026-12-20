@@ -237,6 +237,10 @@ export function sanitizePublicExchangeMethods(store) {
   return {
     currency: ex.currency || 'USD',
     supportContact: ex.supportContact || store.settings?.telegramHandle || store.settings?.contactEmail || '',
+    allowManualLinkRequest: ex.allowManualLinkRequest !== false,
+    offerEnabledLicenses: Array.isArray(ex.offerEnabledLicenses)
+      ? ex.offerEnabledLicenses
+      : ['exclusive'],
     methods: list,
   };
 }

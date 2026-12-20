@@ -243,13 +243,22 @@ export async function createExchangeOrder({
   }
 
   const methodId = String(paymentMethod || '').toLowerCase();
-  if (!['stripe', 'paypal'].includes(methodId)) {
-    return { ok: false, status: 400, error: 'Выберите доступный способ оплаты (Карта через Stripe или PayPal).' };
+  if (!['stripe', 'paypal', 'manual_request'].includes(methodId)) {
+    return { ok: false, status: 400, error: 'Выберите доступный способ оплаты (Карта через Stripe, PayPal или запрос ссылки).' };
   }
 
   const exSettings = storeSnap.exchangeSettings;
-  const methodCfg = exSettings?.methods?.[methodId];
-  if (!methodCfg || !methodCfg.enabled) {
+  const isManualRequest = methodId === 'manual_request';
+  const methodCfg = isManualRequest ? null : exSettings?.methods?.[methodId];
+  if (isManualRequest) {
+    if (exSettings?.allowManualLinkRequest === false) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Онлайн-оплата и запрос ссылок сейчас отключены. Свяжитесь с поддержкой магазина.',
+      };
+    }
+  } else if (!methodCfg || !methodCfg.enabled) {
     return { ok: false, status: 400, error: 'Выбранный способ оплаты сейчас не настроен или отключён.' };
   }
 
@@ -367,7 +376,15 @@ export async function createExchangeOrder({
   }
 
   // Resolve payment method link mode (direct manual, direct fixed match, or request individual link)
-  const resolvedLink = resolveMethodForOrder(methodCfg, totalCents, currency);
+  const resolvedLink = isManualRequest
+    ? {
+        available: true,
+        mode: 'request_link',
+        requiresCustomLink: true,
+        url: '',
+        reason: 'Запрос индивидуальной платёжной ссылки у владельца.',
+      }
+    : resolveMethodForOrder(methodCfg, totalCents, currency);
   if (!resolvedLink.available) {
     return { ok: false, status: 400, error: resolvedLink.reason || 'Способ оплаты недоступен.' };
   }
@@ -383,16 +400,24 @@ export async function createExchangeOrder({
   await mutateStore((store) => {
     cleanupExpiredExclusiveReserves(store);
 
-    // Atomic promo code limit check inside mutex
+    // Atomic promo code / personal discount limit check inside mutex
     if (appliedPromoCode) {
       const p = (store.promoCodes || []).find(
         (x) => String(x.code || '').toUpperCase() === appliedPromoCode
       );
-      if (!p || !p.active) {
+      const pd = !p
+        ? (store.personalDiscounts || []).find(
+            (x) =>
+              String(x.code || '').toUpperCase() === appliedPromoCode &&
+              String(x.targetEmail || '').toLowerCase() === finalEmail
+          )
+        : null;
+      const targetCode = p || pd;
+      if (!targetCode || !targetCode.active || targetCode.revokedAt) {
         promoConflictError = 'Промокод больше не активен.';
         return store;
       }
-      if (p.maxUses && (Number(p.usedCount) || 0) >= Number(p.maxUses)) {
+      if (targetCode.maxUses && (Number(targetCode.usedCount) || 0) >= Number(targetCode.maxUses)) {
         promoConflictError = 'Лимит использований промокода исчерпан.';
         return store;
       }
@@ -462,16 +487,16 @@ export async function createExchangeOrder({
       paymentLinkSnapshot: {
         method: methodId,
         url: resolvedLink.url || '',
-        version: Number(methodCfg.urlVersion) || 1,
-        amountMode: methodCfg.amountMode,
-        fixedAmountCents: methodCfg.amountMode === 'fixed' ? methodCfg.fixedAmountCents : null,
+        version: Number(methodCfg?.urlVersion) || 0,
+        amountMode: methodCfg?.amountMode || 'unknown',
+        fixedAmountCents: methodCfg?.amountMode === 'fixed' ? methodCfg.fixedAmountCents : null,
         currency,
-        recipientName: methodCfg.recipientName || '',
-        paypalEmail: methodId === 'paypal' ? methodCfg.paypalEmail || '' : '',
-        requireReceipt: methodCfg.requireReceipt !== false,
-        instructions: methodCfg.instructions || '',
-        instructionsRu: methodCfg.instructionsRu || '',
-        customLink: false,
+        recipientName: methodCfg?.recipientName || '',
+        paypalEmail: methodId === 'paypal' ? methodCfg?.paypalEmail || '' : '',
+        requireReceipt: methodCfg ? methodCfg.requireReceipt !== false : true,
+        instructions: methodCfg?.instructions || '',
+        instructionsRu: methodCfg?.instructionsRu || '',
+        customLink: isManualRequest,
         revoked: false,
         assignedAt: resolvedLink.url ? nowIso : null,
       },
@@ -490,7 +515,7 @@ export async function createExchangeOrder({
       toState: paymentState,
       note: resolvedLink.requiresCustomLink
         ? `Запрошена индивидуальная ссылка (${methodId})`
-        : `Ожидает оплаты через ${methodId} (v${methodCfg.urlVersion || 1})`,
+        : `Ожидает оплаты через ${methodId} (v${methodCfg?.urlVersion || 1})`,
     });
 
     // Reserve Exclusive beats atomically
@@ -511,12 +536,25 @@ export async function createExchangeOrder({
       });
     }
 
-    // Reserve promo usage atomically
+    // Reserve promo / personal discount usage atomically
     if (appliedPromoCode) {
       const p = (store.promoCodes || []).find(
         (x) => String(x.code || '').toUpperCase() === appliedPromoCode
       );
-      if (p) p.usedCount = (Number(p.usedCount) || 0) + 1;
+      if (p) {
+        p.usedCount = (Number(p.usedCount) || 0) + 1;
+      } else {
+        const pd = (store.personalDiscounts || []).find(
+          (x) =>
+            String(x.code || '').toUpperCase() === appliedPromoCode &&
+            String(x.targetEmail || '').toLowerCase() === finalEmail
+        );
+        if (pd) {
+          pd.usedCount = (Number(pd.usedCount) || 0) + 1;
+          if (!Array.isArray(pd.usages)) pd.usages = [];
+          pd.usages.push({ orderId, orderCode, discountCents, usedAt: nowIso });
+        }
+      }
     }
 
     store.orders.unshift(order);
@@ -741,7 +779,19 @@ export async function assignOrderPaymentLink({
   const targetSnap = storeSnap.orders.find((o) => o.id === orderId);
   if (!targetSnap) return { ok: false, status: 404, error: 'Заказ не найден.' };
 
-  const effectiveMethod = methodId || targetSnap.paymentMethod || 'stripe';
+  let effectiveMethod = methodId;
+  if (!effectiveMethod || effectiveMethod === 'manual_request') {
+    const rawLower = String(rawUrl || '').trim().toLowerCase();
+    if (rawLower.includes('paypal.com')) {
+      effectiveMethod = 'paypal';
+    } else if (rawLower.includes('buy.stripe.com')) {
+      effectiveMethod = 'stripe';
+    } else if (['stripe', 'paypal'].includes(String(targetSnap.paymentMethod || '').toLowerCase())) {
+      effectiveMethod = String(targetSnap.paymentMethod).toLowerCase();
+    } else {
+      effectiveMethod = 'stripe';
+    }
+  }
   const check = validatePaymentMethodUrl(effectiveMethod, rawUrl);
   if (!check.ok) return { ok: false, status: 400, error: check.error };
 
@@ -967,6 +1017,13 @@ export async function transitionOrderByOwner({
           (x) => String(x.code || '').toUpperCase() === String(order.promoCode).toUpperCase()
         );
         if (p && Number(p.usedCount) > 0) p.usedCount = Number(p.usedCount) - 1;
+        const pd = (store.personalDiscounts || []).find(
+          (x) => String(x.code || '').toUpperCase() === String(order.promoCode).toUpperCase()
+        );
+        if (pd && Number(pd.usedCount) > 0) {
+          pd.usedCount = Number(pd.usedCount) - 1;
+          pd.usages = (pd.usages || []).filter((u) => u.orderId !== order.id);
+        }
       }
     } else if (action === 'cancel') {
       if (!['awaiting_link', 'awaiting_payment', 'needs_info'].includes(order.paymentState)) {
@@ -990,6 +1047,13 @@ export async function transitionOrderByOwner({
           (x) => String(x.code || '').toUpperCase() === String(order.promoCode).toUpperCase()
         );
         if (p && Number(p.usedCount) > 0) p.usedCount = Number(p.usedCount) - 1;
+        const pd = (store.personalDiscounts || []).find(
+          (x) => String(x.code || '').toUpperCase() === String(order.promoCode).toUpperCase()
+        );
+        if (pd && Number(pd.usedCount) > 0) {
+          pd.usedCount = Number(pd.usedCount) - 1;
+          pd.usages = (pd.usages || []).filter((u) => u.orderId !== order.id);
+        }
       }
     } else {
       errorResult = { status: 400, error: `Неизвестное действие: ${action}` };
@@ -1632,6 +1696,7 @@ export async function processDeliveryJob(jobId, { siteUrl = '', workerId = null,
           beat: beatForPdf,
           order: orderSnap,
           priceOverride: orderItem.price,
+          licenseRevision: orderItem.licenseRevision || 'v1',
           isSample: false,
         });
         await savePrivateObject(pdfArtifactKey, pdfBuf, 'application/pdf');

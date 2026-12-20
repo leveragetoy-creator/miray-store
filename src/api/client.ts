@@ -774,7 +774,7 @@ export async function createExchangeOrderApi(payload: {
   items: Array<{ beatId: string; licenseKey: LicenseKey; price?: number }>;
   packs?: Array<{ packId: string; licenseKey: Exclude<LicenseKey, 'exclusive'> }>;
   promoCode?: string;
-  paymentMethod: ExchangeMethodId;
+  paymentMethod: ExchangeMethodId | 'manual_request';
   type?: 'order' | 'exclusive_offer';
   idempotencyKey?: string;
   website?: string;
@@ -1084,6 +1084,25 @@ export async function fetchGuestHistoryOrdersApi(sessionToken?: string): Promise
   const headers: Record<string, string> = userAuthHeaders();
   if (sessionToken) headers['x-guest-history-token'] = sessionToken;
   const res = await fetch('/api/exchange/guest-history/orders', { headers });
+  return handleJson(res);
+}
+
+export async function createPriceOfferApi(payload: {
+  beatId: string;
+  licenseKey: LicenseKey;
+  offeredPrice: number;
+  artistName: string;
+  email: string;
+  contact?: string;
+  comment?: string;
+  idempotencyKey?: string;
+  website?: string;
+}): Promise<{ offer: Record<string, any>; accessToken: string | null; offerUrl: string | null; deduplicated?: boolean }> {
+  const res = await fetch('/api/exchange/offers', {
+    method: 'POST',
+    headers: userAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
   return handleJson(res);
 }
 

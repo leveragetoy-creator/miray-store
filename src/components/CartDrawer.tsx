@@ -4,7 +4,6 @@ import {
   Copy,
   CreditCard,
   ExternalLink,
-  FileText,
   Mail,
   Send,
   ShoppingBag,
@@ -17,7 +16,6 @@ import {
 import {
   createExchangeOrderApi,
   createPaymentSession,
-  getOrderContractPdfUrl,
   submitOrder,
   validatePromoCode,
   type ValidatePromoResponse,
@@ -83,12 +81,20 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   // Exchange methods (only configured & enabled: 'stripe' and/or 'paypal')
   const exchangeMethods = exchangePayments?.methods || [];
   const hasExchangeMethods = exchangeMethods.length > 0;
+  const allowManualLinkRequest = exchangePayments?.allowManualLinkRequest !== false;
   const orderCurrency = exchangePayments?.currency || 'USD';
+  const supportContact =
+    exchangePayments?.supportContact ||
+    settings.telegramHandle ||
+    settings.contactEmail ||
+    '';
 
   // Payment method selection (prefers configured exchange methods, otherwise online/manual fallback)
   const availableProviders = paymentProviders?.providers || [
     { id: 'manual' as const, name: t.cart.payManual, mode: 'live' as const, available: true },
   ];
+  const hasOnlineProvider = availableProviders.some((p) => p.id !== 'manual');
+  const paymentsUnavailable = !hasExchangeMethods && !hasOnlineProvider && !allowManualLinkRequest;
   const [selectedProvider, setSelectedProvider] = useState<string>(
     hasExchangeMethods ? `exchange:${exchangeMethods[0].id}` : 'manual'
   );
@@ -105,7 +111,6 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
-  const [guestAccessToken, setGuestAccessToken] = useState<string>('');
   const [copiedSummary, setCopiedSummary] = useState(false);
 
   useEffect(() => {
@@ -209,7 +214,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
   const handlePlaceOrder = async (e: React.FormEvent, explicitExchangeMethod?: ExchangeMethodId) => {
     e.preventDefault();
-    if (totalCartCount === 0 || submitting) return;
+    if (totalCartCount === 0 || submitting || paymentsUnavailable) return;
     setCheckoutError(null);
     setSubmitting(true);
 
@@ -228,10 +233,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     }));
 
     const idempotencyKey = checkoutIdemKey;
-    const chosenExchangeMethod: ExchangeMethodId | null = explicitExchangeMethod
+    const chosenExchangeMethod: ExchangeMethodId | 'manual_request' | null = explicitExchangeMethod
       ? explicitExchangeMethod
       : selectedProvider.startsWith('exchange:')
       ? (selectedProvider.replace('exchange:', '') as ExchangeMethodId)
+      : selectedProvider === 'manual' && allowManualLinkRequest
+      ? 'manual_request'
       : null;
 
     try {
@@ -303,7 +310,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         return;
       }
 
-      const { order, guestAccessToken: gToken } = await submitOrder({
+      const { order } = await submitOrder({
         type: 'order',
         artistName: artistName.trim(),
         email: email.trim(),
@@ -321,7 +328,6 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       });
 
       setConfirmedOrder(order);
-      setGuestAccessToken(gToken || '');
       clearCart();
       setAppliedPromo(null);
       showToast(`${t.cart.orderConfirmed} #${order.orderCode}`, 'success');
@@ -396,7 +402,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           </div>
 
           {/* Scrollable Body */}
-          <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+          <div className="flex-1 overflow-y-auto px-4 sm:px-5 pt-4 pb-8 scroll-pb-24 space-y-4">
             {/* Dynamic Bundle Deal Progress Bar (0/1/2/3+ beats) */}
             {!confirmedOrder && summary.upsellMessage && (
               <div
@@ -521,22 +527,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   </button>
                 </div>
 
-                {/* Guest / User PDF Contracts */}
-                {confirmedOrder.items.length > 0 && (
-                  <div className="space-y-1.5 border-t border-white/10 pt-3">
-                    {confirmedOrder.items.map((it, idx) => (
-                      <a
-                        key={idx}
-                        href={getOrderContractPdfUrl(confirmedOrder.id, idx, false, guestAccessToken)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#B9FF38]/30 bg-[#B9FF38]/10 py-2 text-[11px] font-bold text-[#B9FF38] hover:bg-[#B9FF38]/20"
-                      >
-                        <FileText className="h-3.5 w-3.5" /> {t.cart.downloadContract}: {it.beatTitle}
-                      </a>
-                    ))}
-                  </div>
-                )}
+                <p className="rounded-xl border border-amber-400/25 bg-amber-500/[0.06] px-3 py-2 text-[11px] leading-snug text-amber-100">
+                  {lang === 'ru'
+                    ? 'Персональный PDF-договор и чистые файлы без тегов откроются и придут на email автоматически после ручного подтверждения оплаты владельцем.'
+                    : 'Your personalized PDF license and untagged files unlock and arrive by email automatically after the owner manually confirms payment.'}
+                </p>
 
                 {!user && (
                   <div className="rounded-xl border border-white/10 bg-black/35 p-3 text-center">
@@ -651,14 +646,36 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                             </button>
                           </div>
 
-                          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                          <div className="mt-2.5 flex flex-col gap-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10px] font-medium text-zinc-400">
+                                {lang === 'ru' ? 'Тариф' : 'License'}
+                              </span>
+                              <div className="shrink-0 text-right font-mono-tech" data-testid={`cart-item-price-${item.beat.id}`}>
+                                {isFreeBogo ? (
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-[11px] text-zinc-500 line-through">
+                                      {formatMoney(unitPrice)}
+                                    </span>
+                                    <span className="rounded bg-[#B9FF38] px-1.5 py-0.5 text-[10px] font-extrabold text-[#070709]">
+                                      {t.cart.freeBadge}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <span className="text-xs font-bold text-white whitespace-nowrap">
+                                    {formatMoney(finalPrice)}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
                             <select
                               aria-label={`${item.beat.title} ${lang === 'ru' ? 'лицензия' : 'license'}`}
                               value={item.licenseKey}
                               onChange={(e) =>
                                 updateLicense(item.beat.id, e.target.value as LeaseLicenseKey)
                               }
-                              className="min-w-0 flex-1 max-w-full basis-[140px] rounded-lg border border-white/10 bg-black/50 px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 outline-none focus:border-[#B9FF38]/50 cursor-pointer"
+                              className="w-full min-w-0 rounded-lg border border-white/10 bg-black/50 px-2.5 py-2 text-xs font-medium text-zinc-200 outline-none focus:border-[#B9FF38]/50 cursor-pointer"
                             >
                               {leaseTiers.map((tier) => (
                                 <option key={tier.key} value={tier.key}>
@@ -666,23 +683,6 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                                 </option>
                               ))}
                             </select>
-
-                            <div className="shrink-0 text-right font-mono-tech" data-testid={`cart-item-price-${item.beat.id}`}>
-                              {isFreeBogo ? (
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-[11px] text-zinc-500 line-through">
-                                    {formatMoney(unitPrice)}
-                                  </span>
-                                  <span className="rounded bg-[#B9FF38] px-1.5 py-0.5 text-[10px] font-extrabold text-[#070709]">
-                                    {t.cart.freeBadge}
-                                  </span>
-                                </div>
-                              ) : (
-                                <span className="text-xs font-bold text-white whitespace-nowrap">
-                                  {formatMoney(finalPrice)}
-                                </span>
-                              )}
-                            </div>
                           </div>
                         </div>
                       </div>
@@ -760,8 +760,48 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   </div>
                 </div>
 
-                {/* Guest / User Checkout Form */}
-                <form id="cart-checkout-form" onSubmit={handlePlaceOrder} className="space-y-2.5">
+                {/* Guest / User Checkout Form or Support Fallback when all payment methods & link requests are disabled */}
+                {paymentsUnavailable ? (
+                  <div
+                    data-testid="cart-payments-unavailable"
+                    className="rounded-2xl border border-amber-400/35 bg-amber-500/[0.08] p-4 space-y-3"
+                  >
+                    <p className="text-xs font-bold text-amber-200">
+                      {lang === 'ru'
+                        ? 'Онлайн-оплата и запрос ссылок сейчас временно отключены'
+                        : 'Online payment and payment link requests are temporarily paused'}
+                    </p>
+                    <p className="text-[11px] leading-relaxed text-zinc-300">
+                      {lang === 'ru'
+                        ? 'Свяжитесь с поддержкой напрямую — мы поможем оформить выбранные биты без создания пустого заказа.'
+                        : 'Contact support directly and we will help you complete your order without creating an empty checkout request.'}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {settings.telegramHandle && (
+                        <a
+                          href={`https://t.me/${settings.telegramHandle.replace(/^@/, '')}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn-accent inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold"
+                        >
+                          <Send className="h-3.5 w-3.5" /> Telegram (@{settings.telegramHandle.replace(/^@/, '')})
+                        </a>
+                      )}
+                      {settings.contactEmail && (
+                        <a
+                          href={`mailto:${settings.contactEmail}`}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/20"
+                        >
+                          <Mail className="h-3.5 w-3.5" /> {settings.contactEmail}
+                        </a>
+                      )}
+                      {!settings.telegramHandle && !settings.contactEmail && supportContact && (
+                        <span className="font-mono-tech text-xs text-[#B9FF38]">{supportContact}</span>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                <form id="cart-checkout-form" onSubmit={handlePlaceOrder} className="space-y-2.5 pb-2">
                   <p className="text-[11px] text-zinc-400">{t.cart.guestNote}</p>
 
                   {checkoutError && (
@@ -823,11 +863,6 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                           );
                         })}
                       </div>
-                      <div className="rounded-xl border border-amber-400/25 bg-amber-500/[0.06] px-3 py-2 text-[11px] leading-snug text-amber-100">
-                        {lang === 'ru'
-                          ? 'Оплата проверяется владельцем вручную до выдачи. После подтверждения поступления файлы и PDF-лицензия откроются автоматически и придут на ваш email.'
-                          : 'Payments are manually verified by the owner before delivery. Once confirmed, your files and personal PDF license unlock automatically and are emailed to you.'}
-                      </div>
                     </div>
                   ) : availableProviders.length > 1 ? (
                     <div className="space-y-1.5">
@@ -861,6 +896,35 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     </div>
                   ) : null}
 
+                  {/* Clear pre-checkout manual verification & link-delivery notice (ALWAYS visible!) */}
+                  <div
+                    data-testid="cart-manual-verification-notice"
+                    className="rounded-xl border border-amber-400/25 bg-amber-500/[0.06] px-3 py-2.5 text-[11px] leading-relaxed text-amber-100 space-y-1"
+                  >
+                    <p>
+                      {lang === 'ru'
+                        ? 'Владелец вручную проверяет оплату до выдачи. После подтверждения поступления файлы и именной PDF-договор автоматически придут на ваш email и откроются на странице заказа.'
+                        : 'The owner manually verifies every payment before delivery. Once confirmed, your files and personal PDF license automatically arrive by email and unlock on your order page.'}
+                    </p>
+                    {(!hasExchangeMethods ||
+                      (selectedProvider.startsWith('exchange:') &&
+                        (() => {
+                          const m = exchangeMethods.find((x) => `exchange:${x.id}` === selectedProvider);
+                          return Boolean(
+                            m &&
+                              (m.amountMode === 'unknown' ||
+                                (m.amountMode === 'fixed' &&
+                                  m.fixedAmountCents !== Math.round(finalTotal * 100)))
+                          );
+                        })())) && (
+                      <p className="text-zinc-300">
+                        {lang === 'ru'
+                          ? 'При ручном запросе ссылка на оплату появится на защищённой странице вашего заказа и придёт на указанный email.'
+                          : 'When requesting a payment link, the link will appear on your protected order page and be sent to your email.'}
+                      </p>
+                    )}
+                  </div>
+
                   <div>
                     <label className="mb-1 block text-[11px] font-medium text-zinc-300">
                       {t.cart.artistName}
@@ -887,8 +951,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="mb-1 block text-[11px] font-medium text-zinc-300">
+                    <div className="min-w-0">
+                      <label className="mb-1 block text-[11px] font-medium text-zinc-300 truncate">
                         {t.cart.handleLabel}
                       </label>
                       <input
@@ -898,19 +962,21 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         className={inputClass}
                       />
                     </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-medium text-zinc-300">
+                    <div className="min-w-0">
+                      <label className="mb-1 block text-[11px] font-medium text-zinc-300 truncate">
                         {t.cart.preferredDm}
                       </label>
                       <select
                         value={contactChannel}
+                        aria-label={t.cart.preferredDm}
+                        data-testid="cart-contact-channel-select"
                         onChange={(e) =>
                           setContactChannel(e.target.value as 'telegram' | 'instagram' | 'email')
                         }
                         className={`${inputClass} cursor-pointer`}
                       >
-                        <option value="telegram">{lang === 'ru' ? 'Написать в Telegram' : 'Telegram'}</option>
-                        <option value="instagram">{lang === 'ru' ? 'Написать в Instagram' : 'Instagram'}</option>
+                        <option value="telegram">Telegram</option>
+                        <option value="instagram">Instagram</option>
                         <option value="email">Email</option>
                       </select>
                     </div>
@@ -921,18 +987,20 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     </label>
                     <input
                       value={notes}
+                      data-testid="cart-order-comment-input"
                       onChange={(e) => setNotes(e.target.value)}
                       placeholder={lang === 'ru' ? 'Пожелания по заказу или альтернативный контакт' : 'Optional note or contact preference'}
                       className={inputClass}
                     />
                   </div>
                 </form>
+                )}
               </>
             )}
           </div>
 
           {/* Sticky Bottom Checkout CTA */}
-          {totalCartCount > 0 && !confirmedOrder && (() => {
+          {totalCartCount > 0 && !confirmedOrder && !paymentsUnavailable && (() => {
             const activeExMethod = selectedProvider.startsWith('exchange:')
               ? exchangeMethods.find((m) => `exchange:${m.id}` === selectedProvider)
               : null;

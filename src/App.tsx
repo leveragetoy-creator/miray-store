@@ -387,30 +387,54 @@ const BeatStoreApp: React.FC = () => {
     return ['All', ...Array.from(map.values()).sort()];
   }, [visibleBeats, selectedKey]);
 
-  const moods = useMemo(() => {
-    const map = new Map<string, string>();
+  const { moods, showMoodFilter } = useMemo(() => {
+    const counts = new Map<string, { label: string; count: number }>();
     for (const b of visibleBeats) {
       const clean = String(b.mood || '').trim();
-      if (clean) map.set(clean.toLowerCase(), clean);
-    }
-    if (selectedMood !== 'All' && !map.has(selectedMood.toLowerCase())) {
-      map.set(selectedMood.toLowerCase(), selectedMood);
-    }
-    return ['All', ...Array.from(map.values()).sort()];
-  }, [visibleBeats, selectedMood]);
-
-  const typeBeats = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const b of visibleBeats) {
-      for (const a of getBeatTypeBeatArtists(b)) {
-        const clean = a.trim();
-        if (clean) map.set(clean.toLowerCase(), clean);
+      if (clean) {
+        const k = clean.toLowerCase();
+        const prev = counts.get(k);
+        counts.set(k, { label: prev ? prev.label : clean, count: (prev?.count || 0) + 1 });
       }
     }
-    if (selectedTypeBeat !== 'All' && !map.has(selectedTypeBeat.toLowerCase())) {
-      map.set(selectedTypeBeat.toLowerCase(), selectedTypeBeat);
+    const distinctValues = Array.from(counts.values());
+    const narrowsCatalog =
+      distinctValues.length > 1 ||
+      (distinctValues.length === 1 && distinctValues[0].count < visibleBeats.length);
+    if (selectedMood !== 'All' && !counts.has(selectedMood.toLowerCase())) {
+      counts.set(selectedMood.toLowerCase(), { label: selectedMood, count: 0 });
     }
-    return ['All', ...Array.from(map.values()).sort()];
+    return {
+      moods: ['All', ...Array.from(counts.values()).map((v) => v.label).sort()],
+      showMoodFilter: narrowsCatalog || selectedMood !== 'All',
+    };
+  }, [visibleBeats, selectedMood]);
+
+  const { typeBeats, showTypeBeatFilter } = useMemo(() => {
+    const counts = new Map<string, { label: string; count: number }>();
+    for (const b of visibleBeats) {
+      const seenForBeat = new Set<string>();
+      for (const a of getBeatTypeBeatArtists(b)) {
+        const clean = a.trim();
+        if (!clean) continue;
+        const k = clean.toLowerCase();
+        if (seenForBeat.has(k)) continue;
+        seenForBeat.add(k);
+        const prev = counts.get(k);
+        counts.set(k, { label: prev ? prev.label : clean, count: (prev?.count || 0) + 1 });
+      }
+    }
+    const distinctValues = Array.from(counts.values());
+    const narrowsCatalog =
+      distinctValues.length > 1 ||
+      (distinctValues.length === 1 && distinctValues[0].count < visibleBeats.length);
+    if (selectedTypeBeat !== 'All' && !counts.has(selectedTypeBeat.toLowerCase())) {
+      counts.set(selectedTypeBeat.toLowerCase(), { label: selectedTypeBeat, count: 0 });
+    }
+    return {
+      typeBeats: ['All', ...Array.from(counts.values()).map((v) => v.label).sort()],
+      showTypeBeatFilter: narrowsCatalog || selectedTypeBeat !== 'All',
+    };
   }, [visibleBeats, selectedTypeBeat]);
 
   const computeDraftFilterCount = useCallback(
@@ -908,8 +932,8 @@ const BeatStoreApp: React.FC = () => {
                 }}
                 genres={genres}
                 keys={keys}
-                moods={moods}
-                typeBeats={typeBeats}
+                moods={showMoodFilter ? moods : ['All']}
+                typeBeats={showTypeBeatFilter ? typeBeats : ['All']}
                 selectedGenre={selectedGenre}
                 onGenreChange={setSelectedGenre}
                 selectedKey={selectedKey}
@@ -1182,8 +1206,10 @@ const BeatStoreApp: React.FC = () => {
         beat={licenseModalBeat}
         licenses={store.licenses}
         settings={store.settings}
+        exchangePayments={store.exchangePayments}
         initialTab={licenseModalTab}
         onClose={() => setLicenseModalBeat(null)}
+        onNavigate={(to) => navigate(to)}
       />
 
       <FreeDemoModal beat={freeDemoBeat} onClose={() => setFreeDemoBeat(null)} />

@@ -395,18 +395,21 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               ))}
             </select>
 
-            <select
-              value={selectedMood}
-              onChange={(e) => onMoodChange(e.target.value)}
-              aria-label={t.catalog.allMoods}
-              className={selectClass}
-            >
-              {moods.map((m) => (
-                <option key={m} value={m}>
-                  {m === 'All' ? t.catalog.allMoods : localizeMood(m, lang)}
-                </option>
-              ))}
-            </select>
+            {moods.length > 1 && (
+              <select
+                value={selectedMood}
+                onChange={(e) => onMoodChange(e.target.value)}
+                aria-label={t.catalog.allMoods}
+                data-testid="desktop-filter-mood-select"
+                className={selectClass}
+              >
+                {moods.map((m) => (
+                  <option key={m} value={m}>
+                    {m === 'All' ? t.catalog.allMoods : localizeMood(m, lang)}
+                  </option>
+                ))}
+              </select>
+            )}
 
             {typeBeats.length > 1 && onTypeBeatChange && (
               <select
@@ -703,7 +706,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className={moods.length > 1 ? 'grid grid-cols-2 gap-3' : 'grid grid-cols-1 gap-3'}>
                 <div>
                   <label className="mb-1.5 block font-mono-tech text-[10px] text-zinc-400 uppercase">
                     {t.catalog.allKeys}
@@ -722,23 +725,26 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                     ))}
                   </select>
                 </div>
-                <div>
-                  <label className="mb-1.5 block font-mono-tech text-[10px] text-zinc-400 uppercase">
-                    {t.catalog.allMoods}
-                  </label>
-                  <select
-                    aria-label={t.catalog.allMoods}
-                    value={draft.mood}
-                    onChange={(e) => setDraft((d) => ({ ...d, mood: e.target.value }))}
-                    className={`${selectClass} w-full h-11`}
-                  >
-                    {moods.map((m) => (
-                      <option key={m} value={m}>
-                        {m === 'All' ? t.catalog.allMoods : localizeMood(m, lang)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                {moods.length > 1 && (
+                  <div>
+                    <label className="mb-1.5 block font-mono-tech text-[10px] text-zinc-400 uppercase">
+                      {t.catalog.allMoods}
+                    </label>
+                    <select
+                      aria-label={t.catalog.allMoods}
+                      data-testid="mobile-filter-mood-select"
+                      value={draft.mood}
+                      onChange={(e) => setDraft((d) => ({ ...d, mood: e.target.value }))}
+                      className={`${selectClass} w-full h-11`}
+                    >
+                      {moods.map((m) => (
+                        <option key={m} value={m}>
+                          {m === 'All' ? t.catalog.allMoods : localizeMood(m, lang)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
 
               <div>
