@@ -1,0 +1,735 @@
+import crypto from 'node:crypto';
+import express from 'express';
+import multer from 'multer';
+import {
+  computeFinanceOverview,
+  evaluateExchangeReadiness,
+  formatExchangerCopyText,
+  sanitizePublicExchangeMethods,
+  validateAndSanitizeReceiptImage,
+  validateExchangerBotUrl,
+  validatePaymentMethodUrl,
+} from './exchange.js';
+import {
+  assignOrderPaymentLink,
+  cleanupExpiredExclusiveReserves,
+  confirmOrderPaymentByOwner,
+  createExchangeOrder,
+  dispatchDeliveryEmail,
+  processDeliveryJob,
+  requestGuestOrderAccessRecovery,
+  revokePaymentLink,
+  serializeOrderForBuyer,
+  submitBuyerPaymentProof,
+  transitionOrderByOwner,
+  verifyOrderGuestAccess,
+} from './orderEngine.js';
+import { clampText } from './security.js';
+import {
+  PRIVATE_DIR,
+  deletePrivateObject,
+  isSupabaseEnabled,
+  mutateStore,
+  readPrivateObject,
+  readStore,
+  resolveAuthConfig,
+  resolveTelegramOrdersConfig,
+} from './storage.js';
+import {
+  flushTelegramOutbox,
+  handleTelegramWebhookUpdate,
+  verifyTelegramWebhookSecret,
+} from './telegramBot.js';
+
+const receiptUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 8 * 1024 * 1024, // 8MB per image
+    files: 3,
+  },
+});
+
+export function createExchangeRouter({
+  requireAdmin,
+  extractAuthenticatedUser,
+  isValidAdminToken,
+  getRequestOrigin,
+  orderLimiter,
+  recoveryLimiter,
+}) {
+  const router = express.Router();
+
+  function authorizeOrderAccess(req, order, store) {
+    if (!order) return false;
+    const authHeader = req.headers.authorization || '';
+    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (bearer && isValidAdminToken(bearer)) return true;
+
+    const authedUser = extractAuthenticatedUser(req, store);
+    if (
+      authedUser &&
+      (order.userId === authedUser.id ||
+        (authedUser.email &&
+          order.email &&
+          authedUser.email.toLowerCase() === order.email.toLowerCase()))
+    ) {
+      return true;
+    }
+
+    const rawGuestToken = String(
+      req.headers['x-order-access'] || req.query.access || req.body?.accessToken || ''
+    ).trim();
+    if (rawGuestToken && verifyOrderGuestAccess(order, rawGuestToken)) {
+      return true;
+    }
+    return false;
+  }
+
+  function findOrderByCodeOrId(store, codeOrId) {
+    const clean = String(codeOrId || '').trim();
+    const upper = clean.toUpperCase();
+    return (store.orders || []).find(
+      (o) => o.id === clean || String(o.orderCode || '').toUpperCase() === upper
+    );
+  }
+
+  // ==================== PUBLIC / BUYER EXCHANGE ROUTES ====================
+
+  router.get('/exchange/methods', (_req, res) => {
+    const store = readStore();
+    return res.json(sanitizePublicExchangeMethods(store));
+  });
+
+  router.post('/exchange/orders', orderLimiter, async (req, res) => {
+    const store = readStore();
+    const authedUser = extractAuthenticatedUser(req, store);
+    const body = req.body || {};
+
+    if (String(body.website || '').trim()) {
+      return res.status(400).json({ error: 'Spam check failed.' });
+    }
+
+    const result = await createExchangeOrder({
+      authedUser,
+      artistName: body.artistName,
+      email: body.email,
+      socialHandle: body.socialHandle,
+      contactChannel: body.contactChannel || 'email',
+      notes: body.notes,
+      items: body.items || [],
+      packs: body.packs || [],
+      promoCode: body.promoCode || '',
+      paymentMethod: body.paymentMethod,
+      type: body.type || 'order',
+      idempotencyKey: body.idempotencyKey || '',
+      siteUrl: getRequestOrigin(req),
+      requireCompleteAssets: Boolean(body.requireCompleteAssets),
+    });
+
+    if (!result.ok) {
+      return res.status(result.status || 400).json({ error: result.error });
+    }
+
+    const freshStore = readStore();
+    return res.status(result.deduplicated ? 200 : 201).json({
+      order: serializeOrderForBuyer(result.order, freshStore),
+      guestAccessToken: result.guestAccessToken,
+      orderUrl: result.orderUrl || null,
+      deduplicated: Boolean(result.deduplicated),
+    });
+  });
+
+  router.post('/exchange/orders/recover', recoveryLimiter, async (req, res) => {
+    const { email = '', orderCode = '' } = req.body || {};
+    await requestGuestOrderAccessRecovery({
+      email,
+      orderCode,
+      siteUrl: getRequestOrigin(req),
+    }).catch(() => {});
+
+    // Always identical external response regardless of whether email matched!
+    return res.json({
+      ok: true,
+      message:
+        'Если по указанному email найдены заказы, мы отправили защищённую ссылку доступа на вашу почту.',
+    });
+  });
+
+  router.get('/exchange/orders/:orderCode', (req, res) => {
+    const store = readStore();
+    const order = findOrderByCodeOrId(store, req.params.orderCode);
+    if (!order || !authorizeOrderAccess(req, order, store)) {
+      return res.status(401).json({
+        error: 'Для доступа к заказу нужна защищённая ссылка из письма или вход в аккаунт.',
+      });
+    }
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    return res.json({ order: serializeOrderForBuyer(order, store) });
+  });
+
+  router.post(
+    '/exchange/orders/:orderCode/proof',
+    orderLimiter,
+    (req, res, next) => {
+      receiptUpload.array('receipts', 3)(req, res, (err) => {
+        if (err) {
+          return res.status(400).json({
+            error:
+              err.code === 'LIMIT_FILE_SIZE'
+                ? 'Размер изображения чека превышает 8 МБ.'
+                : err.code === 'LIMIT_UNEXPECTED_FILE' || err.code === 'LIMIT_FILE_COUNT'
+                ? 'Можно прикрепить не более 3 изображений чека.'
+                : err.message || 'Ошибка загрузки изображения.',
+          });
+        }
+        return next();
+      });
+    },
+    async (req, res) => {
+      const store = readStore();
+      const order = findOrderByCodeOrId(store, req.params.orderCode);
+      if (!order || !authorizeOrderAccess(req, order, store)) {
+        return res.status(401).json({ error: 'Нет доступа к этому заказу.' });
+      }
+
+      const files = Array.isArray(req.files) ? req.files : [];
+      const sanitizedReceipts = [];
+      for (const f of files) {
+        const check = validateAndSanitizeReceiptImage(f.buffer);
+        if (!check.ok) {
+          return res.status(400).json({ error: check.error });
+        }
+        sanitizedReceipts.push(check);
+      }
+
+      const body = req.body || {};
+      const result = await submitBuyerPaymentProof({
+        orderId: order.id,
+        payerEmail: body.payerEmail || '',
+        paidAt: body.paidAt || '',
+        timezone: body.timezone || '',
+        claimedTxId: body.claimedTxId || '',
+        payerName: body.payerName || '',
+        comment: body.comment || '',
+        sanitizedReceipts,
+      });
+
+      if (!result.ok) {
+        return res.status(result.status || 400).json({ error: result.error });
+      }
+      const freshStore = readStore();
+      return res.json({
+        ok: true,
+        order: serializeOrderForBuyer(result.order, freshStore),
+      });
+    }
+  );
+
+  router.post('/exchange/orders/:orderCode/cancel', async (req, res) => {
+    const store = readStore();
+    const order = findOrderByCodeOrId(store, req.params.orderCode);
+    if (!order || !authorizeOrderAccess(req, order, store)) {
+      return res.status(401).json({ error: 'Нет доступа к этому заказу.' });
+    }
+
+    const result = await transitionOrderByOwner({
+      orderId: order.id,
+      action: 'cancel',
+      actor: order.userId || 'guest',
+      channel: 'web_order_page',
+      reason: 'Отменено покупателем до подтверждения оплаты',
+    });
+    if (!result.ok) {
+      return res.status(result.status || 409).json({ error: result.error });
+    }
+    return res.json({ ok: true, order: serializeOrderForBuyer(result.order, readStore()) });
+  });
+
+  // ==================== PERSONAL MIRAY TELEGRAM BOT WEBHOOK ====================
+
+  router.post('/telegram/miray-webhook', async (req, res) => {
+    const store = readStore();
+    if (!verifyTelegramWebhookSecret(req, store)) {
+      return res.status(401).json({ ok: false });
+    }
+    try {
+      await handleTelegramWebhookUpdate(req.body || {}, {
+        siteUrl: getRequestOrigin(req),
+      });
+      return res.status(200).json({ ok: true });
+    } catch {
+      // Never leak stack traces, tokens, or PII in webhook responses
+      return res.status(200).json({ ok: true });
+    }
+  });
+
+  // ==================== ADMIN PAYMENTS, ORDERS, RECEIPTS & FINANCE ====================
+
+  router.get('/admin/exchange/settings', requireAdmin, (_req, res) => {
+    const store = readStore();
+    const tgCfg = resolveTelegramOrdersConfig(store);
+    const authCfg = resolveAuthConfig(store);
+    const emailConfigured = Boolean(
+      authCfg.emailWebhookUrl ||
+        authCfg.brevoApiKey ||
+        (authCfg.smtpHost && authCfg.smtpUser && authCfg.smtpPass)
+    );
+    const readiness = evaluateExchangeReadiness(store, tgCfg, emailConfigured, {
+      privateStorageReady: Boolean(PRIVATE_DIR),
+      supabasePrivate: isSupabaseEnabled(),
+    });
+
+    return res.json({
+      exchangeSettings: store.exchangeSettings,
+      readiness,
+      telegramBotStatus: {
+        enabled: tgCfg.enabled,
+        botTokenSet: Boolean(tgCfg.botToken),
+        ownerIdSet: Boolean(tgCfg.ownerId),
+        ownerChatIdSet: Boolean(tgCfg.ownerChatId),
+        webhookSecretSet: Boolean(tgCfg.webhookSecret),
+        outboxCount: (store.telegramState?.outbox || []).length,
+      },
+      storageStatus: {
+        mode: isSupabaseEnabled() ? 'supabase_private_and_local' : 'local_disk',
+        dataRootConfigured: Boolean(process.env.DATA_ROOT),
+      },
+    });
+  });
+
+  router.put('/admin/exchange/settings', requireAdmin, async (req, res) => {
+    const body = req.body || {};
+    const storeSnap = readStore();
+    const current = storeSnap.exchangeSettings;
+
+    // Validate exchangerBotUrl if provided
+    if (body.exchangerBotUrl !== undefined) {
+      const botCheck = validateExchangerBotUrl(body.exchangerBotUrl);
+      if (!botCheck.ok) {
+        return res.status(400).json({ error: botCheck.error });
+      }
+      body.exchangerBotUrl = botCheck.normalizedUrl;
+    }
+
+    // Validate each payment method strictly on the server
+    const nextMethods = {
+      stripe: { ...current.methods.stripe },
+      paypal: { ...current.methods.paypal },
+    };
+    const auditEntries = [];
+    const nowIso = new Date().toISOString();
+
+    for (const id of ['stripe', 'paypal']) {
+      const patch = body.methods?.[id];
+      if (!patch || typeof patch !== 'object') continue;
+      const prev = current.methods[id];
+      const next = { ...prev };
+
+      if (patch.url !== undefined) {
+        const raw = String(patch.url || '').trim();
+        if (raw) {
+          const check = validatePaymentMethodUrl(id, raw);
+          if (!check.ok) {
+            return res.status(400).json({ error: `[${id.toUpperCase()}] ${check.error}` });
+          }
+          if (check.normalizedUrl !== prev.url) {
+            next.url = check.normalizedUrl;
+            next.urlVersion = (Number(prev.urlVersion) || 0) + 1;
+            auditEntries.push({
+              id: crypto.randomUUID(),
+              at: nowIso,
+              actor: 'owner_admin',
+              action: 'url_updated',
+              method: id,
+              summary: `Обновлена ссылка (${check.host}), версия v${next.urlVersion}`,
+              previousVersion: Number(prev.urlVersion) || 0,
+              newVersion: next.urlVersion,
+            });
+          }
+        } else {
+          next.url = '';
+          next.enabled = false;
+        }
+      }
+
+      if (patch.paypalEmail !== undefined && id === 'paypal') {
+        next.paypalEmail = clampText(patch.paypalEmail, 160).toLowerCase();
+      }
+      if (patch.amountMode !== undefined && ['manual', 'fixed', 'unknown'].includes(patch.amountMode)) {
+        next.amountMode = patch.amountMode;
+      }
+      if (patch.fixedAmountCents !== undefined) {
+        const cents = patch.fixedAmountCents === null || patch.fixedAmountCents === ''
+          ? null
+          : Math.round(Number(patch.fixedAmountCents));
+        next.fixedAmountCents = Number.isInteger(cents) && cents > 0 ? cents : null;
+      }
+      if (patch.currency !== undefined) {
+        next.currency = String(patch.currency || 'USD').toUpperCase().slice(0, 3) || 'USD';
+      }
+      if (patch.recipientName !== undefined) {
+        next.recipientName = clampText(patch.recipientName, 120);
+      }
+      if (patch.requireReceipt !== undefined) {
+        next.requireReceipt = Boolean(patch.requireReceipt);
+      }
+      if (patch.instructions !== undefined) {
+        next.instructions = clampText(patch.instructions, 600);
+      }
+      if (patch.instructionsRu !== undefined) {
+        next.instructionsRu = clampText(patch.instructionsRu, 600);
+      }
+      if (patch.feeEstimate && typeof patch.feeEstimate === 'object') {
+        const fe = patch.feeEstimate;
+        next.feeEstimate = {
+          percent:
+            fe.percent === null || fe.percent === '' || fe.percent === undefined
+              ? null
+              : Math.max(0, Math.min(99, Number(fe.percent))),
+          fixedCents:
+            fe.fixedCents === null || fe.fixedCents === '' || fe.fixedCents === undefined
+              ? null
+              : Math.max(0, Math.round(Number(fe.fixedCents))),
+          scope: fe.scope === 'per_payout' ? 'per_payout' : 'per_payment',
+          effectiveFrom: fe.effectiveFrom ? clampText(fe.effectiveFrom, 32) : null,
+          note: clampText(fe.note, 200),
+        };
+      }
+      if (patch.enabled !== undefined) {
+        const wantEnable = Boolean(patch.enabled);
+        if (wantEnable) {
+          const urlCheck = validatePaymentMethodUrl(id, next.url);
+          if (!urlCheck.ok) {
+            return res.status(400).json({
+              error: `Нельзя включить ${id.toUpperCase()}: ${urlCheck.error}`,
+            });
+          }
+          if (next.amountMode === 'fixed' && !(Number.isInteger(next.fixedAmountCents) && next.fixedAmountCents > 0)) {
+            return res.status(400).json({
+              error: `Нельзя включить ${id.toUpperCase()} в фиксированном режиме без указания точной суммы.`,
+            });
+          }
+        }
+        if (wantEnable !== prev.enabled) {
+          auditEntries.push({
+            id: crypto.randomUUID(),
+            at: nowIso,
+            actor: 'owner_admin',
+            action: wantEnable ? 'method_enabled' : 'method_disabled',
+            method: id,
+            summary: wantEnable ? `Метод ${id} включён` : `Метод ${id} отключён`,
+            previousVersion: Number(prev.urlVersion) || 0,
+            newVersion: Number(next.urlVersion) || 0,
+          });
+        }
+        next.enabled = wantEnable;
+      }
+
+      next.updatedAt = nowIso;
+      nextMethods[id] = next;
+    }
+
+    let savedSettings = null;
+    await mutateStore((store) => {
+      const ex = store.exchangeSettings;
+      if (body.currency !== undefined) {
+        ex.currency = String(body.currency || 'USD').toUpperCase().slice(0, 3) || 'USD';
+      }
+      if (body.exchangerBotUrl !== undefined) {
+        ex.exchangerBotUrl = body.exchangerBotUrl;
+      }
+      if (body.supportContact !== undefined) {
+        ex.supportContact = clampText(body.supportContact, 160);
+      }
+      if (body.exclusiveReserveMinutes !== undefined) {
+        ex.exclusiveReserveMinutes = Math.max(
+          5,
+          Math.min(1440, Math.round(Number(body.exclusiveReserveMinutes) || 30))
+        );
+      }
+      if (body.receiptRetentionDays !== undefined) {
+        ex.receiptRetentionDays = Math.max(
+          7,
+          Math.min(365, Math.round(Number(body.receiptRetentionDays) || 90))
+        );
+      }
+      ex.methods = nextMethods;
+      if (auditEntries.length > 0) {
+        ex.auditLog = [...auditEntries, ...(ex.auditLog || [])].slice(0, 300);
+      }
+      savedSettings = ex;
+      return store;
+    });
+
+    return res.json({ ok: true, exchangeSettings: savedSettings });
+  });
+
+  router.post('/admin/exchange/revoke-links', requireAdmin, async (req, res) => {
+    const { orderId = null, methodId = null, reason = '' } = req.body || {};
+    const result = await revokePaymentLink({
+      orderId,
+      methodId,
+      reason,
+      actor: 'owner_admin',
+      channel: 'owner_admin',
+    });
+    return res.json(result);
+  });
+
+  router.get('/admin/exchange/orders', requireAdmin, (req, res) => {
+    const store = readStore();
+    cleanupExpiredExclusiveReserves(store);
+
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const stateFilter = String(req.query.state || '').trim();
+    const methodFilter = String(req.query.method || '').trim();
+
+    const filtered = (store.orders || [])
+      .filter((o) => {
+        if (stateFilter && stateFilter !== 'all' && o.paymentState !== stateFilter) return false;
+        if (methodFilter && methodFilter !== 'all' && o.paymentMethod !== methodFilter) return false;
+        if (q) {
+          const hay = [
+            o.orderCode,
+            o.artistName,
+            o.email,
+            o.payerSubmission?.payerEmail,
+            o.payerSubmission?.claimedTxId,
+            o.verification?.verifiedPaymentId,
+            ...(o.items || []).map((i) => i.beatTitle),
+          ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .map((o) => {
+        const job = (store.deliveryJobs || []).find((j) => j.orderId === o.id) || null;
+        const reserve =
+          (store.exclusiveReserves || []).find(
+            (r) => r.orderId === o.id && (r.status === 'active' || r.status === 'under_review')
+          ) || null;
+        const { guestTokenHash: _omit, ...safeOrder } = o;
+        return {
+          ...safeOrder,
+          exchangerCopyText: formatExchangerCopyText(o),
+          deliveryJob: job,
+          exclusiveReserve: reserve,
+        };
+      });
+
+    return res.json({
+      orders: filtered,
+      finance: computeFinanceOverview(store),
+      payoutBatches: store.payoutBatches || [],
+      exclusiveReserves: (store.exclusiveReserves || []).filter(
+        (r) => r.status === 'active' || r.status === 'under_review'
+      ),
+    });
+  });
+
+  // Private receipt image viewer — NEVER exposed as public static URL!
+  router.get('/admin/exchange/receipts/:orderId/:receiptId', requireAdmin, async (req, res) => {
+    const store = readStore();
+    const order = (store.orders || []).find((o) => o.id === req.params.orderId);
+    const receipt = (order?.payerSubmission?.receipts || []).find(
+      (r) => r.id === req.params.receiptId
+    );
+    if (!receipt || !receipt.key) {
+      return res.status(404).json({ error: 'Чек не найден.' });
+    }
+    const buf = await readPrivateObject(receipt.key);
+    if (!buf) {
+      return res.status(404).json({ error: 'Файл чека удалён или недоступен.' });
+    }
+    res.setHeader('Content-Type', receipt.mime || 'image/png');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `inline; filename="receipt-${receipt.id}"`);
+    return res.send(buf);
+  });
+
+  router.post('/admin/exchange/orders/:id/assign-link', requireAdmin, async (req, res) => {
+    const { methodId, url, recipientName = '', paypalEmail = '', amountMode = 'fixed' } = req.body || {};
+    const result = await assignOrderPaymentLink({
+      orderId: req.params.id,
+      methodId,
+      rawUrl: url,
+      recipientName,
+      paypalEmail,
+      amountMode,
+      actor: 'owner_admin',
+      channel: 'owner_admin',
+      siteUrl: getRequestOrigin(req),
+    });
+    if (!result.ok) {
+      return res.status(result.status || 400).json({ error: result.error });
+    }
+    return res.json(result);
+  });
+
+  router.post('/admin/exchange/orders/:id/transition', requireAdmin, async (req, res) => {
+    const { action, expectedVersion = null, reason = '' } = req.body || {};
+    const result = await transitionOrderByOwner({
+      orderId: req.params.id,
+      action,
+      expectedVersion,
+      reason,
+      actor: 'owner_admin',
+      channel: 'owner_admin',
+    });
+    if (!result.ok) {
+      return res.status(result.status || 400).json(result);
+    }
+    return res.json(result);
+  });
+
+  router.post('/admin/exchange/orders/:id/confirm', requireAdmin, async (req, res) => {
+    const {
+      expectedVersion = null,
+      source = '',
+      verifiedPaymentId = '',
+      grossCents = null,
+      currency = null,
+      ownerNotes = '',
+      corrections = null,
+    } = req.body || {};
+
+    const result = await confirmOrderPaymentByOwner({
+      orderId: req.params.id,
+      expectedVersion,
+      channel: 'owner_admin',
+      actorId: 'owner_admin',
+      source,
+      verifiedPaymentId,
+      grossCents,
+      currency,
+      ownerNotes,
+      corrections,
+      autoRunDelivery: true,
+      siteUrl: getRequestOrigin(req),
+    });
+    if (!result.ok) {
+      return res.status(result.status || 400).json(result);
+    }
+    return res.json(result);
+  });
+
+  router.post('/admin/exchange/orders/:id/retry-delivery', requireAdmin, async (req, res) => {
+    const store = readStore();
+    const job = (store.deliveryJobs || []).find((j) => j.orderId === req.params.id);
+    if (!job) {
+      return res.status(404).json({ error: 'Задание на выдачу не найдено (заказ ещё не подтверждён).' });
+    }
+    const result = await processDeliveryJob(job.id, {
+      siteUrl: getRequestOrigin(req),
+    });
+    return res.json(result);
+  });
+
+  router.post('/admin/exchange/orders/:id/resend-email', requireAdmin, async (req, res) => {
+    const result = await dispatchDeliveryEmail(req.params.id, {
+      siteUrl: getRequestOrigin(req),
+      isResend: true,
+      actor: 'owner_admin',
+    });
+    if (!result.ok && !result.emailSent) {
+      return res.status(400).json(result);
+    }
+    return res.json(result);
+  });
+
+  router.post('/admin/exchange/payouts', requireAdmin, async (req, res) => {
+    const {
+      source = 'stripe',
+      payoutRef = '',
+      netReceivedCents,
+      currency = 'USD',
+      paidOutAt = '',
+      orderIds = [],
+      note = '',
+    } = req.body || {};
+
+    const cleanNet = Math.round(Number(netReceivedCents));
+    if (!Number.isInteger(cleanNet) || cleanNet <= 0) {
+      return res.status(400).json({ error: 'Укажите фактическую полученную сумму выплаты в центах.' });
+    }
+    const cleanRef = clampText(payoutRef, 120);
+    if (!cleanRef) {
+      return res.status(400).json({ error: 'Укажите номер/референс вывода обменника.' });
+    }
+
+    let createdBatch = null;
+    await mutateStore((store) => {
+      const validIds = Array.isArray(orderIds)
+        ? orderIds.filter((id) =>
+            store.orders.some(
+              (o) => o.id === id && (o.paymentState === 'paid' || o.status === 'paid' || o.status === 'delivered')
+            )
+          )
+        : [];
+      let grossSum = 0;
+      for (const oid of validIds) {
+        const o = store.orders.find((x) => x.id === oid);
+        if (o) grossSum += Number(o.verification?.grossCents || o.totalCents) || 0;
+      }
+      const withheldCents = grossSum > 0 ? Math.max(0, grossSum - cleanNet) : 0;
+      createdBatch = {
+        id: crypto.randomUUID(),
+        source: clampText(source, 32) || 'stripe',
+        payoutRef: cleanRef,
+        grossOrdersCents: grossSum,
+        netReceivedCents: cleanNet,
+        withheldCents,
+        currency: String(currency || 'USD').toUpperCase().slice(0, 3),
+        paidOutAt: clampText(paidOutAt, 40) || new Date().toISOString(),
+        orderIds: validIds,
+        note: clampText(note, 300),
+        createdAt: new Date().toISOString(),
+      };
+      store.payoutBatches.unshift(createdBatch);
+      return store;
+    });
+
+    return res.status(201).json({
+      ok: true,
+      batch: createdBatch,
+      finance: computeFinanceOverview(readStore()),
+    });
+  });
+
+  router.post('/admin/exchange/telegram/flush-outbox', requireAdmin, async (_req, res) => {
+    const result = await flushTelegramOutbox();
+    return res.json({ ok: true, ...result });
+  });
+
+  router.post('/admin/exchange/cleanup-receipts', requireAdmin, async (_req, res) => {
+    const now = Date.now();
+    const expiredKeys = [];
+    await mutateStore((store) => {
+      for (const ord of store.orders || []) {
+        if (!Array.isArray(ord.payerSubmission?.receipts)) continue;
+        const keep = [];
+        for (const r of ord.payerSubmission.receipts) {
+          const exp = r.expiresAt ? new Date(r.expiresAt).getTime() : Infinity;
+          if (Number.isFinite(exp) && now > exp) {
+            if (r.key) expiredKeys.push(r.key);
+          } else {
+            keep.push(r);
+          }
+        }
+        ord.payerSubmission.receipts = keep;
+      }
+      return store;
+    });
+    for (const key of expiredKeys) {
+      await deletePrivateObject(key).catch(() => {});
+    }
+    return res.json({ ok: true, purgedCount: expiredKeys.length });
+  });
+
+  return router;
+}

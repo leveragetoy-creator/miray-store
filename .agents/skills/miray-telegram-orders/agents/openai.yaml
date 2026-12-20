@@ -1,0 +1,4 @@
+interface:
+  display_name: "MIRAY · Telegram"
+  short_description: "Заявки и подтверждение владельцем в личном чате"
+  default_prompt: "$miray-telegram-orders Реализуй в MIRAY подтверждение заказа владельцем через Telegram."

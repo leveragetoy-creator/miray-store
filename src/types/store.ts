@@ -235,11 +235,189 @@ export interface StoreSettings {
   heroAnnouncement: string;
 }
 
+export type ExchangeMethodId = 'stripe' | 'paypal';
+export type ExchangeAmountMode = 'manual' | 'fixed' | 'unknown';
+export type ExchangePaymentState =
+  | 'awaiting_link'
+  | 'awaiting_payment'
+  | 'under_review'
+  | 'needs_info'
+  | 'on_hold'
+  | 'paid'
+  | 'conflict'
+  | 'rejected'
+  | 'cancelled';
+export type ExchangeDeliveryState = 'not_started' | 'preparing' | 'ready' | 'delivered' | 'failed';
+
+export interface PublicExchangeMethod {
+  id: ExchangeMethodId;
+  label: string;
+  labelEn: string;
+  walletHintRu: string;
+  walletHintEn: string;
+  amountMode: ExchangeAmountMode;
+  fixedAmountCents: number | null;
+  currency: string;
+  recipientName: string;
+  paypalEmail: string;
+  requireReceipt: boolean;
+  instructions: string;
+  instructionsRu: string;
+  host: string;
+  urlVersion: number;
+}
+
+export interface PublicExchangePaymentsSummary {
+  currency: string;
+  supportContact: string;
+  methods: PublicExchangeMethod[];
+}
+
+export interface ExchangeFeeEstimateConfig {
+  percent: number | null;
+  fixedCents: number | null;
+  scope: 'per_payment' | 'per_payout';
+  effectiveFrom: string | null;
+  note: string;
+}
+
+export interface ExchangeMethodAdminConfig {
+  id: ExchangeMethodId;
+  enabled: boolean;
+  label: string;
+  url: string;
+  urlVersion: number;
+  paypalEmail: string;
+  amountMode: ExchangeAmountMode;
+  fixedAmountCents: number | null;
+  currency: string;
+  recipientName: string;
+  requireReceipt: boolean;
+  instructions: string;
+  instructionsRu: string;
+  feeEstimate: ExchangeFeeEstimateConfig;
+  updatedAt: string | null;
+}
+
+export interface ExchangeSettingsAdmin {
+  currency: string;
+  exchangerBotUrl: string;
+  supportContact: string;
+  exclusiveReserveMinutes: number;
+  receiptRetentionDays: number;
+  methods: {
+    stripe: ExchangeMethodAdminConfig;
+    paypal: ExchangeMethodAdminConfig;
+  };
+  auditLog: Array<{
+    id: string;
+    at: string;
+    actor: string;
+    action: string;
+    method: string;
+    summary: string;
+    previousVersion: number;
+    newVersion: number;
+  }>;
+}
+
+export interface BuyerExchangeOrder {
+  id: string;
+  orderCode: string;
+  version: number;
+  type: string;
+  artistName: string;
+  email: string;
+  currency: string;
+  subtotal: number;
+  discount: number;
+  total: number;
+  subtotalCents: number;
+  discountCents: number;
+  totalCents: number;
+  promoCode: string | null;
+  dealLabel: string | null;
+  paymentMethod: string;
+  paymentState: ExchangePaymentState;
+  deliveryState: ExchangeDeliveryState;
+  paymentLink: {
+    method: string;
+    url: string;
+    version: number;
+    amountMode: ExchangeAmountMode;
+    recipientName: string;
+    paypalEmail: string;
+    requireReceipt: boolean;
+    instructions: string;
+    instructionsRu: string;
+    revoked: boolean;
+  } | null;
+  payerSubmission: {
+    payerEmail: string;
+    paidAt: string;
+    timezone: string;
+    claimedTxId: string;
+    payerName: string;
+    comment: string;
+    receiptsCount: number;
+    submittedAt: string | null;
+  } | null;
+  infoRequestMessage: string | null;
+  rejectReason: string | null;
+  exclusiveReserve: { status: string; expiresAt: string | null } | null;
+  supportContact: string;
+  items: Array<{
+    lineId: string;
+    beatId: string;
+    beatTitle: string;
+    licenseKey: LicenseKey;
+    licenseName: string;
+    price: number;
+    priceCents: number;
+    isFreeBogo: boolean;
+    expectedFiles: string[];
+    downloads: Record<string, string> | null;
+  }>;
+  filesReady: boolean;
+  emailStatus: string | null;
+  createdAt: string;
+  updatedAt: string;
+  paidAt: string | null;
+  deliveredAt: string | null;
+}
+
+export interface FinanceOverview {
+  currency: string;
+  totalOrdersGrossCents: number;
+  confirmedGrossCents: number;
+  estimatedNetCents: number | null;
+  actualReceivedNetCents: number;
+  actualWithheldCents: number;
+  pendingPayoutGrossCents: number;
+  payoutBatchesCount: number;
+  note: string;
+}
+
+export interface PayoutBatch {
+  id: string;
+  source: string;
+  payoutRef: string;
+  grossOrdersCents: number;
+  netReceivedCents: number;
+  withheldCents: number;
+  currency: string;
+  paidOutAt: string;
+  orderIds: string[];
+  note: string;
+  createdAt: string;
+}
+
 export interface StoreData {
   settings: StoreSettings;
   contactsUnlocked?: boolean;
   authProviders?: AuthProvidersInfo;
   paymentProviders?: PaymentProvidersSummary;
+  exchangePayments?: PublicExchangePaymentsSummary;
   licenses: LicenseTier[];
   beats: Beat[];
   packs?: BeatPack[];

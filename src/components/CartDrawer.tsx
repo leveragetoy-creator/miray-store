@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  createExchangeOrderApi,
   createPaymentSession,
   getOrderContractPdfUrl,
   submitOrder,
@@ -26,9 +27,11 @@ import { useCart, type LeaseLicenseKey } from '../context/CartContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useToast } from '../context/ToastContext';
 import type {
+  ExchangeMethodId,
   LicenseTier,
   Order,
   PaymentProvidersSummary,
+  PublicExchangePaymentsSummary,
   StoreSettings,
 } from '../types/store';
 import {
@@ -44,6 +47,7 @@ interface CartDrawerProps {
   licenses: LicenseTier[];
   settings: StoreSettings;
   paymentProviders?: PaymentProvidersSummary;
+  exchangePayments?: PublicExchangePaymentsSummary;
   onNavigate?: (path: string) => void;
 }
 
@@ -51,6 +55,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   licenses,
   settings,
   paymentProviders,
+  exchangePayments,
   onNavigate,
 }) => {
   const { user, openAuthModal } = useAuth();
@@ -75,11 +80,21 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [notes, setNotes] = useState('');
   const [honeypot, setHoneypot] = useState('');
 
-  // Payment method selection (only shows actually configured providers + manual fallback)
+  // Exchange methods (only configured & enabled: 'stripe' and/or 'paypal')
+  const exchangeMethods = exchangePayments?.methods || [];
+  const hasExchangeMethods = exchangeMethods.length > 0;
+  const orderCurrency = exchangePayments?.currency || 'USD';
+
+  // Payment method selection (prefers configured exchange methods, otherwise online/manual fallback)
   const availableProviders = paymentProviders?.providers || [
     { id: 'manual' as const, name: t.cart.payManual, mode: 'live' as const, available: true },
   ];
-  const [selectedProvider, setSelectedProvider] = useState<string>('manual');
+  const [selectedProvider, setSelectedProvider] = useState<string>(
+    hasExchangeMethods ? `exchange:${exchangeMethods[0].id}` : 'manual'
+  );
+  const [checkoutIdemKey, setCheckoutIdemKey] = useState<string>(() =>
+    `ord-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  );
 
   // Promo code state
   const [promoInput, setPromoInput] = useState('');
@@ -102,10 +117,21 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   }, [user]);
 
   useEffect(() => {
-    if (!availableProviders.some((p) => p.id === selectedProvider)) {
-      setSelectedProvider(availableProviders[0]?.id || 'manual');
+    const validIds = [
+      ...exchangeMethods.map((m) => `exchange:${m.id}`),
+      ...availableProviders.map((p) => p.id),
+    ];
+    if (!validIds.includes(selectedProvider)) {
+      setSelectedProvider(
+        exchangeMethods.length > 0 ? `exchange:${exchangeMethods[0].id}` : availableProviders[0]?.id || 'manual'
+      );
     }
-  }, [availableProviders, selectedProvider]);
+  }, [availableProviders, exchangeMethods, selectedProvider]);
+
+  // Regenerate idempotency key only when cart composition changes (protects against double-clicks!)
+  useEffect(() => {
+    setCheckoutIdemKey(`ord-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  }, [items, packItems, selectedProvider]);
 
   const summary = calculateCartSummary(
     items,
@@ -181,9 +207,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     }
   };
 
-  const handlePlaceOrder = async (e: React.FormEvent) => {
+  const handlePlaceOrder = async (e: React.FormEvent, explicitExchangeMethod?: ExchangeMethodId) => {
     e.preventDefault();
-    if (totalCartCount === 0) return;
+    if (totalCartCount === 0 || submitting) return;
     setCheckoutError(null);
     setSubmitting(true);
 
@@ -201,9 +227,59 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       licenseKey: p.licenseKey,
     }));
 
-    const idempotencyKey = `ord-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const idempotencyKey = checkoutIdemKey;
+    const chosenExchangeMethod: ExchangeMethodId | null = explicitExchangeMethod
+      ? explicitExchangeMethod
+      : selectedProvider.startsWith('exchange:')
+      ? (selectedProvider.replace('exchange:', '') as ExchangeMethodId)
+      : null;
 
     try {
+      if (chosenExchangeMethod) {
+        const res = await createExchangeOrderApi({
+          artistName: artistName.trim(),
+          email: email.trim(),
+          socialHandle: socialHandle.trim(),
+          contactChannel,
+          notes: notes.trim(),
+          items: orderItems.map((i) => ({ beatId: i.beatId, licenseKey: i.licenseKey })),
+          packs: packPayload,
+          promoCode: appliedPromo?.code || undefined,
+          paymentMethod: chosenExchangeMethod,
+          idempotencyKey,
+          website: honeypot,
+        });
+
+        if (res.guestAccessToken) {
+          try {
+            sessionStorage.setItem(
+              `miray_order_access_${res.order.orderCode.toUpperCase()}`,
+              res.guestAccessToken
+            );
+          } catch {
+            // ignore sessionStorage errors
+          }
+        }
+        clearCart();
+        setAppliedPromo(null);
+        setIsOpen(false);
+        showToast(
+          lang === 'ru'
+            ? `Заказ ${res.order.orderCode} создан`
+            : `Order ${res.order.orderCode} created`,
+          'success'
+        );
+        const targetPath = `/order/${encodeURIComponent(res.order.orderCode)}${
+          res.guestAccessToken ? `?access=${encodeURIComponent(res.guestAccessToken)}` : ''
+        }`;
+        if (onNavigate) {
+          onNavigate(targetPath);
+        } else {
+          window.location.href = targetPath;
+        }
+        return;
+      }
+
       if (selectedProvider !== 'manual') {
         const session = await createPaymentSession({
           provider: selectedProvider,
@@ -537,9 +613,18 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2">
-                            <p className="font-display truncate text-sm font-bold text-white">
-                              {item.beat.title}
-                            </p>
+                            <div className="min-w-0">
+                              <p className="font-display truncate text-sm font-bold text-white">
+                                {item.beat.title}
+                              </p>
+                              <p className="font-mono-tech text-[10px] text-zinc-400">
+                                {item.licenseKey === 'mp3'
+                                  ? 'MP3 + PDF'
+                                  : item.licenseKey === 'wav'
+                                  ? 'WAV + MP3 + PDF'
+                                  : 'Stems + WAV + MP3 + PDF'}
+                              </p>
+                            </div>
                             <button
                               type="button"
                               onClick={() => removeItem(item.beat.id)}
@@ -684,8 +769,55 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     aria-hidden="true"
                   />
 
-                  {/* Payment Provider Selector (only shown if at least 1 online/sandbox provider is active) */}
-                  {availableProviders.length > 1 && (
+                  {/* Exchange Payment Methods (Карта через Stripe & PayPal — only enabled & validated methods) */}
+                  {hasExchangeMethods ? (
+                    <div className="space-y-2">
+                      <label className="block text-[11px] font-semibold text-zinc-200">
+                        {lang === 'ru' ? 'Способ оплаты' : 'Payment Method'} ({orderCurrency})
+                      </label>
+                      <div className="grid grid-cols-1 gap-2">
+                        {exchangeMethods.map((m) => {
+                          const provKey = `exchange:${m.id}`;
+                          const isSelected = selectedProvider === provKey;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              data-testid={`exchange-method-${m.id}`}
+                              onClick={() => setSelectedProvider(provKey)}
+                              className={`flex flex-col gap-1 rounded-xl border px-3.5 py-2.5 text-left transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'border-[#B9FF38] bg-[#B9FF38]/10 text-white'
+                                  : 'border-white/10 bg-black/35 text-zinc-300 hover:border-white/25'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-2 text-xs font-bold">
+                                  <CreditCard className="h-3.5 w-3.5 text-[#B9FF38]" />
+                                  <span>{lang === 'ru' ? m.label : m.labelEn}</span>
+                                </span>
+                                {m.amountMode === 'unknown' ||
+                                (m.amountMode === 'fixed' &&
+                                  m.fixedAmountCents !== Math.round(finalTotal * 100)) ? (
+                                  <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono-tech text-[9px] text-amber-300">
+                                    {lang === 'ru' ? 'Запрос ссылки' : 'Link Request'}
+                                  </span>
+                                ) : null}
+                              </div>
+                              <span className="text-[10px] leading-snug text-zinc-400">
+                                {lang === 'ru' ? m.walletHintRu : m.walletHintEn}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="rounded-xl border border-amber-400/25 bg-amber-500/[0.06] px-3 py-2 text-[11px] leading-snug text-amber-100">
+                        {lang === 'ru'
+                          ? 'Оплата проверяется владельцем вручную до выдачи. После подтверждения поступления файлы и PDF-лицензия откроются автоматически и придут на ваш email.'
+                          : 'Payments are manually verified by the owner before delivery. Once confirmed, your files and personal PDF license unlock automatically and are emailed to you.'}
+                      </div>
+                    </div>
+                  ) : availableProviders.length > 1 ? (
                     <div className="space-y-1.5">
                       <label className="block text-[11px] font-medium text-zinc-300">
                         {t.cart.paymentMethodLabel}
@@ -715,7 +847,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         ))}
                       </div>
                     </div>
-                  )}
+                  ) : null}
 
                   <div>
                     <label className="mb-1 block text-[11px] font-medium text-zinc-300">
@@ -788,7 +920,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           </div>
 
           {/* Sticky Bottom Checkout CTA */}
-          {items.length > 0 && !confirmedOrder && (
+          {totalCartCount > 0 && !confirmedOrder && (
             <div className="shrink-0 border-t border-white/10 bg-[#0A0A0E] px-5 py-3.5 pb-safe">
               <button
                 type="submit"
@@ -798,9 +930,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 className="btn-accent inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl text-xs sm:text-sm font-bold disabled:opacity-50 cursor-pointer"
               >
                 {submitting
-                  ? selectedProvider !== 'manual'
-                    ? t.cart.redirectingPayment
-                    : t.cart.creatingOrder
+                  ? t.cart.creatingOrder
+                  : selectedProvider === 'exchange:stripe'
+                  ? `${lang === 'ru' ? 'Перейти к оплате (Stripe)' : 'Continue to Stripe'} — ${formatMoney(finalTotal)} ${orderCurrency}`
+                  : selectedProvider === 'exchange:paypal'
+                  ? `${lang === 'ru' ? 'Перейти к оплате (PayPal)' : 'Continue to PayPal'} — ${formatMoney(finalTotal)} ${orderCurrency}`
                   : selectedProvider === 'sandbox'
                   ? `${t.cart.paySandbox} — ${formatMoney(finalTotal)}`
                   : selectedProvider !== 'manual'

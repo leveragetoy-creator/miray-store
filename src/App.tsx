@@ -55,6 +55,9 @@ const BeatPacksPage = lazy(() =>
 const TypeBeatPage = lazy(() =>
   import('./components/TypeBeatPage').then((m) => ({ default: m.TypeBeatPage }))
 );
+const OrderStatusPage = lazy(() =>
+  import('./components/OrderStatusPage').then((m) => ({ default: m.OrderStatusPage }))
+);
 
 const RECENT_SEARCH_KEY = 'miray_recent_searches_v1';
 const CATALOG_PAGE_SIZE = 20;
@@ -77,6 +80,7 @@ type AppRoute =
   | { type: 'type_beat'; slug: string }
   | { type: 'packs'; slug: string | null }
   | { type: 'discover' }
+  | { type: 'order'; orderCode: string }
   | { type: 'checkout'; mode: 'success' | 'cancel' | 'sandbox' }
   | { type: 'not_found' };
 
@@ -89,6 +93,10 @@ function parseRoute(pathname: string): AppRoute {
   if (clean === '/checkout/success') return { type: 'checkout', mode: 'success' };
   if (clean === '/checkout/cancel') return { type: 'checkout', mode: 'cancel' };
   if (clean === '/checkout/sandbox') return { type: 'checkout', mode: 'sandbox' };
+  if (clean.startsWith('/order/')) {
+    const orderCode = decodeURIComponent(clean.slice('/order/'.length));
+    if (orderCode && !orderCode.includes('/')) return { type: 'order', orderCode };
+  }
   if (clean.startsWith('/beats/')) {
     const slug = decodeURIComponent(clean.slice('/beats/'.length));
     if (slug && !slug.includes('/')) return { type: 'beat', slug };
@@ -679,6 +687,10 @@ const BeatStoreApp: React.FC = () => {
             onLikesChanged={handleLikesChanged}
           />
         </Suspense>
+      ) : route.type === 'order' ? (
+        <Suspense fallback={<CatalogSkeleton />}>
+          <OrderStatusPage orderCode={route.orderCode} onNavigate={(to) => navigate(to)} />
+        </Suspense>
       ) : route.type === 'checkout' ? (
         <CheckoutPage mode={route.mode} onNavigate={(to) => navigate(to)} />
       ) : route.type === 'beat' ? (
@@ -1091,6 +1103,7 @@ const BeatStoreApp: React.FC = () => {
         licenses={store.licenses}
         settings={store.settings}
         paymentProviders={store.paymentProviders}
+        exchangePayments={store.exchangePayments}
         onNavigate={(to) => navigate(to)}
       />
 

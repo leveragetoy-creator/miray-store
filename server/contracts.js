@@ -7,6 +7,38 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const SIGNATURE_PATH = path.join(__dirname, 'assets', 'miray-signature.png');
 
+function findUnicodeFontPair() {
+  const candidates = [
+    [
+      path.join(__dirname, 'assets', 'DejaVuSans.ttf'),
+      path.join(__dirname, 'assets', 'DejaVuSans-Bold.ttf'),
+    ],
+    [
+      '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+      '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+    ],
+    [
+      '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
+      '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
+    ],
+    [
+      'C:\\Windows\\Fonts\\arial.ttf',
+      'C:\\Windows\\Fonts\\arialbd.ttf',
+    ],
+  ];
+  for (const [regular, bold] of candidates) {
+    if (fs.existsSync(regular)) {
+      return {
+        regular,
+        bold: fs.existsSync(bold) ? bold : regular,
+      };
+    }
+  }
+  return null;
+}
+
+const UNICODE_FONTS = findUnicodeFontPair();
+
 const CYRILLIC_MAP = {
   А: 'A', Б: 'B', В: 'V', Г: 'G', Д: 'D', Е: 'E', Ё: 'E', Ж: 'Zh', З: 'Z', И: 'I', Й: 'Y',
   К: 'K', Л: 'L', М: 'M', Н: 'N', О: 'O', П: 'P', Р: 'R', С: 'S', Т: 'T', У: 'U', Ф: 'F',
@@ -16,8 +48,14 @@ const CYRILLIC_MAP = {
   х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'shch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya',
 };
 
-function toPdfSafeText(input) {
+function toPdfSafeText(input, supportsUnicode = false) {
   if (!input) return '';
+  if (supportsUnicode) {
+    return String(input)
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, ' ')
+      .replace(/[ \t]+/g, ' ')
+      .trim();
+  }
   return String(input)
     .split('')
     .map((ch) => (CYRILLIC_MAP[ch] !== undefined ? CYRILLIC_MAP[ch] : ch))
@@ -234,26 +272,44 @@ export function generateLicensePdfBuffer(params) {
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
 
+    let supportsUnicode = false;
+    let fontRegular = 'Helvetica';
+    let fontBold = 'Helvetica-Bold';
+    let fontItalic = 'Helvetica-Oblique';
+    if (UNICODE_FONTS) {
+      try {
+        doc.registerFont('MirayRegular', UNICODE_FONTS.regular);
+        doc.registerFont('MirayBold', UNICODE_FONTS.bold);
+        fontRegular = 'MirayRegular';
+        fontBold = 'MirayBold';
+        fontItalic = 'MirayRegular';
+        supportsUnicode = true;
+      } catch {
+        supportsUnicode = false;
+      }
+    }
+    const fmt = (txt) => toPdfSafeText(txt, supportsUnicode);
+
     const pageWidth = doc.page.width - doc.page.margins.left - doc.page.margins.right;
 
     // Header Banner
     doc.rect(0, 0, doc.page.width, 94).fill('#0A0A0B');
     doc
       .fillColor('#A1A1AA')
-      .font('Helvetica-Bold')
+      .font(fontBold)
       .fontSize(8.5)
       .text('MIRAY PRODUCTION  |  OFFICIAL MUSIC LICENSE', 50, 22, { characterSpacing: 1.5 });
     doc
       .fillColor('#FFFFFF')
-      .font('Helvetica-Bold')
+      .font(fontBold)
       .fontSize(15)
-      .text(toPdfSafeText(data.agreementTitle), 50, 39, { width: pageWidth });
+      .text(fmt(data.agreementTitle), 50, 39, { width: pageWidth });
     doc
       .fillColor('#D4D4D8')
-      .font('Helvetica')
+      .font(fontRegular)
       .fontSize(8.5)
       .text(
-        `${toPdfSafeText(data.agreementSubtitle)}   |   Ref: #${toPdfSafeText(
+        `${fmt(data.agreementSubtitle)}   |   Ref: #${fmt(
           data.agreementCode
         )}${data.isSample ? '   |   SAMPLE' : ''}`,
         50,
@@ -265,15 +321,15 @@ export function generateLicensePdfBuffer(params) {
 
     // Summary Table Box (5 rows matching official MIRAY agreement)
     const rows = [
-      ['LICENSOR (Producer):', `${toPdfSafeText(data.licensorName)}  |  Email: ${toPdfSafeText(data.licensorEmail)}`],
-      ['LICENSEE (Artist):', `${toPdfSafeText(data.licenseeName)}  |  Email: ${toPdfSafeText(data.licenseeEmail)}`],
-      ['MUSICAL COMPOSITION:', `"${toPdfSafeText(data.beatTitle)}" (${toPdfSafeText(data.beatMeta)})`],
-      ['LICENSE TIER / RIGHTS:', toPdfSafeText(data.rightsSummary)],
-      ['CONSIDERATION (Fee):', `${toPdfSafeText(data.feeDisplay)} (Payment confirmed upon execution)`],
+      ['LICENSOR (Producer):', `${fmt(data.licensorName)}  |  Email: ${fmt(data.licensorEmail)}`],
+      ['LICENSEE (Artist):', `${fmt(data.licenseeName)}  |  Email: ${fmt(data.licenseeEmail)}`],
+      ['MUSICAL COMPOSITION:', `"${fmt(data.beatTitle)}" (${fmt(data.beatMeta)})`],
+      ['LICENSE TIER / RIGHTS:', fmt(data.rightsSummary)],
+      ['CONSIDERATION (Fee):', `${fmt(data.feeDisplay)} (Payment confirmed upon execution)`],
     ];
 
-    const rowHeight = 20;
-    const tableHeight = rows.length * rowHeight + 8;
+    const rowHeight = 24;
+    const tableHeight = rows.length * rowHeight + 10;
     const boxY = doc.y;
 
     doc
@@ -281,7 +337,7 @@ export function generateLicensePdfBuffer(params) {
       .fillAndStroke('#F4F4F5', '#D4D4D8');
 
     rows.forEach(([label, val], idx) => {
-      const y = boxY + 7 + idx * rowHeight;
+      const y = boxY + 8 + idx * rowHeight;
       if (idx > 0) {
         doc
           .moveTo(58, y - 4)
@@ -290,12 +346,12 @@ export function generateLicensePdfBuffer(params) {
           .lineWidth(0.5)
           .stroke();
       }
-      doc.fillColor('#52525B').font('Helvetica-Bold').fontSize(8).text(label, 60, y, { width: 135 });
+      doc.fillColor('#52525B').font(fontBold).fontSize(8).text(label, 60, y, { width: 135 });
       doc
         .fillColor('#09090B')
-        .font('Helvetica-Bold')
-        .fontSize(8.2)
-        .text(val, 198, y, { width: pageWidth - 156, ellipsis: true, lineBreak: false });
+        .font(fontBold)
+        .fontSize(8)
+        .text(val, 198, y, { width: pageWidth - 156, height: rowHeight - 4, ellipsis: true });
     });
 
     doc.y = boxY + tableHeight + 12;
@@ -303,9 +359,9 @@ export function generateLicensePdfBuffer(params) {
     // Preamble
     doc
       .fillColor('#27272A')
-      .font('Helvetica')
+      .font(fontRegular)
       .fontSize(8.5)
-      .text(toPdfSafeText(data.preamble), 50, doc.y, {
+      .text(fmt(data.preamble), 50, doc.y, {
         width: pageWidth,
         lineGap: 2,
       });
@@ -318,9 +374,9 @@ export function generateLicensePdfBuffer(params) {
       }
       doc
         .fillColor('#09090B')
-        .font('Helvetica-Bold')
+        .font(fontBold)
         .fontSize(9)
-        .text(toPdfSafeText(clause.title), 50, doc.y, { width: pageWidth });
+        .text(fmt(clause.title), 50, doc.y, { width: pageWidth });
       doc.moveDown(0.2);
 
       const lines = clause.body.split('\n');
@@ -331,9 +387,9 @@ export function generateLicensePdfBuffer(params) {
         const isBullet = line.trim().startsWith('•');
         doc
           .fillColor('#27272A')
-          .font('Helvetica')
+          .font(fontRegular)
           .fontSize(8.5)
-          .text(toPdfSafeText(line.replace(/^•\s*/, '- ')), isBullet ? 60 : 50, doc.y, {
+          .text(fmt(line.replace(/^•\s*/, '- ')), isBullet ? 60 : 50, doc.y, {
             width: isBullet ? pageWidth - 10 : pageWidth,
             lineGap: 1.8,
           });
@@ -356,7 +412,7 @@ export function generateLicensePdfBuffer(params) {
 
     doc
       .fillColor('#09090B')
-      .font('Helvetica-Bold')
+      .font(fontBold)
       .fontSize(9)
       .text('EXECUTION & SIGNATURES', 50, sigTop + 10);
 
@@ -365,7 +421,7 @@ export function generateLicensePdfBuffer(params) {
     const rightX = 50 + pageWidth / 2 + 14;
     const labelY = sigTop + 26;
 
-    doc.fillColor('#71717A').font('Helvetica-Bold').fontSize(8);
+    doc.fillColor('#71717A').font(fontBold).fontSize(8);
     doc.text('LICENSOR (Producer):', leftX, labelY);
     doc.text('LICENSEE (Artist / Purchaser):', rightX, labelY);
 
@@ -374,11 +430,10 @@ export function generateLicensePdfBuffer(params) {
       try {
         doc.image(SIGNATURE_PATH, leftX, labelY + 12, { height: 42 });
       } catch {
-        // Fallback to italic signature if image fails
-        doc.fillColor('#09090B').font('Helvetica-Oblique').fontSize(14).text('MIRAY', leftX, labelY + 24);
+        doc.fillColor('#09090B').font(fontItalic).fontSize(14).text('MIRAY', leftX, labelY + 24);
       }
     } else {
-      doc.fillColor('#09090B').font('Helvetica-Oblique').fontSize(14).text('MIRAY', leftX, labelY + 24);
+      doc.fillColor('#09090B').font(fontItalic).fontSize(14).text('MIRAY', leftX, labelY + 24);
     }
 
     // Signature lines
@@ -399,21 +454,21 @@ export function generateLicensePdfBuffer(params) {
     if (!data.isSample) {
       doc
         .fillColor('#09090B')
-        .font('Helvetica-Oblique')
-        .fontSize(11)
-        .text(toPdfSafeText(data.licenseeName), rightX + 4, lineY - 16, { width: colWidth - 18 });
+        .font(fontItalic)
+        .fontSize(10.5)
+        .text(fmt(data.licenseeName), rightX + 4, lineY - 18, { width: colWidth - 18, height: 16, ellipsis: true });
     }
 
-    doc.fillColor('#09090B').font('Helvetica-Bold').fontSize(8.5);
+    doc.fillColor('#09090B').font(fontBold).fontSize(8.5);
     doc.text('MIRAY - Producer', leftX, lineY + 6, { width: colWidth });
-    doc.text(`${toPdfSafeText(data.licenseeName)} - Artist`, rightX, lineY + 6, { width: colWidth });
+    doc.text(`${fmt(data.licenseeName)} - Artist`, rightX, lineY + 6, { width: colWidth });
 
-    doc.fillColor('#52525B').font('Helvetica').fontSize(8);
+    doc.fillColor('#52525B').font(fontRegular).fontSize(8);
     doc.text('Authorized Signing Officer', leftX, lineY + 18, { width: colWidth });
     doc.text('Authorized Signing Officer', rightX, lineY + 18, { width: colWidth });
-    doc.text(`Date: ${toPdfSafeText(data.effectiveDate)}`, leftX, lineY + 30, { width: colWidth });
+    doc.text(`Date: ${fmt(data.effectiveDate)}`, leftX, lineY + 30, { width: colWidth });
     doc.text(
-      `Date: ${data.isSample ? '______________, ' + new Date().getFullYear() : toPdfSafeText(data.effectiveDate)}`,
+      `Date: ${data.isSample ? '______________, ' + new Date().getFullYear() : fmt(data.effectiveDate)}`,
       rightX,
       lineY + 30,
       { width: colWidth }

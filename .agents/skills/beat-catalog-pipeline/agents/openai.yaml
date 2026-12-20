@@ -1,0 +1,4 @@
+interface:
+  display_name: "MIRAY · Каталог"
+  short_description: "Импорт битов, подготовка превью и версии мастеров"
+  default_prompt: "$beat-catalog-pipeline Проверь импорт каталога MIRAY и доступность превью без раскрытия мастеров."

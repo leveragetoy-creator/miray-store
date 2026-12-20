@@ -1,0 +1,4 @@
+interface:
+  display_name: "MIRAY · Витрина"
+  short_description: "Каталог, корзина и мобильные экраны оплаты"
+  default_prompt: "$beat-store-ui Проверь гостевую покупку в MIRAY с телефона и возврат после оплаты."

@@ -27,6 +27,7 @@ import {
   initStorage,
   isSupabaseEnabled,
   mutateStore,
+  readPrivateObject,
   readStore,
   resolveAuthConfig,
   sanitizeAdminAuthConfig,
@@ -36,6 +37,14 @@ import {
   sanitizePublicSettings,
   sanitizeUser,
 } from './storage.js';
+import { sanitizePublicExchangeMethods } from './exchange.js';
+import { createExchangeRouter } from './exchangeRoutes.js';
+import {
+  cleanupExpiredExclusiveReserves,
+  resumePendingDeliveryJobs,
+  setOrderEngineAdapters,
+} from './orderEngine.js';
+import { flushTelegramOutbox, notifyOwnerTelegram } from './telegramBot.js';
 import { buildContractData, generateLicensePdfBuffer } from './contracts.js';
 import { buildBespokeCoverSvg, slugifyBeatTitle } from './covers.js';
 import {
@@ -1213,11 +1222,11 @@ app.get('/api/auth/orders', requireUser, (req, res) => {
 
 // ==================== TEMPORARY SIGNED DOWNLOAD GATES ====================
 
-app.get('/api/downloads/signed', (req, res) => {
+app.get('/api/downloads/signed', async (req, res) => {
   const { orderId, itemIndex, file, exp, sig } = req.query || {};
   const expMs = Number(exp);
   if (!orderId || !file || !sig || !Number.isFinite(expMs) || Date.now() > expMs) {
-    return res.status(403).json({ error: 'Download link expired or invalid. Refresh your account page for a fresh link.' });
+    return res.status(403).json({ error: 'Download link expired or invalid. Restore access or refresh your order page for a fresh link.' });
   }
   const store = readStore();
   const idx = Number(itemIndex);
@@ -1226,13 +1235,86 @@ app.get('/api/downloads/signed', (req, res) => {
     return res.status(403).json({ error: 'Invalid download signature.' });
   }
   const order = store.orders.find((o) => o.id === String(orderId));
-  if (!order || (order.status !== 'paid' && order.status !== 'delivered')) {
+  const isPaid =
+    order &&
+    (order.paymentState === 'paid' || order.status === 'paid' || order.status === 'delivered');
+  if (!isPaid) {
     return res.status(403).json({ error: 'Order is not unlocked for downloads yet.' });
   }
   const item = Number.isInteger(idx) ? order.items?.[idx] : null;
   if (!item) {
     return res.status(404).json({ error: 'Order item not found.' });
   }
+
+  // Serve persisted personal PDF artifact from private storage (no second license generated!)
+  if (file === 'pdf') {
+    const job = (store.deliveryJobs || []).find((j) => j.orderId === order.id);
+    const jobItem = job?.items?.find((ji) => ji.lineId === item.lineId) || job?.items?.[idx];
+    const artifactKey = item.pdfArtifactKey || jobItem?.pdfArtifactKey;
+    const safeTitle = String(item.beatTitle || 'beat').replace(/[^a-z0-9]+/gi, '_');
+    const filename = `MIRAY_${order.orderCode}_${safeTitle}_${item.licenseKey}.pdf`;
+
+    if (artifactKey) {
+      const buf = await readPrivateObject(artifactKey);
+      if (buf) {
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+        return res.send(buf);
+      }
+    }
+
+    // Fallback for legacy pre-V3 orders without persisted PDF artifact
+    const license = item.termsSnapshot
+      ? { key: item.licenseKey, ...item.termsSnapshot, price: item.price }
+      : store.licenses.find((l) => l.key === item.licenseKey) || store.licenses[0];
+    const beat = store.beats.find((b) => b.id === item.beatId) || {
+      title: item.beatTitle,
+      bpm: 140,
+      musicalKey: 'N/A',
+      genre: 'Instrumental',
+    };
+    const pdfBuffer = await generateLicensePdfBuffer({
+      settings: sanitizePublicSettings(store.settings),
+      license,
+      beat,
+      order,
+      priceOverride: item.price,
+      isSample: false,
+    });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    return res.send(pdfBuffer);
+  }
+
+  // Strictly enforce item's purchased expectedFiles (never allow files outside purchased tier!)
+  const expectedFiles = Array.isArray(item.expectedFiles) ? item.expectedFiles : null;
+  if (expectedFiles && !expectedFiles.includes(String(file))) {
+    return res.status(403).json({ error: 'Requested file is not included in your purchased license tier.' });
+  }
+
+  // Prefer immutable snapshot fileVersion (preserves buyer's exact version even if catalog updates!)
+  const snapVer = item.fileVersions?.[String(file)];
+  if (snapVer?.ref) {
+    if (snapVer.isPrivateKey) {
+      const buf = await readPrivateObject(snapVer.ref);
+      if (!buf) {
+        return res.status(404).json({ error: 'Private master file unavailable. Contact support.' });
+      }
+      const ext = path.extname(snapVer.ref) || (file === 'mp3' ? '.mp3' : file === 'wav' ? '.wav' : '.zip');
+      const safeTitle = String(item.beatTitle || 'beat').replace(/[^a-z0-9]+/gi, '_');
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeTitle}_${file}${ext}"`);
+      return res.send(buf);
+    }
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.redirect(snapVer.ref);
+  }
+
   const dl = getUnlockedDownloadsForOrderItem(item, store.beats);
   const targetUrl =
     file === 'mp3' ? dl.mp3Url : file === 'wav' ? dl.wavUrl : file === 'stems' ? dl.stemsUrl : '';
@@ -1406,6 +1488,7 @@ app.get('/api/store', (req, res) => {
     contactsUnlocked: true,
     authProviders: sanitizePublicAuthProviders(store),
     paymentProviders: getConfiguredPaymentProviders(store),
+    exchangePayments: sanitizePublicExchangeMethods(store),
     licenses: store.licenses,
     beats: publicBeats,
     packs: publicPacks,
@@ -3798,6 +3881,20 @@ app.use((err, _req, res, _next) => {
 
 // ==================== SEO: ROBOTS.TXT & SITEMAP.XML ====================
 
+// ==================== EXCHANGERBOTALI PAYMENTS, TELEGRAM BOT & DELIVERY ====================
+
+app.use(
+  '/api',
+  createExchangeRouter({
+    requireAdmin,
+    extractAuthenticatedUser,
+    isValidAdminToken,
+    getRequestOrigin,
+    orderLimiter,
+    recoveryLimiter: emailCodeIpLimiter,
+  })
+);
+
 app.get('/robots.txt', (req, res) => {
   const siteUrl = resolveSiteUrl(req);
   res.setHeader('Content-Type', 'text/plain; charset=utf-8');
@@ -3889,10 +3986,16 @@ if (fs.existsSync(distDir)) {
       req.path === '/admin' ||
       req.path === '/checkout/success' ||
       req.path === '/checkout/cancel' ||
-      req.path === '/checkout/sandbox'
+      req.path === '/checkout/sandbox' ||
+      /^\/order\/[A-Za-z0-9-]+\/?$/i.test(req.path)
     ) {
       const html = injectSeoIntoHtml(template, { store, req, beat: null });
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      if (/^\/order\//i.test(req.path)) {
+        res.setHeader('Referrer-Policy', 'no-referrer');
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        res.setHeader('Cache-Control', 'private, no-store');
+      }
       return res.status(200).send(html);
     }
 
@@ -3984,8 +4087,35 @@ if (fs.existsSync(distDir)) {
   });
 }
 
+// Wire production email & personal MIRAY Telegram adapters into orderEngine
+setOrderEngineAdapters({
+  emailSender: sendStoreEmail,
+  telegramNotifier: (eventType, order, extra) => notifyOwnerTelegram(eventType, order, extra || {}, ''),
+});
+
+// Background maintenance: resume pending deliveries, flush Telegram outbox, release expired Exclusive reserves
+const exchangeMaintenanceTimer = setInterval(() => {
+  try {
+    const st = readStore();
+    if (cleanupExpiredExclusiveReserves(st)) {
+      mutateStore((s) => {
+        cleanupExpiredExclusiveReserves(s);
+        return s;
+      }, { syncRemote: false }).catch(() => {});
+    }
+    flushTelegramOutbox().catch(() => {});
+  } catch {
+    // non-fatal maintenance tick
+  }
+}, 60_000);
+if (typeof exchangeMaintenanceTimer.unref === 'function') exchangeMaintenanceTimer.unref();
+
 initStorage()
   .then((info) => {
+    // Recover any interrupted delivery jobs across restarts without creating duplicates
+    resumePendingDeliveryJobs().catch((err) => {
+      console.warn('[MIRAY DELIVERY] Startup recovery warning:', err?.message || err);
+    });
     app.listen(PORT, () => {
       console.log(
         `[MIRAY STORE API] Listening on http://localhost:${PORT} (storage: ${info.mode}, beats: ${info.beatsCount})`
