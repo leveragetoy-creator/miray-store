@@ -92,23 +92,81 @@ const ADMIN_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const MAX_ADMIN_SESSIONS = 100;
 const activeTokens = new Map();
 
+function getConfiguredOwnerUserId() {
+  return String(process.env.MIRAY_OWNER_USER_ID || '').trim();
+}
+
+function isVerifiedOwnerUser(user) {
+  const ownerId = getConfiguredOwnerUserId();
+  if (!ownerId || !user || !user.id) return false;
+  return safeEqualStrings(String(user.id), ownerId);
+}
+
+function sanitizeUserWithAccess(user) {
+  const base = sanitizeUser(user);
+  if (!base) return null;
+  return {
+    ...base,
+    isOwner: isVerifiedOwnerUser(user),
+  };
+}
+
 function isValidAdminToken(token) {
   if (!token) return false;
   const expiresAt = activeTokens.get(token);
-  if (!expiresAt) return false;
-  if (Date.now() > expiresAt) {
-    activeTokens.delete(token);
+  if (expiresAt) {
+    if (Date.now() > expiresAt) {
+      activeTokens.delete(token);
+      return false;
+    }
+    // Slide session TTL on active use
+    activeTokens.set(token, Date.now() + ADMIN_SESSION_TTL_MS);
+    return true;
+  }
+  // Also allow a verified server user session ONLY if user.id strictly matches MIRAY_OWNER_USER_ID
+  // and the session has not been revoked on logout. Checked LIVE on every request for instant revocation!
+  const store = readStore();
+  const decoded = verifyUserTokenPayload(token, store.authSecret);
+  if (!decoded?.uid) return false;
+  const user = (store.users || []).find((u) => u.id === decoded.uid);
+  if (!user) return false;
+  if (user.tokenRevokedBefore && Number(decoded.iat || 0) < Number(user.tokenRevokedBefore)) {
     return false;
   }
-  // Slide session TTL on active use
-  activeTokens.set(token, Date.now() + ADMIN_SESSION_TTL_MS);
-  return true;
+  return isVerifiedOwnerUser(user);
 }
 
 function hasValidAdminBearer(req) {
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  return Boolean(token && activeTokens.has(token) && Date.now() <= activeTokens.get(token));
+  return isValidAdminToken(token);
+}
+
+function verifyAdminCsrfOrigin(req) {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(String(req.method || 'GET').toUpperCase())) {
+    return true;
+  }
+  const rawOrigin = String(req.headers.origin || '').trim();
+  const rawReferer = String(req.headers.referer || '').trim();
+  const candidateRaw = rawOrigin || rawReferer;
+  if (!candidateRaw) {
+    // Non-browser API clients omit Origin/Referer; Bearer Authorization header is not sent ambiently by browsers
+    return true;
+  }
+  let candidateOrigin = '';
+  try {
+    candidateOrigin = new URL(candidateRaw).origin.toLowerCase();
+  } catch {
+    return false;
+  }
+  const expectedOrigin = getRequestOrigin(req).toLowerCase();
+  if (candidateOrigin === expectedOrigin) return true;
+  const extraAllowed = String(process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase().replace(/\/+$/, ''))
+    .filter(Boolean);
+  if (extraAllowed.includes(candidateOrigin)) return true;
+  return false;
 }
 
 app.use(securityHeadersMiddleware);
@@ -123,6 +181,7 @@ const apiGeneralLimiter = createRateLimiter({
   message: 'Too many API requests from your IP. Please wait a minute.',
   skip: (req) =>
     req.path === '/health' ||
+    req.path === '/telegram/miray-webhook' ||
     req.path.endsWith('/cover.svg') ||
     hasValidAdminBearer(req),
 });
@@ -222,11 +281,17 @@ const upload = multer({
 });
 
 function requireAdmin(req, res, next) {
+  if (!verifyAdminCsrfOrigin(req)) {
+    return res.status(403).json({ error: 'CSRF origin check failed.' });
+  }
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
   if (!isValidAdminToken(token)) {
     return res.status(401).json({ error: 'Unauthorized. Please log in to Admin Panel.' });
   }
+  req.adminAuth = activeTokens.has(token)
+    ? { mode: 'password', userId: null }
+    : { mode: 'owner_profile', userId: verifyUserToken(token, readStore().authSecret) };
   return next();
 }
 
@@ -339,7 +404,7 @@ function signUserToken(userId, secret) {
   return `${payload}.${sig}`;
 }
 
-function verifyUserToken(token, secret) {
+function verifyUserTokenPayload(token, secret) {
   if (!token || !token.includes('.')) return null;
   const [payload, sig] = token.split('.');
   const expectedSig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
@@ -350,19 +415,29 @@ function verifyUserToken(token, secret) {
   }
   try {
     const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    return decoded?.uid || null;
+    if (!decoded?.uid) return null;
+    return { uid: String(decoded.uid), iat: Number(decoded.iat) || 0 };
   } catch {
     return null;
   }
+}
+
+function verifyUserToken(token, secret) {
+  return verifyUserTokenPayload(token, secret)?.uid || null;
 }
 
 function extractAuthenticatedUser(req, store) {
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
   if (!token) return null;
-  const uid = verifyUserToken(token, store.authSecret);
-  if (!uid) return null;
-  return store.users.find((u) => u.id === uid) || null;
+  const decoded = verifyUserTokenPayload(token, store.authSecret);
+  if (!decoded?.uid) return null;
+  const user = (store.users || []).find((u) => u.id === decoded.uid) || null;
+  if (!user) return null;
+  if (user.tokenRevokedBefore && decoded.iat < Number(user.tokenRevokedBefore)) {
+    return null;
+  }
+  return user;
 }
 
 function requireUser(req, res, next) {
@@ -941,7 +1016,7 @@ app.post('/api/auth/register/verify-code', userAuthLimiter, async (req, res) => 
   const token = signUserToken(createdUser.id, authSecret);
   return res.status(201).json({
     token,
-    user: sanitizeUser(createdUser),
+    user: sanitizeUserWithAccess(createdUser),
   });
 });
 
@@ -959,7 +1034,7 @@ app.post('/api/auth/login', userAuthLimiter, async (req, res) => {
   const token = signUserToken(user.id, store.authSecret);
   return res.json({
     token,
-    user: sanitizeUser(user),
+    user: sanitizeUserWithAccess(user),
   });
 });
 
@@ -1036,7 +1111,7 @@ app.post('/api/auth/telegram', userAuthLimiter, async (req, res) => {
   });
 
   const token = signUserToken(targetUser.id, authSecret);
-  return res.json({ token, user: sanitizeUser(targetUser) });
+  return res.json({ token, user: sanitizeUserWithAccess(targetUser) });
 });
 
 function getRequestOrigin(req) {
@@ -1144,7 +1219,20 @@ app.get('/api/auth/instagram/callback', async (req, res) => {
 });
 
 app.get('/api/auth/me', requireUser, (req, res) => {
-  return res.json({ user: sanitizeUser(req.user) });
+  res.setHeader('Cache-Control', 'private, no-store');
+  return res.json({ user: sanitizeUserWithAccess(req.user) });
+});
+
+app.post('/api/auth/logout', requireUser, async (req, res) => {
+  const revokedAt = Date.now() + 1;
+  await mutateStore((store) => {
+    const u = store.users.find((x) => x.id === req.user.id);
+    if (u) {
+      u.tokenRevokedBefore = revokedAt;
+    }
+    return store;
+  });
+  return res.json({ ok: true });
 });
 
 app.patch('/api/auth/profile', requireUser, async (req, res) => {
@@ -1176,7 +1264,7 @@ app.patch('/api/auth/profile', requireUser, async (req, res) => {
   if (!updatedUser) {
     return res.status(404).json({ error: 'User not found.' });
   }
-  return res.json({ user: sanitizeUser(updatedUser) });
+  return res.json({ user: sanitizeUserWithAccess(updatedUser) });
 });
 
 app.post('/api/auth/favorites/merge', requireUser, async (req, res) => {
@@ -1401,8 +1489,12 @@ app.get('/api/orders/:orderId/contract/:itemIndex.pdf', pdfLimiter, async (req, 
   const guestToken = String(req.query.guestToken || '').trim();
   const authedUser = !isAdmin && bearerToken
     ? (() => {
-        const uid = verifyUserToken(bearerToken, store.authSecret);
-        return uid ? store.users.find((u) => u.id === uid) || null : null;
+        const dec = verifyUserTokenPayload(bearerToken, store.authSecret);
+        if (!dec?.uid) return null;
+        const u = store.users.find((x) => x.id === dec.uid) || null;
+        if (!u) return null;
+        if (u.tokenRevokedBefore && dec.iat < Number(u.tokenRevokedBefore)) return null;
+        return u;
       })()
     : null;
 
@@ -2474,6 +2566,29 @@ app.post('/api/admin/logout', (req, res) => {
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
   if (token) activeTokens.delete(token);
   res.json({ ok: true });
+});
+
+app.post('/api/admin/reauth', adminLoginLimiter, requireAdmin, async (req, res) => {
+  const { password = '' } = req.body || {};
+  const candidate = String(password || '').slice(0, 128);
+  if (!candidate) {
+    return res.status(400).json({ error: 'Password is required for re-verification.' });
+  }
+  const store = readStore();
+  const expectedAdminPw = String(process.env.ADMIN_PASSWORD || store.settings.adminPassword || '');
+  let verified = Boolean(expectedAdminPw && safeEqualStrings(candidate, expectedAdminPw));
+
+  if (!verified && req.adminAuth?.mode === 'owner_profile' && req.adminAuth.userId) {
+    const ownerUser = (store.users || []).find((u) => u.id === req.adminAuth.userId);
+    if (ownerUser?.passwordHash) {
+      verified = await verifyPassword(candidate, ownerUser.passwordHash);
+    }
+  }
+
+  if (!verified) {
+    return res.status(401).json({ error: 'Re-verification failed. Invalid password.' });
+  }
+  return res.json({ ok: true, reverifiedAt: new Date().toISOString() });
 });
 
 app.get('/api/admin/overview', requireAdmin, (req, res) => {

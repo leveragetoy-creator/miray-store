@@ -4,6 +4,7 @@ import {
   getUserToken,
   loginUser,
   loginWithTelegramOAuth,
+  logoutUserApi,
   mergeFavoritesApi,
   requestEmailRegisterCode,
   setUserToken,
@@ -259,6 +260,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const logout = useCallback(() => {
+    void logoutUserApi();
     setUserToken(null);
     setUser(null);
     pendingActionRef.current = null;

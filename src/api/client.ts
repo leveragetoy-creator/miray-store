@@ -76,8 +76,29 @@ async function handleJson<T>(res: Response): Promise<T> {
 }
 
 function adminAuthHeaders(extra: Record<string, string> = {}): Record<string, string> {
-  const token = getAdminToken();
+  const token = getAdminToken() || getUserToken();
   return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
+}
+
+export async function logoutUserApi(): Promise<void> {
+  const token = getUserToken();
+  if (token) {
+    await fetch('/api/auth/logout', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    }).catch(() => {});
+  }
+  setUserToken(null);
+  setAdminToken(null);
+}
+
+export async function reauthAdminApi(password: string): Promise<{ ok: boolean; reverifiedAt: string }> {
+  const res = await fetch('/api/admin/reauth', {
+    method: 'POST',
+    headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ password }),
+  });
+  return handleJson<{ ok: boolean; reverifiedAt: string }>(res);
 }
 
 function userAuthHeaders(extra: Record<string, string> = {}): Record<string, string> {

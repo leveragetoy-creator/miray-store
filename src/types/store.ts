@@ -58,6 +58,7 @@ export interface User {
   socialHandle: string;
   provider?: 'email' | 'telegram' | 'instagram';
   emailVerified?: boolean;
+  isOwner?: boolean;
   favoriteBeatIds?: string[];
   createdAt: string;
 }

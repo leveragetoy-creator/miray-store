@@ -1236,6 +1236,7 @@ const BeatStoreApp: React.FC = () => {
         onClose={() => setAccountModalOpen(false)}
         onSignOut={logout}
         onOpenLicenseModal={(b) => openLicenseModal(b)}
+        onOpenStudio={() => navigate('/admin')}
       />
 
       <StickyPlayer

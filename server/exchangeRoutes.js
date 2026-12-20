@@ -381,18 +381,49 @@ export function createExchangeRouter({
   // ==================== PERSONAL MIRAY TELEGRAM BOT WEBHOOK ====================
 
   router.post('/telegram/miray-webhook', async (req, res) => {
+    const startedAt = Date.now();
     const store = readStore();
+    const hasSecretHeader = Boolean(req.headers['x-telegram-bot-api-secret-token']);
     if (!verifyTelegramWebhookSecret(req, store)) {
+      console.warn(
+        `[MIRAY TG WEBHOOK] stage=secret_rejected status=401 hasHeader=${hasSecretHeader} ms=${Date.now() - startedAt}`
+      );
       return res.status(401).json({ ok: false });
     }
+    const body = req.body || {};
+    const updateType = body.callback_query
+      ? 'callback_query'
+      : body.message
+      ? 'message'
+      : 'other';
+    const updateId = Number.isInteger(Number(body.update_id)) ? Number(body.update_id) : 'invalid';
     try {
-      await handleTelegramWebhookUpdate(req.body || {}, {
+      const outcome = await handleTelegramWebhookUpdate(body, {
         siteUrl: getRequestOrigin(req),
       });
+      const label = outcome?.deduplicated
+        ? 'deduplicated'
+        : outcome?.unauthorized
+        ? 'unauthorized'
+        : outcome?.stale
+        ? `stale:${outcome.reason || 'version'}`
+        : outcome?.retryable
+        ? `retryable:${outcome.action || 'unknown'}`
+        : outcome?.action || outcome?.mode || outcome?.command || (outcome?.ignored ? `ignored:${outcome.reason || 'other'}` : 'ok');
+      console.log(
+        `[MIRAY TG WEBHOOK] stage=completed type=${updateType} updateId=${updateId} outcome=${label} ms=${Date.now() - startedAt}`
+      );
+      if (outcome?.retryable) {
+        // Return 500 so Telegram retries transient send failure instead of silently losing the event
+        return res.status(500).json({ ok: false });
+      }
       return res.status(200).json({ ok: true });
-    } catch {
-      // Never leak stack traces, tokens, or PII in webhook responses
-      return res.status(200).json({ ok: true });
+    } catch (err) {
+      // Never leak stack traces, tokens, or PII in webhook responses or logs
+      console.error(
+        `[MIRAY TG WEBHOOK] stage=exception type=${updateType} updateId=${updateId} errName=${err?.name || 'Error'} ms=${Date.now() - startedAt}`
+      );
+      return res.status(500).json({ ok: false });
     }
   });
 
@@ -642,11 +673,17 @@ export function createExchangeRouter({
             webhookHost = 'invalid';
           }
         }
+        const allowedUpdates = Array.isArray(whJson.result.allowed_updates)
+          ? whJson.result.allowed_updates
+          : null;
         out.webhookInfo = {
           isSet: Boolean(whJson.result.url),
           host: webhookHost,
           path: webhookPath,
           pendingUpdateCount: Number(whJson.result.pending_update_count) || 0,
+          allowedUpdates,
+          includesMessage: allowedUpdates === null || allowedUpdates.includes('message'),
+          includesCallbackQuery: allowedUpdates === null || allowedUpdates.includes('callback_query'),
           lastErrorDate: whJson.result.last_error_date || null,
           lastErrorMessage: whJson.result.last_error_message || null,
         };
