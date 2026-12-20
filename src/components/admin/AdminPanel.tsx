@@ -26,9 +26,11 @@ import {
   deleteBeat,
   fetchAdminOverview,
   getAdminToken,
+  getUserToken,
   setFeaturedBeatApi,
   updateBeat,
 } from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
 import type { AdminOverviewData, AnalyticsRange, Beat } from '../../types/store';
 import { formatDuration } from '../../utils/audioPeaks';
 import { formatMoney } from '../../utils/cartDeals';
@@ -48,7 +50,9 @@ interface AdminPanelProps {
 }
 
 export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
+  const { user, logout: logoutProfile } = useAuth();
   const [token, setToken] = useState<string | null>(() => getAdminToken());
+  const [profileOwnerVerified, setProfileOwnerVerified] = useState(false);
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -70,25 +74,32 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
 
   const loadOverview = useCallback(
     async (rangeOverride?: AnalyticsRange) => {
-      if (!getAdminToken()) return;
+      if (!getAdminToken() && !(user?.isOwner === true && getUserToken())) return;
       setLoading(true);
       try {
         const data = await fetchAdminOverview(rangeOverride || analyticsRange);
         setOverview(data);
+        if (!getAdminToken() && user?.isOwner === true) {
+          setProfileOwnerVerified(true);
+        }
       } catch {
         setToken(null);
+        setProfileOwnerVerified(false);
       } finally {
         setLoading(false);
       }
     },
-    [analyticsRange]
+    [analyticsRange, user?.isOwner]
   );
 
   useEffect(() => {
-    if (token) {
+    if (token || (user?.isOwner === true && getUserToken())) {
       loadOverview();
+    } else {
+      setProfileOwnerVerified(false);
+      setOverview(null);
     }
-  }, [token, loadOverview]);
+  }, [token, user?.isOwner, loadOverview]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -104,7 +115,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
 
   const handleLogout = async () => {
     await adminLogout();
+    if (!token && profileOwnerVerified) {
+      logoutProfile();
+    }
     setToken(null);
+    setProfileOwnerVerified(false);
     setOverview(null);
   };
 
@@ -184,7 +199,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
     onStoreUpdated();
   };
 
-  if (!token) {
+  if (!token && !profileOwnerVerified) {
     return (
       <div className="mx-auto max-w-md px-4 py-20">
         <div className="rounded-3xl border border-white/10 bg-[#101014] p-8 shadow-2xl">

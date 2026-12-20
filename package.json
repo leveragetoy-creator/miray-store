@@ -18,7 +18,8 @@
     "test:i18n": "node scripts/check-i18n.mjs",
     "test:deals": "node scripts/test-cart-deals.mjs",
     "test:order-e2e": "node scripts/test-order-verify-e2e.mjs",
-    "test:verify-all": "npm run typecheck && npm run test:i18n && npm run test:deals && node scripts/test-exchange-payments.mjs && node scripts/test-full-acceptance.mjs && npm run test:order-e2e"
+    "test:owner-tg": "node scripts/test-owner-and-tg-callbacks.mjs",
+    "test:verify-all": "npm run typecheck && npm run test:i18n && npm run test:deals && node scripts/test-exchange-payments.mjs && node scripts/test-full-acceptance.mjs && npm run test:order-e2e && npm run test:owner-tg"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.1",

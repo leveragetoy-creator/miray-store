@@ -19,11 +19,14 @@ import { mutateStore, readStore, resolveTelegramOrdersConfig } from './storage.j
 // Pluggable Telegram Bot API transport (real fetch in prod, mockable in automated tests)
 let telegramTransport = null;
 
+// Prevents concurrent duplicate execution of the exact same update_id while allowing retry on transient failure
+const inFlightUpdateIds = new Set();
+
 export function setTelegramTransport(fn) {
   telegramTransport = fn;
 }
 
-async function callTelegramApi(botToken, method, body) {
+async function callTelegramApi(botToken, method, body, timeoutMs = 12000) {
   if (telegramTransport) {
     return telegramTransport(method, body, botToken);
   }
@@ -31,7 +34,7 @@ async function callTelegramApi(botToken, method, body) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(12000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.ok) {
@@ -391,9 +394,24 @@ async function refreshCardMessage(cfg, order, siteUrl, messageId) {
   }).catch(() => {});
 }
 
+async function markUpdateProcessed(updateId) {
+  await mutateStore((s) => {
+    if (!s.telegramState) {
+      s.telegramState = { processedUpdateIds: [], actions: {}, pendingPrompts: {}, outbox: [] };
+    }
+    const list = s.telegramState.processedUpdateIds || [];
+    if (!list.includes(updateId)) {
+      list.push(updateId);
+      s.telegramState.processedUpdateIds = list.slice(-1000);
+    }
+    return s;
+  });
+}
+
 /**
  * Main Telegram Webhook update processor.
- * Enforces owner authorization, update_id deduplication, opaque action validation,
+ * Enforces owner authorization, immediate answerCallbackQuery BEFORE slow I/O,
+ * safe deduplication without losing failed deliveries, opaque action validation,
  * version checking, parallel prompt isolation, and two-step final confirmation.
  */
 export async function handleTelegramWebhookUpdate(update, { siteUrl = '' } = {}) {
@@ -408,21 +426,8 @@ export async function handleTelegramWebhookUpdate(update, { siteUrl = '' } = {})
     return { ok: false, ignored: true, reason: 'invalid_update_id' };
   }
 
-  // Durable update_id deduplication
-  let alreadyProcessed = false;
-  await mutateStore((s) => {
-    const list = s.telegramState?.processedUpdateIds || [];
-    if (list.includes(updateId)) {
-      alreadyProcessed = true;
-      return s;
-    }
-    list.push(updateId);
-    s.telegramState.processedUpdateIds = list.slice(-1000);
-    return s;
-  });
-  if (alreadyProcessed) {
-    return { ok: true, deduplicated: true };
-  }
+  const alreadyRecorded = (store.telegramState?.processedUpdateIds || []).includes(updateId);
+  const isDuplicate = alreadyRecorded || inFlightUpdateIds.has(updateId);
 
   // ==================== 1. CALLBACK QUERIES ====================
   if (update.callback_query) {
@@ -434,169 +439,236 @@ export async function handleTelegramWebhookUpdate(update, { siteUrl = '' } = {})
 
     if (!isAuthorizedOwnerEvent(fromId, chatId, chatType, cfg)) {
       // Unauthorized user or group chat: zero disclosure, no state change!
+      await markUpdateProcessed(updateId);
       return { ok: false, unauthorized: true };
     }
 
-    const answerCb = (text = '') =>
-      callTelegramApi(cfg.botToken, 'answerCallbackQuery', {
-        callback_query_id: cq.id,
-        text: String(text || '').slice(0, 180),
-      }).catch(() => {});
+    // Short bounded timeout so answerCallbackQuery never stalls the webhook
+    const answerCb = (text = '', showAlert = false) =>
+      callTelegramApi(
+        cfg.botToken,
+        'answerCallbackQuery',
+        {
+          callback_query_id: cq.id,
+          text: String(text || '').slice(0, 180),
+          ...(showAlert ? { show_alert: true } : {}),
+        },
+        5000
+      ).catch(() => {});
+
+    // On duplicate retry, STILL answer callback query so Telegram clears the loading spinner!
+    if (isDuplicate) {
+      await answerCb('Запрос уже обработан');
+      return { ok: true, deduplicated: true };
+    }
 
     const actionKey = String(cq.data || '');
     const currentStore = readStore();
     const act = currentStore.telegramState?.actions?.[actionKey];
-    if (!act || Date.now() > Number(act.expiresAt || 0) || Number(act.ownerId) !== cfg.ownerId || Number(act.chatId) !== cfg.ownerChatId) {
-      await answerCb('Кнопка устарела. Откройте актуальный список заказов.');
-      return { ok: true, stale: true };
+    if (
+      !act ||
+      Date.now() > Number(act.expiresAt || 0) ||
+      Number(act.ownerId) !== cfg.ownerId ||
+      Number(act.chatId) !== cfg.ownerChatId
+    ) {
+      await answerCb('Кнопка устарела. Откройте актуальный список через /orders.', true);
+      await markUpdateProcessed(updateId);
+      return { ok: true, stale: true, reason: 'expired_or_missing_action' };
     }
 
     const order = currentStore.orders.find((o) => o.id === act.orderId);
     if (!order) {
-      await answerCb('Заказ не найден.');
-      return { ok: true, stale: true };
+      await answerCb('Заказ не найден.', true);
+      await markUpdateProcessed(updateId);
+      return { ok: true, stale: true, reason: 'order_not_found' };
     }
 
-    // Read-only actions don't require matching version, mutating actions DO!
-    if (act.action === 'exchanger_text') {
-      await answerCb('Данные для обменника отправлены');
-      const copyText = formatExchangerCopyText(order);
-      await callTelegramApi(cfg.botToken, 'sendMessage', {
-        chat_id: cfg.ownerChatId,
-        text: `<b>Данные для ExchangerBotAli (${escapeHtml(order.orderCode)}):</b>\n\n<pre>${escapeHtml(copyText)}</pre>`,
-        parse_mode: 'HTML',
-        disable_web_page_preview: true,
-      });
-      return { ok: true, action: 'exchanger_text' };
-    }
-
-    if (act.action === 'back_to_card') {
-      await answerCb('Возврат к карточке заказа');
-      await refreshCardMessage(cfg, order, siteUrl, msgId);
-      return { ok: true, action: 'back_to_card' };
-    }
-
-    // Version check for all state-changing actions!
-    if (Number(order.version) !== Number(act.orderVersion)) {
-      await answerCb('Статус заказа уже изменился — обновил карточку.');
-      await refreshCardMessage(cfg, order, siteUrl, msgId);
-      return { ok: true, stale: true, refreshed: true };
-    }
-
-    if (act.action === 'hold' || act.action === 'resume') {
-      const res = await transitionOrderByOwner({
-        orderId: order.id,
-        action: act.action,
-        expectedVersion: act.orderVersion,
-        actor: `tg:${cfg.ownerId}`,
-        channel: 'owner_telegram',
-      });
-      await answerCb(res.ok ? (act.action === 'hold' ? 'Поставлен на холд' : 'Проверка возобновлена') : res.error);
-      await refreshCardMessage(cfg, res.order || order, siteUrl, msgId);
-      return { ok: res.ok, action: act.action };
-    }
-
-    if (act.action === 'retry_delivery') {
-      await answerCb('Запускаю повтор выдачи...');
-      const job = (currentStore.deliveryJobs || []).find((j) => j.orderId === order.id);
-      if (job) {
-        await processDeliveryJob(job.id, { siteUrl });
-      }
-      await refreshCardMessage(cfg, readStore().orders.find((o) => o.id === order.id) || order, siteUrl, msgId);
-      return { ok: true, action: 'retry_delivery' };
-    }
-
-    if (act.action === 'resend_email') {
-      await answerCb('Отправляю письмо повторно...');
-      await dispatchDeliveryEmail(order.id, {
-        siteUrl,
-        isResend: true,
-        actor: `tg:${cfg.ownerId}`,
-      });
-      await refreshCardMessage(cfg, readStore().orders.find((o) => o.id === order.id) || order, siteUrl, msgId);
-      return { ok: true, action: 'resend_email' };
-    }
-
-    // Prompts that bind owner's text reply to THIS exact order & prompt message ID
-    if (['prompt_link', 'prompt_confirm', 'prompt_info', 'prompt_reject'].includes(act.action)) {
-      const promptMap = {
-        prompt_link: `🔗 Ответьте на это сообщение проверенной HTTPS-ссылкой оплаты для заказа <b>${escapeHtml(order.orderCode)}</b> (${escapeHtml(formatMoneyCents(order.totalCents, order.currency))}, ${escapeHtml(order.paymentMethod)}):`,
-        prompt_confirm: [
-          `🔍 <b>Сверка оплаты по заказу ${escapeHtml(order.orderCode)}</b>`,
-          `Сумма до комиссии: <b>${escapeHtml(formatMoneyCents(order.totalCents, order.currency))}</b> · Метод: <b>${escapeHtml(order.paymentMethod)}</b>`,
-          order.payerSubmission?.claimedTxId
-            ? `ID со слов покупателя: <code>${escapeHtml(order.payerSubmission.claimedTxId)}</code>`
-            : 'Покупатель не указал ID транзакции.',
-          '',
-          'Ответьте на это сообщение <b>проверенным уникальным ID транзакции или операции обменника</b> (номер общего вывода не подходит).',
-        ].join('\n'),
-        prompt_info: `❓ Ответьте на это сообщение текстом запроса уточнения для покупателя по заказу <b>${escapeHtml(order.orderCode)}</b>:`,
-        prompt_reject: `❌ Ответьте на это сообщение причиной отклонения заказа <b>${escapeHtml(order.orderCode)}</b>:`,
-      };
-
-      await answerCb('Жду ответ на сообщение');
-      const sent = await callTelegramApi(cfg.botToken, 'sendMessage', {
-        chat_id: cfg.ownerChatId,
-        text: promptMap[act.action],
-        parse_mode: 'HTML',
-        disable_web_page_preview: true,
-        reply_markup: { force_reply: true, selective: true },
-      });
-
-      if (sent?.message_id) {
-        await mutateStore((s) => {
-          s.telegramState.pendingPrompts[String(sent.message_id)] = {
-            promptMessageId: sent.message_id,
-            cardMessageId: msgId,
-            orderId: order.id,
-            orderCode: order.orderCode,
-            orderVersion: order.version,
-            mode: act.action,
-            createdAt: Date.now(),
-          };
-          return s;
-        });
-      }
-      return { ok: true, action: act.action, promptMessageId: sent?.message_id || null };
-    }
-
-    // FINAL STEP: "Подтвердить и выдать" (explicitly bound to reviewed summary & verifiedPaymentId)
-    if (act.action === 'final_confirm_deliver') {
-      const payload = act.payload || {};
-      await answerCb('Подтверждаю оплату и запускаю выдачу...');
-      const confirmRes = await confirmOrderPaymentByOwner({
-        orderId: order.id,
-        expectedVersion: act.orderVersion,
-        channel: 'owner_telegram',
-        actorId: `tg:${cfg.ownerId}`,
-        source: payload.source || normalizePaymentSource(order.paymentMethod),
-        verifiedPaymentId: payload.verifiedPaymentId || '',
-        grossCents: payload.grossCents ?? order.totalCents,
-        currency: payload.currency || order.currency,
-        autoRunDelivery: true,
-        siteUrl,
-      });
-
-      if (!confirmRes.ok) {
+    inFlightUpdateIds.add(updateId);
+    try {
+      // Read-only actions don't require matching version, mutating actions DO!
+      if (act.action === 'exchanger_text') {
+        await answerCb('Отправляю данные для обменника...');
+        const copyText = formatExchangerCopyText(order);
         await callTelegramApi(cfg.botToken, 'sendMessage', {
           chat_id: cfg.ownerChatId,
-          text: `⚠️ <b>Не удалось подтвердить ${escapeHtml(order.orderCode)}:</b>\n${escapeHtml(confirmRes.error || 'Ошибка')}`,
+          text: `<b>Данные для ExchangerBotAli (${escapeHtml(order.orderCode)}):</b>\n\n<pre>${escapeHtml(copyText)}</pre>`,
           parse_mode: 'HTML',
           disable_web_page_preview: true,
-        }).catch(() => {});
-        await refreshCardMessage(cfg, confirmRes.order || order, siteUrl, msgId);
-        return { ok: false, error: confirmRes.error, code: confirmRes.code };
+        });
+        await markUpdateProcessed(updateId);
+        return { ok: true, action: 'exchanger_text' };
       }
 
-      await refreshCardMessage(cfg, confirmRes.order, siteUrl, msgId);
-      return { ok: true, action: 'final_confirm_deliver', deduplicated: Boolean(confirmRes.deduplicated) };
-    }
+      if (act.action === 'back_to_card') {
+        await answerCb('Возврат к карточке заказа');
+        await refreshCardMessage(cfg, order, siteUrl, msgId);
+        await markUpdateProcessed(updateId);
+        return { ok: true, action: 'back_to_card' };
+      }
 
-    await answerCb('Неизвестное действие');
-    return { ok: false, reason: 'unknown_action' };
+      // Version check for all state-changing actions!
+      if (Number(order.version) !== Number(act.orderVersion)) {
+        await answerCb('Статус заказа уже изменился — обновляю карточку.');
+        await refreshCardMessage(cfg, order, siteUrl, msgId);
+        await markUpdateProcessed(updateId);
+        return { ok: true, stale: true, refreshed: true };
+      }
+
+      if (act.action === 'hold' || act.action === 'resume') {
+        // Answer callback IMMEDIATELY before DB mutation & card edit
+        await answerCb(act.action === 'hold' ? 'Ставлю на холд...' : 'Возобновляю проверку...');
+        const res = await transitionOrderByOwner({
+          orderId: order.id,
+          action: act.action,
+          expectedVersion: act.orderVersion,
+          actor: `tg:${cfg.ownerId}`,
+          channel: 'owner_telegram',
+        });
+        await markUpdateProcessed(updateId);
+        await refreshCardMessage(cfg, res.order || order, siteUrl, msgId);
+        return { ok: res.ok, action: act.action };
+      }
+
+      if (act.action === 'retry_delivery') {
+        await answerCb('Запускаю повтор выдачи...');
+        await markUpdateProcessed(updateId);
+        const job = (currentStore.deliveryJobs || []).find((j) => j.orderId === order.id);
+        if (job) {
+          await processDeliveryJob(job.id, { siteUrl });
+        }
+        await refreshCardMessage(cfg, readStore().orders.find((o) => o.id === order.id) || order, siteUrl, msgId);
+        return { ok: true, action: 'retry_delivery' };
+      }
+
+      if (act.action === 'resend_email') {
+        await answerCb('Отправляю письмо повторно...');
+        await markUpdateProcessed(updateId);
+        await dispatchDeliveryEmail(order.id, {
+          siteUrl,
+          isResend: true,
+          actor: `tg:${cfg.ownerId}`,
+        });
+        await refreshCardMessage(cfg, readStore().orders.find((o) => o.id === order.id) || order, siteUrl, msgId);
+        return { ok: true, action: 'resend_email' };
+      }
+
+      // Prompts that bind owner's text reply to THIS exact order & prompt message ID
+      if (['prompt_link', 'prompt_confirm', 'prompt_info', 'prompt_reject'].includes(act.action)) {
+        const methodHint =
+          order.paymentMethod === 'paypal'
+            ? 'PayPal (https://www.paypal.com/ncp/payment/...)'
+            : order.paymentMethod === 'stripe'
+            ? 'Stripe (https://buy.stripe.com/...)'
+            : 'Stripe (https://buy.stripe.com/...) или PayPal (https://www.paypal.com/ncp/payment/...)';
+        const promptMap = {
+          prompt_link: [
+            `🔗 <b>Добавить ссылку для заказа ${escapeHtml(order.orderCode)}</b>`,
+            `Сумма: <b>${escapeHtml(formatMoneyCents(order.totalCents, order.currency))}</b>`,
+            '',
+            `Ответьте на это сообщение проверенной HTTPS-ссылкой оплаты ${escapeHtml(methodHint)}.`,
+            '<i>Добавление ссылки НЕ подтверждает оплату и НЕ открывает файлы.</i>',
+          ].join('\n'),
+          prompt_confirm: [
+            `🔍 <b>Сверка оплаты по заказу ${escapeHtml(order.orderCode)}</b>`,
+            `Сумма до комиссии: <b>${escapeHtml(formatMoneyCents(order.totalCents, order.currency))}</b> · Метод: <b>${escapeHtml(order.paymentMethod)}</b>`,
+            order.payerSubmission?.claimedTxId
+              ? `ID со слов покупателя: <code>${escapeHtml(order.payerSubmission.claimedTxId)}</code>`
+              : 'Покупатель не указал ID транзакции.',
+            '',
+            'Ответьте на это сообщение <b>проверенным уникальным ID транзакции или операции обменника</b> (номер общего вывода не подходит).',
+          ].join('\n'),
+          prompt_info: `❓ Ответьте на это сообщение текстом запроса уточнения для покупателя по заказу <b>${escapeHtml(order.orderCode)}</b>:`,
+          prompt_reject: `❌ Ответьте на это сообщение причиной отклонения заказа <b>${escapeHtml(order.orderCode)}</b>:`,
+        };
+
+        // ALWAYS answer callback query FIRST before sending prompt & writing store!
+        await answerCb(`Жду ввод по заказу ${order.orderCode}`);
+        const sent = await callTelegramApi(cfg.botToken, 'sendMessage', {
+          chat_id: cfg.ownerChatId,
+          text: promptMap[act.action],
+          parse_mode: 'HTML',
+          disable_web_page_preview: true,
+          reply_markup: { force_reply: true, selective: true },
+        });
+
+        if (sent?.message_id) {
+          await mutateStore((s) => {
+            if (!s.telegramState) {
+              s.telegramState = { processedUpdateIds: [], actions: {}, pendingPrompts: {}, outbox: [] };
+            }
+            s.telegramState.pendingPrompts[String(sent.message_id)] = {
+              promptMessageId: sent.message_id,
+              cardMessageId: msgId,
+              orderId: order.id,
+              orderCode: order.orderCode,
+              orderVersion: order.version,
+              mode: act.action,
+              createdAt: Date.now(),
+            };
+            const list = s.telegramState.processedUpdateIds || [];
+            if (!list.includes(updateId)) {
+              list.push(updateId);
+              s.telegramState.processedUpdateIds = list.slice(-1000);
+            }
+            return s;
+          });
+        } else {
+          await markUpdateProcessed(updateId);
+        }
+        return { ok: true, action: act.action, promptMessageId: sent?.message_id || null };
+      }
+
+      // FINAL STEP: "Подтвердить и выдать" (explicitly bound to reviewed summary & verifiedPaymentId)
+      if (act.action === 'final_confirm_deliver') {
+        const payload = act.payload || {};
+        await answerCb('Подтверждаю оплату и запускаю выдачу...');
+        const confirmRes = await confirmOrderPaymentByOwner({
+          orderId: order.id,
+          expectedVersion: act.orderVersion,
+          channel: 'owner_telegram',
+          actorId: `tg:${cfg.ownerId}`,
+          source: payload.source || normalizePaymentSource(order.paymentMethod),
+          verifiedPaymentId: payload.verifiedPaymentId || '',
+          grossCents: payload.grossCents ?? order.totalCents,
+          currency: payload.currency || order.currency,
+          autoRunDelivery: true,
+          siteUrl,
+        });
+        await markUpdateProcessed(updateId);
+
+        if (!confirmRes.ok) {
+          await callTelegramApi(cfg.botToken, 'sendMessage', {
+            chat_id: cfg.ownerChatId,
+            text: `⚠️ <b>Не удалось подтвердить ${escapeHtml(order.orderCode)}:</b>\n${escapeHtml(confirmRes.error || 'Ошибка')}`,
+            parse_mode: 'HTML',
+            disable_web_page_preview: true,
+          }).catch(() => {});
+          await refreshCardMessage(cfg, confirmRes.order || order, siteUrl, msgId);
+          return { ok: false, error: confirmRes.error, code: confirmRes.code };
+        }
+
+        await refreshCardMessage(cfg, confirmRes.order, siteUrl, msgId);
+        return { ok: true, action: 'final_confirm_deliver', deduplicated: Boolean(confirmRes.deduplicated) };
+      }
+
+      await answerCb('Неизвестное действие');
+      await markUpdateProcessed(updateId);
+      return { ok: false, reason: 'unknown_action' };
+    } catch (err) {
+      // Do NOT mark update_id as processed on retryable send/downstream failure so the event is never lost!
+      console.error(
+        `[MIRAY TG CALLBACK] stage=error updateId=${updateId} action=${act.action} errName=${err?.name || 'Error'}`
+      );
+      return { ok: false, retryable: true, action: act.action, error: err?.name || 'Error' };
+    } finally {
+      inFlightUpdateIds.delete(updateId);
+    }
   }
 
   // ==================== 2. TEXT MESSAGES & COMMANDS ====================
+  if (isDuplicate) {
+    return { ok: true, deduplicated: true };
+  }
   if (update.message) {
     const msg = update.message;
     const fromId = msg.from?.id;
@@ -604,8 +676,12 @@ export async function handleTelegramWebhookUpdate(update, { siteUrl = '' } = {})
     const chatType = msg.chat?.type;
 
     if (!isAuthorizedOwnerEvent(fromId, chatId, chatType, cfg)) {
+      await markUpdateProcessed(updateId);
       return { ok: false, unauthorized: true };
     }
+    inFlightUpdateIds.add(updateId);
+    await markUpdateProcessed(updateId);
+    try {
 
     const text = String(msg.text || '').trim();
 
@@ -833,6 +909,9 @@ export async function handleTelegramWebhookUpdate(update, { siteUrl = '' } = {})
         confirmCallbackData: confirmKey,
         summaryMessageId: sentSummary?.message_id || null,
       };
+    }
+    } finally {
+      inFlightUpdateIds.delete(updateId);
     }
   }
 
