@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
-import { Crop, Download, ImagePlus, Music2, Upload, X } from 'lucide-react';
-import { createBeat, updateBeat } from '../../api/client';
-import type { Beat, BeatStatus, LicenseTier } from '../../types/store';
+import React, { useRef, useState } from 'react';
+import { Crop, Download, ImagePlus, Music2, Pause, Play, Sparkles, Upload, X, Zap } from 'lucide-react';
+import { createBeat, suggestBeatDrop, updateBeat } from '../../api/client';
+import type { Beat, BeatMarker, BeatMarkerType, BeatStatus, LicenseTier } from '../../types/store';
 import { extractAudioPeaks, formatDuration, generateFallbackWaveform } from '../../utils/audioPeaks';
 import { GENRES, MUSICAL_KEYS, parseBeatFilename } from '../../utils/beatFilenameParser';
+import { INSTRUMENTS_CATALOG, MOODS_CATALOG, TYPE_BEAT_PRESETS } from '../../utils/taxonomy';
 import { WaveformCanvas } from '../WaveformCanvas';
 import { CoverCropModal } from './CoverCropModal';
 
@@ -30,8 +31,30 @@ export const BeatFormModal: React.FC<BeatFormModalProps> = ({
   const [bpm, setBpm] = useState(String(beat?.bpm || 140));
   const [musicalKey, setMusicalKey] = useState(beat?.musicalKey || 'C Min');
   const [genre, setGenre] = useState(beat?.genre || 'Dark Trap');
+  const [secondaryGenresText, setSecondaryGenresText] = useState(
+    (beat?.secondaryGenres || []).join(', ')
+  );
+  const [typeBeat, setTypeBeat] = useState(beat?.typeBeat || '');
   const [mood, setMood] = useState(beat?.mood || 'Dark');
+  const [energy, setEnergy] = useState(beat?.energy ? String(beat.energy) : '');
+  const [primaryInstrument, setPrimaryInstrument] = useState(beat?.primaryInstrument || '');
+  const [secondaryInstrumentsText, setSecondaryInstrumentsText] = useState(
+    (beat?.secondaryInstruments || []).join(', ')
+  );
   const [tagsText, setTagsText] = useState(beat?.tags.join(', ') || '');
+  const [dropTimeStr, setDropTimeStr] = useState(
+    beat?.dropTime ? formatDuration(beat.dropTime) : ''
+  );
+  const [previewStartStr, setPreviewStartStr] = useState(
+    typeof beat?.previewStart === 'number' && beat.previewStart >= 0
+      ? formatDuration(beat.previewStart)
+      : ''
+  );
+  const [markers, setMarkers] = useState<BeatMarker[]>(beat?.markers || []);
+  const [previewAudioUrl, setPreviewAudioUrl] = useState<string>(beat?.audioUrl || '');
+  const [previewPlaying, setPreviewPlaying] = useState(false);
+  const [previewNow, setPreviewNow] = useState(0);
+  const previewElRef = useRef<HTMLAudioElement | null>(null);
   const [status, setStatus] = useState<BeatStatus>(beat?.status || 'active');
   const [featured, setFeatured] = useState(Boolean(beat?.featured));
   const [freeDownload, setFreeDownload] = useState(Boolean(beat?.freeDownload));
@@ -68,9 +91,72 @@ export const BeatFormModal: React.FC<BeatFormModalProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const parseTimeToSeconds = (raw: string): number | null => {
+    const clean = raw.trim();
+    if (!clean) return null;
+    if (/^\d{1,2}:\d{2}(\.\d+)?$/.test(clean)) {
+      const [m, s] = clean.split(':');
+      return Math.round((Number(m) * 60 + Number(s)) * 10) / 10;
+    }
+    const n = Number(clean);
+    return Number.isFinite(n) && n >= 0 ? Math.round(n * 10) / 10 : null;
+  };
+
+  const handleAutoSuggestDrop = async () => {
+    if (beat?.id) {
+      try {
+        const res = await suggestBeatDrop(beat.id);
+        if (res.suggestedDropTime !== null) {
+          setDropTimeStr(formatDuration(res.suggestedDropTime));
+          setAutoDetectedNote(`Suggested drop at ${formatDuration(res.suggestedDropTime)} (confirm before saving)`);
+          return;
+        }
+      } catch {
+        // fallback to client peaks below
+      }
+    }
+    // Client-side real waveform energy-jump suggestion
+    if (waveform.length >= 24 && duration >= 30) {
+      const n = waveform.length;
+      const start = Math.max(4, Math.floor(n * 0.08));
+      const end = Math.min(n - 6, Math.floor(n * 0.55));
+      const win = Math.max(3, Math.floor(n * 0.05));
+      let bestIdx = -1;
+      let bestDelta = 0;
+      for (let i = start; i < end; i++) {
+        const before = waveform.slice(Math.max(0, i - win), i).reduce((a, b) => a + b, 0) / win;
+        const after = waveform.slice(i, Math.min(n, i + win)).reduce((a, b) => a + b, 0) / win;
+        const d = after - before;
+        if (after >= 0.55 && d > bestDelta) {
+          bestDelta = d;
+          bestIdx = i;
+        }
+      }
+      if (bestIdx !== -1 && bestDelta >= 0.14) {
+        const sec = Math.round((bestIdx / n) * duration);
+        setDropTimeStr(formatDuration(sec));
+        setAutoDetectedNote(`Suggested drop at ${formatDuration(sec)} (confirm before saving)`);
+        return;
+      }
+    }
+    setAutoDetectedNote('No clear drop transition auto-detected — mark manually while listening.');
+  };
+
+  const addLiveMarker = (type: BeatMarkerType, label: string) => {
+    const timeSec = Math.round((previewElRef.current?.currentTime || previewNow || 0) * 10) / 10;
+    if (type === 'drop') {
+      setDropTimeStr(formatDuration(timeSec));
+    }
+    setMarkers((prev) => [
+      ...prev.filter((m) => !(m.type === type && Math.abs(m.time - timeSec) < 1)),
+      { id: `${type}-${Date.now()}`, type, label, time: timeSec },
+    ].sort((a, b) => a.time - b.time));
+  };
+
   const handleAudioChange = async (file: File | null) => {
     if (!file) return;
     setAudioFile(file);
+    setPreviewAudioUrl(URL.createObjectURL(file));
     setAutoDetectedNote(null);
 
     const parsed = parseBeatFilename(file.name);
@@ -135,7 +221,17 @@ export const BeatFormModal: React.FC<BeatFormModalProps> = ({
       fd.append('bpm', bpm);
       fd.append('musicalKey', musicalKey);
       fd.append('genre', genre);
+      fd.append('secondaryGenres', secondaryGenresText);
+      fd.append('typeBeat', typeBeat.trim());
       fd.append('mood', mood);
+      fd.append('energy', energy);
+      fd.append('primaryInstrument', primaryInstrument);
+      fd.append('secondaryInstruments', secondaryInstrumentsText);
+      const dropSec = parseTimeToSeconds(dropTimeStr);
+      fd.append('dropTime', dropSec !== null && dropSec > 0 ? String(dropSec) : '');
+      const prevSec = parseTimeToSeconds(previewStartStr);
+      fd.append('previewStart', prevSec !== null ? String(prevSec) : '');
+      fd.append('markers', JSON.stringify(markers));
       fd.append(
         'tags',
         JSON.stringify(
@@ -339,13 +435,233 @@ export const BeatFormModal: React.FC<BeatFormModalProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-zinc-300">Mood</label>
+                <select value={mood} onChange={(e) => setMood(e.target.value)} className={inputClass}>
+                  {MOODS_CATALOG.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* V3 Extended Metadata: Type Beat, Energy, Instruments, Secondary Genres */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-300">
+                  Type Beat (Artist Sound)
+                </label>
                 <input
-                  value={mood}
-                  onChange={(e) => setMood(e.target.value)}
-                  placeholder="Dark"
+                  list="beat-form-typebeats"
+                  value={typeBeat}
+                  onChange={(e) => setTypeBeat(e.target.value)}
+                  placeholder="Che, Ken Carson, Yeat..."
+                  className={inputClass}
+                />
+                <datalist id="beat-form-typebeats">
+                  {TYPE_BEAT_PRESETS.map((p) => (
+                    <option key={p.slug} value={p.artistName} />
+                  ))}
+                </datalist>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-300">
+                  Primary Instrument
+                </label>
+                <select
+                  value={primaryInstrument}
+                  onChange={(e) => setPrimaryInstrument(e.target.value)}
+                  className={inputClass}
+                >
+                  <option value="">Not specified</option>
+                  {INSTRUMENTS_CATALOG.map((inst) => (
+                    <option key={inst} value={inst}>
+                      {inst}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-300">
+                  Energy (1–10)
+                </label>
+                <select
+                  value={energy}
+                  onChange={(e) => setEnergy(e.target.value)}
+                  className={inputClass}
+                >
+                  <option value="">Not specified</option>
+                  {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
+                    <option key={n} value={n}>
+                      {n} / 10
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-300">
+                  Secondary Genres (comma separated)
+                </label>
+                <input
+                  value={secondaryGenresText}
+                  onChange={(e) => setSecondaryGenresText(e.target.value)}
+                  placeholder="Opium, Underground, Hyperpop"
                   className={inputClass}
                 />
               </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-zinc-300">
+                  Additional Instruments (comma separated)
+                </label>
+                <input
+                  value={secondaryInstrumentsText}
+                  onChange={(e) => setSecondaryInstrumentsText(e.target.value)}
+                  placeholder="808, Distorted Bass, Bell"
+                  className={inputClass}
+                />
+              </div>
+            </div>
+
+            {/* Skip-to-Drop & Live Section Markers */}
+            <div className="rounded-2xl border border-[#B9FF38]/20 bg-black/35 p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-mono-tech text-[11px] font-bold text-[#B9FF38] uppercase">
+                  <Zap className="h-3.5 w-3.5" /> Drop Time &amp; Section Markers
+                </span>
+                <button
+                  type="button"
+                  onClick={handleAutoSuggestDrop}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#B9FF38]/35 bg-[#B9FF38]/12 px-2.5 py-1 text-[11px] font-bold text-[#B9FF38] hover:bg-[#B9FF38]/20 cursor-pointer"
+                >
+                  <Sparkles className="h-3 w-3" /> Auto-Suggest Drop
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-[11px] text-zinc-400">
+                    Drop Time (mm:ss or sec)
+                  </label>
+                  <input
+                    value={dropTimeStr}
+                    onChange={(e) => setDropTimeStr(e.target.value)}
+                    placeholder="e.g. 0:23"
+                    className={`${inputClass} font-mono-tech`}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-zinc-400">
+                    Quick Preview Start (optional)
+                  </label>
+                  <input
+                    value={previewStartStr}
+                    onChange={(e) => setPreviewStartStr(e.target.value)}
+                    placeholder="Defaults to Drop Time"
+                    className={`${inputClass} font-mono-tech`}
+                  />
+                </div>
+              </div>
+
+              {previewAudioUrl && (
+                <div className="space-y-2 rounded-xl border border-white/10 bg-[#0D0D12] p-2.5">
+                  <audio
+                    ref={previewElRef}
+                    src={previewAudioUrl}
+                    onTimeUpdate={(e) => setPreviewNow(e.currentTarget.currentTime)}
+                    onPlay={() => setPreviewPlaying(true)}
+                    onPause={() => setPreviewPlaying(false)}
+                    onEnded={() => setPreviewPlaying(false)}
+                  />
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const a = previewElRef.current;
+                        if (!a) return;
+                        if (a.paused) a.play().catch(() => {});
+                        else a.pause();
+                      }}
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#B9FF38] text-[#070709] cursor-pointer"
+                    >
+                      {previewPlaying ? (
+                        <Pause className="h-3.5 w-3.5 fill-current" />
+                      ) : (
+                        <Play className="h-3.5 w-3.5 fill-current translate-x-0.5" />
+                      )}
+                    </button>
+                    <div className="flex-1">
+                      <WaveformCanvas
+                        peaks={waveform}
+                        progress={duration > 0 ? previewNow / duration : 0}
+                        isActive={true}
+                        height={28}
+                        barWidth={2}
+                        barGap={2}
+                        dropTime={parseTimeToSeconds(dropTimeStr)}
+                        markers={markers}
+                        duration={duration}
+                        onSeek={(ratio) => {
+                          if (previewElRef.current && duration > 0) {
+                            previewElRef.current.currentTime = ratio * duration;
+                            setPreviewNow(ratio * duration);
+                          }
+                        }}
+                      />
+                    </div>
+                    <span className="font-mono-tech text-[11px] text-zinc-300 w-10 text-right">
+                      {formatDuration(previewNow)}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        { type: 'intro', label: 'Intro' },
+                        { type: 'drop', label: 'Drop' },
+                        { type: 'hook', label: 'Hook' },
+                        { type: 'verse', label: 'Verse' },
+                        { type: 'switch', label: 'Beat Switch' },
+                        { type: 'outro', label: 'Outro' },
+                      ] as Array<{ type: BeatMarkerType; label: string }>
+                    ).map((m) => (
+                      <button
+                        key={m.type}
+                        type="button"
+                        onClick={() => addLiveMarker(m.type, m.label)}
+                        className={`rounded-lg border px-2 py-1 text-[10px] font-semibold cursor-pointer ${
+                          m.type === 'drop'
+                            ? 'border-[#B9FF38]/40 bg-[#B9FF38]/12 text-[#B9FF38]'
+                            : 'border-white/10 bg-white/[0.04] text-zinc-300 hover:text-white'
+                        }`}
+                      >
+                        + {m.label} ({formatDuration(previewNow)})
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {markers.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {markers.map((m) => (
+                    <span
+                      key={m.id}
+                      className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.05] px-2 py-0.5 font-mono-tech text-[10px] text-zinc-200"
+                    >
+                      {m.label} @ {formatDuration(m.time)}
+                      <button
+                        type="button"
+                        onClick={() => setMarkers((prev) => prev.filter((x) => x.id !== m.id))}
+                        className="text-zinc-400 hover:text-rose-400 cursor-pointer"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div>

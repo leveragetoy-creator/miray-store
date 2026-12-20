@@ -84,100 +84,170 @@ export function createDefaultStore() {
       {
         key: 'mp3',
         name: 'MP3 Lease',
+        nameRu: 'MP3 Лицензия',
         badge: 'Starter',
+        badgeRu: 'Базовый',
         price: 29.99,
         popular: false,
         format: 'Untagged MP3 (320kbps)',
+        formatRu: 'MP3 без тегов (320 кбит/с)',
         streamsCap: '50,000 Audio Streams',
+        streamsCapRu: 'До 50 000 аудиопрослушиваний',
         distributionCap: '2,500 Copies',
+        distributionCapRu: 'До 2 500 копий',
         musicVideos: '1 Music Video',
+        musicVideosRu: '1 музыкальный клип',
         radioRights: 'Non-Profit Live / Radio',
+        radioRightsRu: 'Некоммерческие выступления / радио',
         features: [
           'Untagged High-Quality MP3 (320kbps)',
           'Up to 50,000 Monetized Streams',
           '1 Commercial Music Video',
           'Instant Lease Contract PDF',
         ],
+        featuresRu: [
+          'MP3 высокого качества без тегов (320 кбит/с)',
+          'До 50 000 монетизируемых прослушиваний',
+          '1 коммерческий музыкальный клип',
+          'Мгновенный договор аренды в PDF',
+        ],
       },
       {
         key: 'wav',
         name: 'WAV Lease',
+        nameRu: 'WAV Лицензия',
         badge: 'Studio Standard',
+        badgeRu: 'Студийный стандарт',
         price: 49.99,
         popular: false,
         format: 'Untagged 24-bit WAV + MP3',
+        formatRu: '24-бит WAV + MP3 без тегов',
         streamsCap: '250,000 Audio Streams',
+        streamsCapRu: 'До 250 000 аудиопрослушиваний',
         distributionCap: '10,000 Copies',
+        distributionCapRu: 'До 10 000 копий',
         musicVideos: '2 Music Videos',
+        musicVideosRu: '2 музыкальных клипа',
         radioRights: '2 Radio Stations',
+        radioRightsRu: 'До 2 радиостанций',
         features: [
           'Untagged 24-Bit WAV + 320kbps MP3',
           'Up to 250,000 Monetized Streams',
           '2 Commercial Music Videos',
           'For-Profit Live Performances',
         ],
+        featuresRu: [
+          '24-битный WAV + MP3 (320 кбит/с) без тегов',
+          'До 250 000 монетизируемых прослушиваний',
+          '2 коммерческих музыкальных клипа',
+          'Коммерческие концерты и выступления',
+        ],
       },
       {
         key: 'stems',
         name: 'Trackout Stems',
+        nameRu: 'Trackout Стем-дорожки',
         badge: 'MOST POPULAR',
+        badgeRu: 'САМЫЙ ПОПУЛЯРНЫЙ',
         price: 99.99,
         popular: true,
         format: 'Full Trackouts (WAV Stems) + WAV + MP3',
+        formatRu: 'Полные стемы (WAV Trackouts) + WAV + MP3',
         streamsCap: '750,000 Audio Streams',
+        streamsCapRu: 'До 750 000 аудиопрослушиваний',
         distributionCap: '25,000 Copies',
+        distributionCapRu: 'До 25 000 копий',
         musicVideos: 'Unlimited Music Videos',
+        musicVideosRu: 'Безлимитные музыкальные клипы',
         radioRights: 'Unlimited Radio Broadcasting',
+        radioRightsRu: 'Безлимитная ротация на радио',
         features: [
           'Separated Individual WAV Stems (Mix-Ready)',
           'Untagged 24-Bit Master WAV + MP3',
           'Up to 750,000 Monetized Streams',
           'Unlimited Music Videos & Radio',
         ],
+        featuresRu: [
+          'Раздельные WAV-стемы (готовы к сведению)',
+          '24-битный мастер WAV + MP3 без тегов',
+          'До 750 000 монетизируемых прослушиваний',
+          'Безлимитные клипы и ротация на радио',
+        ],
       },
       {
         key: 'unlimited',
         name: 'Unlimited License',
+        nameRu: 'Безлимитная лицензия',
         badge: 'Pro Rollout',
+        badgeRu: 'Про-релиз',
         price: 199.99,
         popular: false,
         format: 'Full Trackouts (WAV Stems) + WAV + MP3',
+        formatRu: 'Полные стемы (WAV Trackouts) + WAV + MP3',
         streamsCap: 'Unlimited Audio Streams',
+        streamsCapRu: 'Безлимитные аудиопрослушивания',
         distributionCap: 'Unlimited Distribution',
+        distributionCapRu: 'Безлимитная дистрибуция',
         musicVideos: 'Unlimited Music Videos',
+        musicVideosRu: 'Безлимитные музыкальные клипы',
         radioRights: 'Unlimited Commercial Rights',
+        radioRightsRu: 'Безлимитные коммерческие права',
         features: [
           'Full Separated Stems + Master WAV + MP3',
           'Unlimited Monetized Streams & Sales',
           'Unlimited Music Videos & Sync Prep',
           'Non-Exclusive Commercial Clearance',
         ],
+        featuresRu: [
+          'Полные раздельные стемы + мастер WAV + MP3',
+          'Безлимитные монетизируемые стримы и продажи',
+          'Безлимитные клипы и подготовка под sync',
+          'Неэксклюзивная коммерческая очистка прав',
+        ],
       },
       {
         key: 'exclusive',
         name: 'Exclusive Rights',
+        nameRu: 'Эксклюзивные права',
         badge: '1 of 1 Ownership',
+        badgeRu: 'Полный выкуп 1 из 1',
         price: null,
         popular: false,
         format: 'All Master Files + Stems + Beat Removal',
+        formatRu: 'Все мастер-файлы + стемы + снятие с продажи',
         streamsCap: 'Unlimited Ownership',
+        streamsCapRu: 'Безлимитное владение',
         distributionCap: 'Unlimited',
+        distributionCapRu: 'Безлимитно',
         musicVideos: 'Unlimited',
+        musicVideosRu: 'Безлимитно',
         radioRights: 'Full Commercial Rights',
+        radioRightsRu: 'Полные коммерческие права',
         features: [
           'Full Ownership & Beat Removed from Store',
           'All Trackout Stems, WAV & Project Reference',
           'Custom Beat Modifications Included',
           'Direct Split & Contract Negotiation',
         ],
+        featuresRu: [
+          'Полный выкуп прав и снятие бита с продажи',
+          'Все стемы, мастер WAV и проектные материалы',
+          'Индивидуальные правки бита включены',
+          'Прямое согласование договора и сплитов',
+        ],
       },
     ],
     beats: [],
+    packs: [],
     orders: [],
     users: [],
     promoCodes: [],
     demoLeads: [],
     dailyStats: {},
+    searchStats: {},
+    zeroResultSearches: {},
+    listenStats: { totalSeconds: 0, sessions: 0, completedSessions: 0 },
+    metadataHistory: [],
     authConfig: {
       smtpHost: '',
       smtpPort: 465,
@@ -222,11 +292,40 @@ function normalizeStoreShape(parsed) {
       slug,
       description: String(beat.description || ''),
       demoAudioUrl: String(beat.demoAudioUrl || ''),
+      secondaryGenres: Array.isArray(beat.secondaryGenres) ? beat.secondaryGenres : [],
+      typeBeat: String(beat.typeBeat || ''),
+      energy:
+        beat.energy !== undefined && beat.energy !== null && Number.isFinite(Number(beat.energy))
+          ? Math.max(1, Math.min(10, Math.round(Number(beat.energy))))
+          : null,
+      primaryInstrument: String(beat.primaryInstrument || ''),
+      secondaryInstruments: Array.isArray(beat.secondaryInstruments) ? beat.secondaryInstruments : [],
+      dropTime:
+        beat.dropTime !== undefined && beat.dropTime !== null && Number.isFinite(Number(beat.dropTime)) && Number(beat.dropTime) > 0
+          ? Number(beat.dropTime)
+          : null,
+      previewStart:
+        beat.previewStart !== undefined && beat.previewStart !== null && Number.isFinite(Number(beat.previewStart)) && Number(beat.previewStart) >= 0
+          ? Number(beat.previewStart)
+          : null,
+      markers: Array.isArray(beat.markers) ? beat.markers : [],
+      audioFormat: String(beat.audioFormat || ''),
+      audioBitrate: Number.isFinite(Number(beat.audioBitrate)) ? Number(beat.audioBitrate) : null,
+      audioSampleRate: Number.isFinite(Number(beat.audioSampleRate)) ? Number(beat.audioSampleRate) : null,
+      availableLicenses: Array.isArray(beat.availableLicenses) ? beat.availableLicenses : undefined,
       freeDownloadsCount: Number(beat.freeDownloadsCount) || 0,
       likesCount: Number(beat.likesCount) || 0,
       cartAddsCount: Number(beat.cartAddsCount) || 0,
     };
   });
+
+  const mergedLicenses =
+    Array.isArray(parsed?.licenses) && parsed.licenses.length > 0
+      ? parsed.licenses.map((lic) => {
+          const def = defaults.licenses.find((d) => d.key === lic.key);
+          return def ? { ...def, ...lic } : lic;
+        })
+      : defaults.licenses;
 
   const mergedSettings = {
     ...defaults.settings,
@@ -243,11 +342,9 @@ function normalizeStoreShape(parsed) {
 
   return {
     settings: mergedSettings,
-    licenses:
-      Array.isArray(parsed?.licenses) && parsed.licenses.length > 0
-        ? parsed.licenses
-        : defaults.licenses,
+    licenses: mergedLicenses,
     beats: normalizedBeats,
+    packs: Array.isArray(parsed?.packs) ? parsed.packs : [],
     orders: Array.isArray(parsed?.orders) ? parsed.orders : [],
     users: Array.isArray(parsed?.users) ? parsed.users : [],
     promoCodes: Array.isArray(parsed?.promoCodes) ? parsed.promoCodes : [],
@@ -256,6 +353,18 @@ function normalizeStoreShape(parsed) {
       parsed?.dailyStats && typeof parsed.dailyStats === 'object' ? parsed.dailyStats : {},
     searchStats:
       parsed?.searchStats && typeof parsed.searchStats === 'object' ? parsed.searchStats : {},
+    zeroResultSearches:
+      parsed?.zeroResultSearches && typeof parsed.zeroResultSearches === 'object'
+        ? parsed.zeroResultSearches
+        : {},
+    listenStats: {
+      totalSeconds: Number(parsed?.listenStats?.totalSeconds) || 0,
+      sessions: Number(parsed?.listenStats?.sessions) || 0,
+      completedSessions: Number(parsed?.listenStats?.completedSessions) || 0,
+    },
+    metadataHistory: Array.isArray(parsed?.metadataHistory)
+      ? parsed.metadataHistory.slice(0, 100)
+      : [],
     processedPaymentEvents: Array.isArray(parsed?.processedPaymentEvents)
       ? parsed.processedPaymentEvents.slice(-500)
       : [],

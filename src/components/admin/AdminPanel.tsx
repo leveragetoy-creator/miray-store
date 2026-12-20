@@ -28,11 +28,13 @@ import {
   setFeaturedBeatApi,
   updateBeat,
 } from '../../api/client';
-import type { AdminOverviewData, Beat } from '../../types/store';
+import type { AdminOverviewData, AnalyticsRange, Beat } from '../../types/store';
 import { formatDuration } from '../../utils/audioPeaks';
 import { formatMoney } from '../../utils/cartDeals';
 import { AnalyticsTab } from './AnalyticsTab';
 import { BeatFormModal } from './BeatFormModal';
+import { BeatPacksTab } from './BeatPacksTab';
+import { BulkMetadataTab } from './BulkMetadataTab';
 import { BulkUploadModal } from './BulkUploadModal';
 import { OrdersTab } from './OrdersTab';
 import { PromosTab } from './PromosTab';
@@ -49,8 +51,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
   const [loading, setLoading] = useState(false);
 
   const [overview, setOverview] = useState<AdminOverviewData | null>(null);
+  const [analyticsRange, setAnalyticsRange] = useState<AnalyticsRange>('30d');
   const [activeTab, setActiveTab] = useState<
-    'beats' | 'orders' | 'promos' | 'leads' | 'analytics' | 'users' | 'settings'
+    'beats' | 'bulk_meta' | 'packs' | 'orders' | 'promos' | 'leads' | 'analytics' | 'users' | 'settings'
   >('beats');
   const [editingBeat, setEditingBeat] = useState<Beat | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -58,18 +61,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
   const [selectedBeatIds, setSelectedBeatIds] = useState<string[]>([]);
   const [bulkDeleting, setBulkDeleting] = useState(false);
 
-  const loadOverview = useCallback(async () => {
-    if (!getAdminToken()) return;
-    setLoading(true);
-    try {
-      const data = await fetchAdminOverview();
-      setOverview(data);
-    } catch {
-      setToken(null);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const loadOverview = useCallback(
+    async (rangeOverride?: AnalyticsRange) => {
+      if (!getAdminToken()) return;
+      setLoading(true);
+      try {
+        const data = await fetchAdminOverview(rangeOverride || analyticsRange);
+        setOverview(data);
+      } catch {
+        setToken(null);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [analyticsRange]
+  );
 
   useEffect(() => {
     if (token) {
@@ -304,6 +310,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
       <div className="mt-7 flex flex-wrap items-center gap-2 border-b border-white/10 pb-3">
         {[
           { id: 'beats', label: `Beats & Covers (${overview?.beats.length || 0})`, icon: <Music className="h-3.5 w-3.5" /> },
+          { id: 'bulk_meta', label: 'Bulk Metadata & Tags', icon: <Sparkles className="h-3.5 w-3.5" /> },
+          { id: 'packs', label: `Beat Packs (${overview?.packs?.length || 0})`, icon: <Layers className="h-3.5 w-3.5" /> },
           { id: 'orders', label: `Orders & Offers (${overview?.orders.length || 0})`, icon: <ShoppingBag className="h-3.5 w-3.5" /> },
           { id: 'promos', label: `Promotions & Codes (${overview?.promoCodes?.length || 0})`, icon: <Tag className="h-3.5 w-3.5" /> },
           { id: 'leads', label: `Free Downloads & Subs (${overview?.demoLeadsCount || 0})`, icon: <Download className="h-3.5 w-3.5" /> },
@@ -564,8 +572,33 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
               </div>
             )}
           </div>
+        ) : overview && activeTab === 'bulk_meta' ? (
+          <BulkMetadataTab
+            beats={overview.beats}
+            history={overview.metadataHistory || []}
+            onUpdated={async () => {
+              await loadOverview();
+              onStoreUpdated();
+            }}
+          />
+        ) : overview && activeTab === 'packs' ? (
+          <BeatPacksTab
+            packs={overview.packs || []}
+            beats={overview.beats}
+            onUpdated={async () => {
+              await loadOverview();
+              onStoreUpdated();
+            }}
+          />
         ) : overview && activeTab === 'analytics' && overview.analytics ? (
-          <AnalyticsTab analytics={overview.analytics} />
+          <AnalyticsTab
+            analytics={overview.analytics}
+            range={analyticsRange}
+            onRangeChange={(nextRange) => {
+              setAnalyticsRange(nextRange);
+              loadOverview(nextRange);
+            }}
+          />
         ) : overview && activeTab === 'users' ? (
           <div className="space-y-2.5">
             {!overview.users || overview.users.length === 0 ? (

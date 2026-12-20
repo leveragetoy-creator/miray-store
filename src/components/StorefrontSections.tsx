@@ -13,7 +13,7 @@ import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { usePlayer } from '../context/PlayerContext';
 import type { Beat, LicenseKey, StoreSettings } from '../types/store';
-import { findSimilarBeatsClient } from '../utils/beatSearch';
+import { buildRecommendationRails } from '../utils/beatSearch';
 import { BeatCard } from './BeatCard';
 import { ContractPreviewModal } from './ContractPreviewModal';
 import { MirayLogo } from './MirayLogo';
@@ -96,49 +96,28 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
     [beats]
   );
 
-  const trendingBeats = useMemo(
-    () =>
-      [...activeBeats]
-        .sort((a, b) => (b.plays + (b.likesCount || 0) * 3) - (a.plays + (a.likesCount || 0) * 3))
-        .slice(0, 4),
-    [activeBeats]
+  const rails = useMemo(
+    () => buildRecommendationRails(beats, recentlyPlayedIds, favoriteBeatIds),
+    [beats, recentlyPlayedIds, favoriteBeatIds]
   );
 
-  const newReleases = useMemo(
-    () =>
-      [...activeBeats]
-        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-        .slice(0, 4),
-    [activeBeats]
-  );
-
-  const recentlyPlayedBeats = useMemo(() => {
-    if (!recentlyPlayedIds.length) return [];
-    const byId = new Map(beats.map((b) => [b.id, b]));
-    return recentlyPlayedIds.map((id) => byId.get(id)).filter((b): b is Beat => Boolean(b)).slice(0, 4);
-  }, [recentlyPlayedIds, beats]);
-
-  const recommendedBeats = useMemo(() => {
-    const seedId = favoriteBeatIds[0] || recentlyPlayedIds[0];
-    if (!seedId) return [];
-    const seed = beats.find((b) => b.id === seedId);
-    if (!seed) return [];
-    return findSimilarBeatsClient(seed, activeBeats, 4);
-  }, [favoriteBeatIds, recentlyPlayedIds, beats, activeBeats]);
-
-  type ShelfTab = 'trending' | 'new' | 'recent' | 'recommended';
+  type ShelfTab = 'recommended' | 'new' | 'mostPlayed' | 'hiddenGems' | 'recent';
   const availableTabs = useMemo(() => {
     const tabs: { id: ShelfTab; label: string; items: Beat[] }[] = [];
-    if (trendingBeats.length > 0) tabs.push({ id: 'trending', label: t.sections.trending, items: trendingBeats });
-    if (newReleases.length > 0) tabs.push({ id: 'new', label: t.sections.newReleases, items: newReleases });
-    if (recentlyPlayedBeats.length > 0)
-      tabs.push({ id: 'recent', label: t.sections.recentlyPlayed, items: recentlyPlayedBeats });
-    if (recommendedBeats.length > 0)
-      tabs.push({ id: 'recommended', label: t.sections.recommended, items: recommendedBeats });
+    if (rails.recommended.length > 0)
+      tabs.push({ id: 'recommended', label: t.sections.recommended, items: rails.recommended });
+    if (rails.newReleases.length > 0)
+      tabs.push({ id: 'new', label: t.sections.newReleases, items: rails.newReleases });
+    if (rails.mostPlayed.length > 0)
+      tabs.push({ id: 'mostPlayed', label: t.v3.mostPlayed, items: rails.mostPlayed });
+    if (rails.hiddenGems.length > 0)
+      tabs.push({ id: 'hiddenGems', label: t.v3.hiddenGems, items: rails.hiddenGems });
+    if (rails.recentlyPlayed.length > 0)
+      tabs.push({ id: 'recent', label: t.sections.recentlyPlayed, items: rails.recentlyPlayed });
     return tabs;
-  }, [trendingBeats, newReleases, recentlyPlayedBeats, recommendedBeats, t]);
+  }, [rails, t]);
 
-  const [activeTab, setActiveTab] = useState<ShelfTab>('trending');
+  const [activeTab, setActiveTab] = useState<ShelfTab>('recommended');
   const currentTab = availableTabs.find((tab) => tab.id === activeTab) || availableTabs[0];
 
   const telegramHref = settings.telegramHandle

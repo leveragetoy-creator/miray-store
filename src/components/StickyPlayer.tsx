@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   ChevronUp,
@@ -15,14 +15,17 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  Timer,
+  Trash2,
   Volume2,
   VolumeX,
   X,
+  Zap,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useLanguage } from '../context/LanguageContext';
-import { usePlayer } from '../context/PlayerContext';
+import { getBeatDropTime, usePlayer, type QuickPreviewSeconds } from '../context/PlayerContext';
 import { useToast } from '../context/ToastContext';
 import type { Beat } from '../types/store';
 import { formatDuration } from '../utils/audioPeaks';
@@ -55,9 +58,15 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
     isShuffle,
     repeatMode,
     queueOpen,
+    quickPreviewSeconds,
+    quickPreviewActive,
+    quickPreviewRemaining,
+    setQuickPreviewSeconds,
+    exitQuickPreviewToFull,
     setQueueOpen,
     setFullscreenOpen,
     playBeat,
+    playFromDrop,
     togglePlay,
     seekTo,
     next,
@@ -67,11 +76,34 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
     toggleShuffle,
     cycleRepeatMode,
     removeFromQueue,
+    clearQueue,
     reorderQueue,
   } = usePlayer();
 
+  const barRef = useRef<HTMLDivElement | null>(null);
   const [copied, setCopied] = useState(false);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const [previewMenuOpen, setPreviewMenuOpen] = useState(false);
+
+  // Dynamically sync CSS variable `--sticky-player-height` so all pages adapt cleanly
+  useEffect(() => {
+    const root = document.documentElement;
+    if (!currentBeat || !barRef.current) {
+      root.style.setProperty('--sticky-player-height', '0px');
+      return;
+    }
+    const updateHeight = () => {
+      const h = barRef.current?.getBoundingClientRect().height || 72;
+      root.style.setProperty('--sticky-player-height', `${Math.ceil(h)}px`);
+    };
+    updateHeight();
+    const ro = new ResizeObserver(updateHeight);
+    ro.observe(barRef.current);
+    return () => {
+      ro.disconnect();
+      root.style.setProperty('--sticky-player-height', '0px');
+    };
+  }, [currentBeat]);
 
   if (!currentBeat) return null;
 
@@ -79,6 +111,9 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
   const displayPrice = getDisplayPrice(currentBeat);
   const liked = isFavorite(currentBeat.id);
   const effectiveVolume = isMuted ? 0 : volume;
+  const volumePercent = Math.round(effectiveVolume * 100);
+  const dropTime = getBeatDropTime(currentBeat);
+  const totalQueueSeconds = queue.reduce((sum, b) => sum + (Number(b.duration) || 0), 0);
 
   const handleCopyLink = () => {
     const url = `${window.location.origin}/beats/${currentBeat.slug || currentBeat.id}`;
@@ -106,24 +141,96 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
 
   return (
     <>
-      {/* Queue Popover (Desktop & Tablet with drag-and-drop reorder) */}
-      {queueOpen && (
-        <div className="fixed bottom-20 right-4 z-[55] w-80 max-h-[60vh] overflow-hidden rounded-2xl border border-white/15 bg-[#101014]/98 shadow-2xl backdrop-blur-2xl">
-          <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
-            <div className="flex items-center gap-2">
-              <ListMusic className="h-4 w-4 text-[#B9FF38]" />
-              <span className="font-display text-xs font-bold text-white uppercase tracking-wider">
-                {t.player.queue} ({queue.length})
-              </span>
-            </div>
+      {/* Quick Preview Popover */}
+      {previewMenuOpen && (
+        <div className="fixed bottom-20 right-20 z-[56] w-60 rounded-2xl border border-white/15 bg-[#101014]/98 p-3 shadow-2xl backdrop-blur-2xl">
+          <div className="flex items-center justify-between mb-2">
+            <span className="font-mono-tech text-[10px] font-bold uppercase text-[#B9FF38]">
+              {t.v3.quickPreview}
+            </span>
             <button
               type="button"
-              onClick={() => setQueueOpen(false)}
-              aria-label={t.licensing.closeModal}
-              className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white cursor-pointer"
+              onClick={() => setPreviewMenuOpen(false)}
+              className="rounded p-0.5 text-zinc-400 hover:text-white cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
             </button>
+          </div>
+          <div className="grid grid-cols-4 gap-1.5">
+            {([0, 15, 30, 45] as QuickPreviewSeconds[]).map((sec) => {
+              const active =
+                (sec === 0 && !quickPreviewActive) ||
+                (sec > 0 && quickPreviewActive && quickPreviewSeconds === sec);
+              return (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => {
+                    setQuickPreviewSeconds(sec);
+                    setPreviewMenuOpen(false);
+                  }}
+                  className={`rounded-lg py-1.5 font-mono-tech text-[11px] font-bold transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#B9FF38] text-[#070709]'
+                      : 'border border-white/10 bg-white/[0.04] text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  {sec === 0 ? t.v3.quickPreviewOff : `${sec}s`}
+                </button>
+              );
+            })}
+          </div>
+          {quickPreviewActive && (
+            <button
+              type="button"
+              onClick={() => {
+                exitQuickPreviewToFull();
+                setPreviewMenuOpen(false);
+              }}
+              className="mt-2.5 w-full rounded-lg border border-white/15 py-1.5 text-[11px] font-semibold text-zinc-200 hover:border-white/30 hover:text-white cursor-pointer"
+            >
+              {t.v3.fullDemo}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Queue Popover (Desktop & Tablet with drag-and-drop reorder, total duration, clear) */}
+      {queueOpen && (
+        <div className="fixed bottom-20 right-4 z-[55] w-80 max-h-[60vh] overflow-hidden rounded-2xl border border-white/15 bg-[#101014]/98 shadow-2xl backdrop-blur-2xl">
+          <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <ListMusic className="h-4 w-4 text-[#B9FF38]" />
+                <span className="font-display text-xs font-bold text-white uppercase tracking-wider">
+                  {t.player.queue} ({queue.length})
+                </span>
+              </div>
+              <p className="font-mono-tech text-[10px] text-zinc-500 mt-0.5">
+                {t.v3.queueTotalTime}: {formatDuration(totalQueueSeconds)}
+              </p>
+            </div>
+            <div className="flex items-center gap-1">
+              {queue.length > 1 && (
+                <button
+                  type="button"
+                  onClick={clearQueue}
+                  title={t.v3.clearQueue}
+                  aria-label={t.v3.clearQueue}
+                  className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/10 hover:text-rose-400 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setQueueOpen(false)}
+                aria-label={t.licensing.closeModal}
+                className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
           <div className="max-h-72 overflow-y-auto divide-y divide-white/[0.06] p-1.5">
             {queue.length === 0 ? (
@@ -153,6 +260,7 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
                       <img
                         src={item.coverUrl}
                         alt={item.title}
+                        loading="lazy"
                         className="h-8 w-8 rounded-lg object-cover shrink-0"
                       />
                       <div className="min-w-0">
@@ -164,7 +272,7 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
                           {item.title}
                         </p>
                         <p className="font-mono-tech text-[10px] text-zinc-400">
-                          {item.bpm} BPM • {item.musicalKey}
+                          {item.bpm} BPM • {item.musicalKey} • {formatDuration(item.duration)}
                         </p>
                       </div>
                     </div>
@@ -191,6 +299,7 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
 
       {/* Fixed Bottom Bar (z-50; ALWAYS below ModalPortal z-[120]!) */}
       <div
+        ref={barRef}
         data-sticky-player="true"
         className="fixed bottom-0 left-0 right-0 z-50 border-t border-white/10 bg-[#08080B]/95 backdrop-blur-2xl shadow-2xl pb-safe"
       >
@@ -215,14 +324,14 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
           />
         </div>
 
-        <div className="mx-auto flex max-w-7xl items-center gap-2.5 sm:gap-3 px-3 sm:px-6 lg:px-8 py-2.5">
+        <div className="mx-auto flex max-w-7xl items-center gap-2 sm:gap-3 px-3 sm:px-6 lg:px-8 py-2">
           {/* Track Meta */}
-          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3 flex-1 md:flex-none md:w-56 lg:w-64">
+          <div className="flex min-w-0 items-center gap-2.5 flex-1 md:flex-none md:w-52 lg:w-60">
             <button
               type="button"
               onClick={() => setFullscreenOpen(true)}
               aria-label={t.player.expand}
-              className="relative h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-zinc-900 cursor-pointer group"
+              className="relative h-10 w-10 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-zinc-900 cursor-pointer group"
             >
               <img
                 src={currentBeat.coverUrl}
@@ -339,6 +448,18 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
                 <Repeat className="h-3.5 w-3.5" />
               )}
             </button>
+
+            {dropTime !== null && (
+              <button
+                type="button"
+                onClick={() => playFromDrop(currentBeat)}
+                title={`${t.v3.skipToDrop} (${formatDuration(dropTime)})`}
+                className="hidden xl:inline-flex h-8 items-center gap-1 rounded-lg border border-[#B9FF38]/30 bg-[#B9FF38]/10 px-2 font-mono-tech text-[10px] font-bold text-[#B9FF38] hover:bg-[#B9FF38]/20 cursor-pointer"
+              >
+                <Zap className="h-3 w-3" />
+                <span>{t.v3.dropMarker}</span>
+              </button>
+            )}
           </div>
 
           {/* Center Waveform Scrubber (md+) */}
@@ -351,9 +472,12 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
                 peaks={currentBeat.waveform}
                 progress={progress}
                 isActive={true}
-                height={32}
+                height={30}
                 barWidth={2.5}
                 barGap={2}
+                dropTime={dropTime}
+                markers={currentBeat.markers}
+                duration={duration || currentBeat.duration}
                 onSeek={seekTo}
               />
             </div>
@@ -362,8 +486,23 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
             </span>
           </div>
 
-          {/* Right Actions: Fullscreen, Share, Queue, Volume, Buy */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          {/* Right Actions: Quick Preview, Fullscreen, Share, Queue, Volume (0-100%), Buy */}
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setPreviewMenuOpen((o) => !o)}
+              title={t.v3.quickPreview}
+              aria-label={t.v3.quickPreview}
+              className={`hidden md:inline-flex h-8 items-center gap-1 rounded-lg px-2 font-mono-tech text-[10px] font-bold transition-colors cursor-pointer ${
+                quickPreviewActive
+                  ? 'border border-[#B9FF38]/40 bg-[#B9FF38]/15 text-[#B9FF38]'
+                  : 'text-zinc-400 hover:bg-white/5 hover:text-white'
+              }`}
+            >
+              <Timer className="h-3.5 w-3.5" />
+              {quickPreviewActive && <span>{quickPreviewRemaining}s</span>}
+            </button>
+
             <button
               type="button"
               onClick={() => setFullscreenOpen(true)}
@@ -405,11 +544,13 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
             <div className="hidden lg:flex items-center gap-1.5">
               <button
                 type="button"
+                data-testid="player-mute-btn"
                 onClick={toggleMute}
                 aria-label={isMuted ? t.player.unmute : t.player.mute}
+                aria-pressed={isMuted}
                 className="text-zinc-400 hover:text-white cursor-pointer"
               >
-                {effectiveVolume === 0 ? (
+                {volumePercent === 0 ? (
                   <VolumeX className="h-4 w-4" />
                 ) : (
                   <Volume2 className="h-4 w-4" />
@@ -419,13 +560,23 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
                 type="range"
                 data-testid="player-volume-slider"
                 min={0}
-                max={1}
-                step={0.01}
-                value={effectiveVolume}
-                onChange={(e) => setVolume(Number(e.target.value))}
+                max={100}
+                step={1}
+                value={volumePercent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={volumePercent}
+                aria-valuetext={`${volumePercent}%`}
+                onChange={(e) => setVolume(Number(e.target.value) / 100)}
                 aria-label={t.player.volume}
                 className="w-20 accent-[#B9FF38] cursor-pointer"
               />
+              <span
+                data-testid="player-volume-percent"
+                className="font-mono-tech w-8 text-[10px] text-zinc-400 tabular-nums"
+              >
+                {volumePercent}%
+              </span>
             </div>
 
             <button

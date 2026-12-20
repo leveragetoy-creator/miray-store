@@ -10,14 +10,21 @@ import {
   Users,
 } from 'lucide-react';
 import { downloadAdminAnalyticsCsv } from '../../api/client';
-import type { AdminAnalytics } from '../../types/store';
+import type { AdminAnalytics, AnalyticsRange } from '../../types/store';
+import { formatDuration } from '../../utils/audioPeaks';
 import { formatMoney } from '../../utils/cartDeals';
 
 interface AnalyticsTabProps {
   analytics: AdminAnalytics;
+  range?: AnalyticsRange;
+  onRangeChange?: (range: AnalyticsRange) => void;
 }
 
-export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({ analytics }) => {
+export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
+  analytics,
+  range = '30d',
+  onRangeChange,
+}) => {
   const [exporting, setExporting] = useState(false);
 
   const maxPlays = Math.max(1, ...analytics.topBeats.map((b) => b.plays));
@@ -53,15 +60,43 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({ analytics }) => {
             100% live metrics from real plays, cart events, free demo downloads, and confirmed orders.
           </p>
         </div>
-        <button
-          type="button"
-          disabled={exporting}
-          onClick={handleExportCsv}
-          className="inline-flex items-center gap-2 rounded-xl border border-[#B9FF38]/35 bg-[#B9FF38]/12 px-4 py-2 text-xs font-bold text-[#B9FF38] hover:bg-[#B9FF38]/20 disabled:opacity-50 cursor-pointer"
-        >
-          <Download className="h-3.5 w-3.5" />
-          {exporting ? 'Exporting...' : 'Export CSV Report'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onRangeChange && (
+            <div className="inline-flex items-center rounded-xl border border-white/10 bg-[#101014] p-1">
+              {(
+                [
+                  { id: 'today', label: 'Today' },
+                  { id: '7d', label: '7d' },
+                  { id: '30d', label: '30d' },
+                  { id: '90d', label: '90d' },
+                  { id: 'all', label: 'All' },
+                ] as Array<{ id: AnalyticsRange; label: string }>
+              ).map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => onRangeChange(r.id)}
+                  className={`rounded-lg px-2.5 py-1 font-mono-tech text-[11px] font-bold transition-colors cursor-pointer ${
+                    range === r.id
+                      ? 'bg-[#B9FF38] text-[#070709]'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
+          )}
+          <button
+            type="button"
+            disabled={exporting}
+            onClick={handleExportCsv}
+            className="inline-flex items-center gap-2 rounded-xl border border-[#B9FF38]/35 bg-[#B9FF38]/12 px-4 py-2 text-xs font-bold text-[#B9FF38] hover:bg-[#B9FF38]/20 disabled:opacity-50 cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" />
+            {exporting ? 'Exporting...' : 'Export CSV Report'}
+          </button>
+        </div>
       </div>
 
       {/* Engagement KPI Cards */}
@@ -321,6 +356,106 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({ analytics }) => {
             })}
           </div>
         )}
+      </div>
+
+      {/* Listen Engagement, Search Insights, Genres & BPM Breakdown */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="rounded-2xl border border-white/10 bg-[#101014] p-4 space-y-3">
+          <h4 className="font-display text-sm font-bold text-white">
+            Playback Engagement &amp; Search Insights
+          </h4>
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="rounded-xl border border-white/[0.08] bg-black/35 p-3">
+              <p className="font-mono-tech text-[10px] text-zinc-400 uppercase">Avg Listen Time</p>
+              <p className="font-mono-tech mt-1 text-lg font-bold text-white">
+                {formatDuration(analytics.avgListenSeconds || 0)}
+              </p>
+            </div>
+            <div className="rounded-xl border border-white/[0.08] bg-black/35 p-3">
+              <p className="font-mono-tech text-[10px] text-zinc-400 uppercase">Completion Rate</p>
+              <p className="font-mono-tech mt-1 text-lg font-bold text-[#B9FF38]">
+                {analytics.completionRate || 0}%
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div>
+              <p className="font-mono-tech text-[10px] text-zinc-400 uppercase mb-1.5">
+                Popular Searches
+              </p>
+              {(analytics.popularSearches || []).length === 0 ? (
+                <p className="text-xs text-zinc-500">No search data yet.</p>
+              ) : (
+                <div className="space-y-1">
+                  {(analytics.popularSearches || []).slice(0, 6).map((s) => (
+                    <div key={s.term} className="flex justify-between text-xs">
+                      <span className="truncate text-zinc-200">{s.term}</span>
+                      <span className="font-mono-tech text-zinc-400">{s.count}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div>
+              <p className="font-mono-tech text-[10px] text-amber-300 uppercase mb-1.5">
+                Zero-Result Searches
+              </p>
+              {(analytics.zeroResultSearches || []).length === 0 ? (
+                <p className="text-xs text-zinc-500">None recorded.</p>
+              ) : (
+                <div className="space-y-1">
+                  {(analytics.zeroResultSearches || []).slice(0, 6).map((s) => (
+                    <div key={s.term} className="flex justify-between text-xs">
+                      <span className="truncate text-amber-200">{s.term}</span>
+                      <span className="font-mono-tech text-zinc-400">{s.count}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-white/10 bg-[#101014] p-4 space-y-3">
+          <h4 className="font-display text-sm font-bold text-white">
+            Catalog Breakdown by Genre &amp; BPM
+          </h4>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <p className="font-mono-tech text-[10px] text-zinc-400 uppercase mb-1.5">
+                Popular Genres
+              </p>
+              <div className="space-y-1.5">
+                {(analytics.popularGenres || []).slice(0, 6).map((g) => (
+                  <div key={g.genre} className="flex items-center justify-between text-xs">
+                    <span className="text-zinc-200 font-medium">{g.genre}</span>
+                    <span className="font-mono-tech text-[11px] text-zinc-400">
+                      {g.count} beats • {g.plays} plays
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div>
+              <p className="font-mono-tech text-[10px] text-zinc-400 uppercase mb-1.5">
+                Top BPMs
+              </p>
+              <div className="space-y-1.5">
+                {(analytics.popularBpms || []).slice(0, 6).map((b) => (
+                  <div key={b.bpm} className="flex items-center justify-between text-xs">
+                    <span className="font-mono-tech text-[#B9FF38] font-semibold">
+                      {b.bpm} BPM
+                    </span>
+                    <span className="font-mono-tech text-[11px] text-zinc-400">
+                      {b.count} beats • {b.plays} plays
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -5,6 +5,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useToast } from '../context/ToastContext';
 import type { BulkDealType, LicenseKey, LicenseTier } from '../types/store';
 import { formatMoney } from '../utils/cartDeals';
+import { localizeLicenseTier } from '../utils/licenseI18n';
 import { ContractPreviewModal } from './ContractPreviewModal';
 
 interface LicenseSectionProps {
@@ -17,14 +18,15 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
   licenses,
   onOpenExclusiveContact,
 }) => {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const { globalLicense, setGlobalLicense } = useCart();
   const { showToast } = useToast();
   const [previewKey, setPreviewKey] = useState<LicenseKey | null>(null);
   const [showCompare, setShowCompare] = useState(false);
 
-  const leaseTiers = licenses.filter((l) => l.key !== 'exclusive');
-  const exclusiveTier = licenses.find((l) => l.key === 'exclusive');
+  const localized = licenses.map((l) => localizeLicenseTier(l, lang));
+  const leaseTiers = localized.filter((l) => l.key !== 'exclusive');
+  const exclusiveTier = localized.find((l) => l.key === 'exclusive');
 
   const handleChooseTier = (tier: LicenseTier) => {
     setGlobalLicense(tier.key);

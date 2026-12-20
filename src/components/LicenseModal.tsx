@@ -17,6 +17,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useToast } from '../context/ToastContext';
 import type { Beat, LicenseKey, LicenseTier, Order, StoreSettings } from '../types/store';
 import { buildChannelLinks, buildOrderSummaryText, formatMoney } from '../utils/cartDeals';
+import { localizeLicenseTier } from '../utils/licenseI18n';
 import { ContractPreviewModal } from './ContractPreviewModal';
 import { ModalPortal } from './ModalPortal';
 
@@ -38,7 +39,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
   const { user } = useAuth();
   const { addItem, setIsOpen, isInCart, globalLicense, getSelectedLicense, setSelectedLicense } =
     useCart();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const { showToast } = useToast();
 
   const [tab, setTab] = useState<'lease' | 'exclusive'>(initialTab);
@@ -86,7 +87,8 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
 
   if (!beat) return null;
 
-  const leaseTiers = licenses.filter((l) => l.key !== 'exclusive');
+  const localizedLicenses = licenses.map((l) => localizeLicenseTier(l, lang));
+  const leaseTiers = localizedLicenses.filter((l) => l.key !== 'exclusive');
   const cartEntry = isInCart(beat.id);
   const isSold = beat.status === 'sold';
 
