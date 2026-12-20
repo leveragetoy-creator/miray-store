@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
-import { Check, Download, Heart, Pause, Play, Share2, ShoppingBag } from 'lucide-react';
+import { Check, Download, Heart, ListPlus, Play, Share2, ShoppingBag, Zap } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useLanguage } from '../context/LanguageContext';
-import { usePlayer } from '../context/PlayerContext';
+import { getBeatDropTime, usePlayer } from '../context/PlayerContext';
 import { useToast } from '../context/ToastContext';
 import type { Beat } from '../types/store';
 import { formatDuration } from '../utils/audioPeaks';
 import { formatMoney } from '../utils/cartDeals';
+import { getDisplayBeatTags } from '../utils/taxonomy';
 import { WaveformCanvas } from './WaveformCanvas';
 
 interface BeatRowProps {
@@ -32,7 +33,8 @@ export const BeatRow: React.FC<BeatRowProps> = ({
   onLikesChanged,
 }) => {
   const { isFavorite, toggleFavorite } = useAuth();
-  const { currentBeat, isPlaying, currentTime, duration, playBeat, seekTo } = usePlayer();
+  const { currentBeat, isPlaying, currentTime, duration, playBeat, playFromDrop, addToQueue, seekTo } =
+    usePlayer();
   const { isInCart, getDisplayPrice } = useCart();
   const { t } = useLanguage();
   const { showToast } = useToast();
@@ -45,6 +47,8 @@ export const BeatRow: React.FC<BeatRowProps> = ({
   const isSold = beat.status === 'sold';
   const liked = isFavorite(beat.id);
   const displayPrice = getDisplayPrice(beat);
+  const dropTime = getBeatDropTime(beat);
+  const displayTags = getDisplayBeatTags(beat);
 
   const handleShare = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -95,7 +99,7 @@ export const BeatRow: React.FC<BeatRowProps> = ({
               <span className="eq-bar-3 w-[3px] h-full rounded-full bg-[#B9FF38]" />
             </div>
           ) : isCurrent ? (
-            <Pause className="h-4 w-4 text-[#B9FF38] fill-[#B9FF38]" />
+            <Play className="h-4 w-4 text-[#B9FF38] fill-[#B9FF38] translate-x-0.5" />
           ) : (
             <Play className="h-4 w-4 text-white fill-white translate-x-0.5" />
           )}
@@ -137,7 +141,7 @@ export const BeatRow: React.FC<BeatRowProps> = ({
           <span className="text-[11px] text-zinc-400 md:hidden font-mono-tech">
             {beat.bpm} BPM • {beat.musicalKey}
           </span>
-          {beat.tags.slice(0, 3).map((tag) => (
+          {displayTags.slice(0, 3).map((tag) => (
             <button
               key={tag}
               type="button"
@@ -150,6 +154,20 @@ export const BeatRow: React.FC<BeatRowProps> = ({
               #{tag}
             </button>
           ))}
+          {dropTime !== null && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                playFromDrop(beat, queue);
+              }}
+              title={`${t.v3.skipToDrop} (${formatDuration(dropTime)})`}
+              className="inline-flex items-center gap-0.5 rounded-md border border-[#B9FF38]/30 bg-[#B9FF38]/10 px-1.5 py-0.5 font-mono-tech text-[10px] font-bold text-[#B9FF38] hover:bg-[#B9FF38]/20 cursor-pointer"
+            >
+              <Zap className="h-2.5 w-2.5" />
+              <span>{t.v3.dropMarker}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -162,6 +180,9 @@ export const BeatRow: React.FC<BeatRowProps> = ({
           height={34}
           barWidth={2.5}
           barGap={2}
+          dropTime={dropTime}
+          markers={beat.markers}
+          duration={isCurrent && duration > 0 ? duration : beat.duration}
           onSeek={(ratio) => {
             if (isCurrent) {
               seekTo(ratio);
@@ -194,6 +215,18 @@ export const BeatRow: React.FC<BeatRowProps> = ({
         onClick={(e) => e.stopPropagation()}
         className="flex items-center justify-end gap-1.5"
       >
+        <button
+          type="button"
+          onClick={() => {
+            addToQueue(beat);
+            showToast(`${t.v3.addedToQueueToast}: ${beat.title}`, 'info');
+          }}
+          title={t.v3.addToQueue}
+          aria-label={t.v3.addToQueue}
+          className="hidden lg:inline-flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-zinc-300 transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
+        >
+          <ListPlus className="h-3.5 w-3.5" />
+        </button>
         {beat.hasFreeDemo && !isSold && onOpenFreeDemo && (
           <button
             type="button"

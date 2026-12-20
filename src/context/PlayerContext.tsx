@@ -1,38 +1,22 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { recordBeatPlay } from '../api/client';
+import { recordBeatListen, recordBeatPlay } from '../api/client';
 import type { Beat } from '../types/store';
+import {
+  applyMuteToggle,
+  applyUserVolumeChange,
+  readStoredVolumeState,
+  writeStoredVolumeState,
+  type StoredVolumeState,
+} from '../utils/volumeStorage';
 
 export type RepeatMode = 'off' | 'all' | 'one';
 export type VisualizerMode = 'waveform' | 'spectrum' | 'circular' | 'minimal';
+export type QuickPreviewSeconds = 0 | 15 | 30 | 45;
 
-const VOLUME_STORAGE_KEY = 'miray_player_volume_v1';
-const MUTED_STORAGE_KEY = 'miray_player_muted_v1';
 const RECENT_STORAGE_KEY = 'miray_recently_played_v1';
 const VIZ_MODE_STORAGE_KEY = 'miray_visualizer_mode_v1';
-const DEFAULT_VOLUME = 0.75;
-
-function readInitialVolume(): number {
-  try {
-    const raw = localStorage.getItem(VOLUME_STORAGE_KEY);
-    // Explicitly guard null / empty string because Number(null) === 0!
-    if (raw === null || raw.trim() === '') return DEFAULT_VOLUME;
-    const parsed = Number(raw);
-    if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 1) {
-      return parsed;
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return DEFAULT_VOLUME;
-}
-
-function readInitialMuted(): boolean {
-  try {
-    return localStorage.getItem(MUTED_STORAGE_KEY) === 'true';
-  } catch {
-    return false;
-  }
-}
+const QUICK_PREVIEW_KEY = 'miray_quick_preview_sec_v1';
+const QUEUE_STORAGE_KEY = 'miray_player_queue_v1';
 
 function readInitialVizMode(): VisualizerMode {
   try {
@@ -44,6 +28,67 @@ function readInitialVizMode(): VisualizerMode {
     // ignore
   }
   return 'spectrum';
+}
+
+function readInitialQuickPreview(): QuickPreviewSeconds {
+  try {
+    const raw = Number(localStorage.getItem(QUICK_PREVIEW_KEY));
+    if (raw === 15 || raw === 30 || raw === 45) return raw;
+  } catch {
+    // ignore
+  }
+  return 0;
+}
+
+function readInitialQueue(): Beat[] {
+  try {
+    const raw = sessionStorage.getItem(QUEUE_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed.filter((b) => b && typeof b.id === 'string');
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+export function getBeatDropTime(beat: Beat | null | undefined): number | null {
+  if (!beat) return null;
+  if (typeof beat.dropTime === 'number' && Number.isFinite(beat.dropTime) && beat.dropTime > 0) {
+    return beat.dropTime;
+  }
+  const dropMarker = (beat.markers || []).find((m) => m.type === 'drop' && m.time > 0);
+  if (dropMarker) return dropMarker.time;
+  return null;
+}
+
+export function getBeatPreviewStartTime(beat: Beat | null | undefined): number {
+  if (!beat) return 0;
+  const drop = getBeatDropTime(beat);
+  if (drop !== null) return drop;
+  if (
+    typeof beat.previewStart === 'number' &&
+    Number.isFinite(beat.previewStart) &&
+    beat.previewStart > 0
+  ) {
+    return beat.previewStart;
+  }
+  return 0;
+}
+
+function isAudioUrlCorsSafe(url: string): boolean {
+  if (!url) return false;
+  if (url.startsWith('/') || url.startsWith('blob:') || url.startsWith('data:')) return true;
+  try {
+    const parsed = new URL(url, window.location.origin);
+    if (parsed.origin === window.location.origin) return true;
+    // Supabase public storage buckets send Access-Control-Allow-Origin: *
+    if (parsed.hostname.endsWith('.supabase.co')) return true;
+    return false;
+  } catch {
+    return false;
+  }
 }
 
 interface PlayerContextValue {
@@ -62,12 +107,25 @@ interface PlayerContextValue {
   fullscreenOpen: boolean;
   visualizerMode: VisualizerMode;
   analyserNode: AnalyserNode | null;
+  quickPreviewSeconds: QuickPreviewSeconds;
+  quickPreviewActive: boolean;
+  quickPreviewRemaining: number;
+  setQuickPreviewSeconds: (sec: QuickPreviewSeconds) => void;
+  toggleQuickPreview: (preferredSec?: 15 | 30 | 45) => void;
+  exitQuickPreviewToFull: () => void;
   setVisualizerMode: (mode: VisualizerMode) => void;
   setQueueOpen: (open: boolean) => void;
   setFullscreenOpen: (open: boolean) => void;
   playBeat: (beat: Beat, nextQueue?: Beat[], startRatio?: number) => void;
+  playBeatAtSeconds: (beat: Beat, seconds: number, nextQueue?: Beat[]) => void;
+  playFromDrop: (beat: Beat, nextQueue?: Beat[]) => void;
+  playAll: (beats: Beat[], startIndex?: number) => void;
+  addToQueue: (beat: Beat) => void;
+  playNextInQueue: (beat: Beat) => void;
+  clearQueue: () => void;
   togglePlay: () => void;
   seekTo: (ratio: number) => void;
+  seekToSeconds: (seconds: number) => void;
   seekBy: (deltaSeconds: number) => void;
   next: () => void;
   prev: () => void;
@@ -90,16 +148,22 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const analyserFailedRef = useRef(false);
   const recordedPlaysRef = useRef<Set<string>>(new Set());
   const pendingSeekRatioRef = useRef<number | null>(null);
+  const pendingSeekSecondsRef = useRef<number | null>(null);
+
+  // Listen-time analytics tracking (real seconds listened per beat)
+  const listenSessionRef = useRef<{ beatId: string; startedAt: number; maxSeconds: number; completed: boolean } | null>(null);
 
   const [currentBeat, setCurrentBeat] = useState<Beat | null>(null);
-  const [queue, setQueue] = useState<Beat[]>([]);
+  const [queue, setQueue] = useState<Beat[]>(readInitialQueue);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
 
-  const [volume, setVolumeState] = useState<number>(readInitialVolume);
-  const [isMuted, setIsMuted] = useState<boolean>(readInitialMuted);
-  const lastNonZeroVolumeRef = useRef<number>(volume > 0 ? volume : DEFAULT_VOLUME);
+  const [volState, setVolState] = useState<StoredVolumeState>(() =>
+    readStoredVolumeState(typeof window !== 'undefined' ? window.localStorage : null)
+  );
+  const volume = volState.volume;
+  const isMuted = volState.muted;
 
   const [isShuffle, setIsShuffle] = useState(false);
   const [repeatMode, setRepeatMode] = useState<RepeatMode>('all');
@@ -107,6 +171,17 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [visualizerMode, setVisualizerModeState] = useState<VisualizerMode>(readInitialVizMode);
   const [analyserNode, setAnalyserNode] = useState<AnalyserNode | null>(null);
+
+  // Quick Preview Mode
+  const [quickPreviewSeconds, setQuickPreviewSecondsState] =
+    useState<QuickPreviewSeconds>(readInitialQuickPreview);
+  const [quickPreviewActive, setQuickPreviewActive] = useState(false);
+  const [quickPreviewRemaining, setQuickPreviewRemaining] = useState(0);
+  const previewStartTimeRef = useRef<number>(0);
+  const previewFadeFactorRef = useRef<number>(1);
+  const quickPreviewActiveRef = useRef(false);
+  const quickPreviewSecondsRef = useRef<QuickPreviewSeconds>(quickPreviewSeconds);
+  const previewAdvancingRef = useRef(false);
 
   const [recentlyPlayedIds, setRecentlyPlayedIds] = useState<string[]>(() => {
     try {
@@ -122,11 +197,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   });
 
   const currentBeatRef = useRef<Beat | null>(null);
-  const queueRef = useRef<Beat[]>([]);
+  const queueRef = useRef<Beat[]>(queue);
   const repeatModeRef = useRef<RepeatMode>('all');
   const isShuffleRef = useRef(false);
-  const volumeRef = useRef(volume);
-  const mutedRef = useRef(isMuted);
+  const volStateRef = useRef<StoredVolumeState>(volState);
 
   useEffect(() => {
     currentBeatRef.current = currentBeat;
@@ -134,12 +208,17 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   useEffect(() => {
     queueRef.current = queue;
+    try {
+      sessionStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify(queue.slice(0, 200)));
+    } catch {
+      // ignore
+    }
   }, [queue]);
 
   useEffect(() => {
     repeatModeRef.current = repeatMode;
     if (audioRef.current) {
-      audioRef.current.loop = repeatMode === 'one';
+      audioRef.current.loop = repeatMode === 'one' && !quickPreviewActiveRef.current;
     }
   }, [repeatMode]);
 
@@ -148,31 +227,50 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [isShuffle]);
 
   useEffect(() => {
-    volumeRef.current = volume;
-    if (volume > 0) {
-      lastNonZeroVolumeRef.current = volume;
-    }
-    try {
-      localStorage.setItem(VOLUME_STORAGE_KEY, String(volume));
-    } catch {
-      // ignore
-    }
+    quickPreviewActiveRef.current = quickPreviewActive;
     if (audioRef.current) {
-      audioRef.current.volume = volume;
+      audioRef.current.loop = repeatModeRef.current === 'one' && !quickPreviewActive;
     }
-  }, [volume]);
+    if (!quickPreviewActive) {
+      previewFadeFactorRef.current = 1;
+      if (audioRef.current) {
+        audioRef.current.volume = volStateRef.current.volume;
+      }
+    }
+  }, [quickPreviewActive]);
 
   useEffect(() => {
-    mutedRef.current = isMuted;
+    quickPreviewSecondsRef.current = quickPreviewSeconds;
     try {
-      localStorage.setItem(MUTED_STORAGE_KEY, String(isMuted));
+      localStorage.setItem(QUICK_PREVIEW_KEY, String(quickPreviewSeconds));
     } catch {
       // ignore
     }
+  }, [quickPreviewSeconds]);
+
+  // Persist & apply volume/mute cleanly without ever resetting to 0 accidentally
+  useEffect(() => {
+    volStateRef.current = volState;
+    writeStoredVolumeState(typeof window !== 'undefined' ? window.localStorage : null, volState);
     if (audioRef.current) {
-      audioRef.current.muted = isMuted;
+      const targetVol = Math.max(
+        0,
+        Math.min(1, volState.volume * previewFadeFactorRef.current)
+      );
+      audioRef.current.volume = targetVol;
+      audioRef.current.muted = volState.muted;
     }
-  }, [isMuted]);
+  }, [volState]);
+
+  const flushListenSession = useCallback(() => {
+    const sess = listenSessionRef.current;
+    if (!sess) return;
+    const elapsed = Math.min(600, Math.round(sess.maxSeconds));
+    if (elapsed >= 3) {
+      recordBeatListen(sess.beatId, elapsed, sess.completed).catch(() => {});
+    }
+    listenSessionRef.current = null;
+  }, []);
 
   const setVisualizerMode = useCallback((mode: VisualizerMode) => {
     setVisualizerModeState(mode);
@@ -184,12 +282,15 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   /**
-   * Lazily initializes a single Web Audio AnalyserNode on first user-triggered play.
-   * Never creates duplicate AudioContexts; falls back gracefully if CORS or browser blocks it.
+   * Lazily initializes a single Web Audio AnalyserNode ONLY when audio URL is CORS-safe.
+   * Never attaches a tainted cross-origin media element (which would mute output),
+   * never creates duplicate AudioContexts, and never throws uncaught errors.
    */
-  const ensureAudioAnalyser = useCallback(() => {
+  const ensureAudioAnalyser = useCallback((audioUrl?: string) => {
     const audio = audioRef.current;
     if (!audio || analyserFailedRef.current) return;
+    if (audioUrl && !isAudioUrlCorsSafe(audioUrl)) return;
+
     if (analyserRef.current) {
       if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
         audioCtxRef.current.resume().catch(() => {});
@@ -228,7 +329,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const pushRecentlyPlayed = useCallback((beatId: string) => {
     setRecentlyPlayedIds((prev) => {
-      const nextList = [beatId, ...prev.filter((id) => id !== beatId)].slice(0, 12);
+      const nextList = [beatId, ...prev.filter((id) => id !== beatId)].slice(0, 16);
       try {
         localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(nextList));
       } catch {
@@ -238,38 +339,67 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
   }, []);
 
-  const playBeat = useCallback(
-    (beat: Beat, nextQueue?: Beat[], startRatio?: number) => {
+  const startPlaybackInternal = useCallback(
+    (
+      beat: Beat,
+      opts: {
+        nextQueue?: Beat[];
+        startRatio?: number;
+        startSeconds?: number;
+        forcePlay?: boolean;
+      } = {}
+    ) => {
       const audio = audioRef.current;
       if (!audio) return;
+
+      const { nextQueue, startRatio, startSeconds, forcePlay = false } = opts;
 
       if (nextQueue && nextQueue.length > 0) {
         setQueue(nextQueue);
       } else if (queueRef.current.length === 0) {
         setQueue([beat]);
+      } else if (!queueRef.current.some((b) => b.id === beat.id)) {
+        setQueue((prev) => [beat, ...prev]);
       }
 
       const isSameBeat = currentBeatRef.current?.id === beat.id;
+      const effectiveStartSeconds =
+        typeof startSeconds === 'number' && Number.isFinite(startSeconds)
+          ? Math.max(0, startSeconds)
+          : quickPreviewActiveRef.current
+          ? getBeatPreviewStartTime(beat)
+          : null;
+
       if (isSameBeat) {
-        if (typeof startRatio === 'number' && Number.isFinite(startRatio)) {
-          const total =
-            Number.isFinite(audio.duration) && audio.duration > 0
-              ? audio.duration
-              : beat.duration || 0;
-          if (total > 0) {
-            const clamped = Math.max(0, Math.min(1, startRatio));
-            audio.currentTime = clamped * total;
-            setCurrentTime(audio.currentTime);
-          }
+        const total =
+          Number.isFinite(audio.duration) && audio.duration > 0
+            ? audio.duration
+            : beat.duration || 0;
+
+        if (typeof startRatio === 'number' && Number.isFinite(startRatio) && total > 0) {
+          const clamped = Math.max(0, Math.min(1, startRatio));
+          audio.currentTime = clamped * total;
+          setCurrentTime(audio.currentTime);
           if (audio.paused) {
-            ensureAudioAnalyser();
+            ensureAudioAnalyser(beat.audioUrl);
             audio.play().catch(() => {});
           }
           return;
         }
 
-        if (audio.paused) {
-          ensureAudioAnalyser();
+        if (typeof startSeconds === 'number' && Number.isFinite(startSeconds)) {
+          const target = total > 0 ? Math.min(Math.max(0, startSeconds), Math.max(0, total - 0.5)) : Math.max(0, startSeconds);
+          audio.currentTime = target;
+          setCurrentTime(target);
+          if (audio.paused || forcePlay) {
+            ensureAudioAnalyser(beat.audioUrl);
+            audio.play().catch(() => {});
+          }
+          return;
+        }
+
+        if (audio.paused || forcePlay) {
+          ensureAudioAnalyser(beat.audioUrl);
           audio.play().catch(() => {});
         } else {
           audio.pause();
@@ -277,38 +407,60 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return;
       }
 
+      // Switching to a new beat: flush previous listen stats
+      flushListenSession();
+      previewFadeFactorRef.current = 1;
+      previewAdvancingRef.current = false;
+
       currentBeatRef.current = beat;
       setCurrentBeat(beat);
-      setCurrentTime(0);
+      const initialStart = effectiveStartSeconds ?? 0;
+      previewStartTimeRef.current = initialStart;
+      setCurrentTime(initialStart);
       setDuration(beat.duration || 0);
+      if (quickPreviewActiveRef.current && quickPreviewSecondsRef.current > 0) {
+        setQuickPreviewRemaining(quickPreviewSecondsRef.current);
+      }
+
       pendingSeekRatioRef.current =
         typeof startRatio === 'number' && Number.isFinite(startRatio)
           ? Math.max(0, Math.min(1, startRatio))
           : null;
+      pendingSeekSecondsRef.current = effectiveStartSeconds;
 
-      // Enable anonymous CORS for same-origin/CORS-friendly Supabase audio so AnalyserNode works cleanly
-      const isSameOrigin =
-        beat.audioUrl.startsWith('/') || beat.audioUrl.startsWith(window.location.origin);
-      if (isSameOrigin) {
+      const corsSafe = isAudioUrlCorsSafe(beat.audioUrl);
+      if (corsSafe) {
         audio.crossOrigin = 'anonymous';
       } else {
-        audio.crossOrigin = 'anonymous';
+        audio.removeAttribute('crossorigin');
       }
 
-      audio.volume = volumeRef.current;
-      audio.muted = mutedRef.current;
+      // Always re-apply authoritative volume & muted state on track switch
+      audio.volume = volStateRef.current.volume;
+      audio.muted = volStateRef.current.muted;
       audio.src = beat.audioUrl;
       audio.currentTime = 0;
 
-      ensureAudioAnalyser();
+      if (corsSafe) {
+        ensureAudioAnalyser(beat.audioUrl);
+      }
       audio.play().catch(() => {
-        // Fallback if remote storage blocks CORS anonymous header
-        if (audio.crossOrigin) {
+        // Only fall back to non-CORS if we haven't bound MediaElementSourceNode
+        if (!sourceNodeRef.current && audio.crossOrigin) {
           audio.removeAttribute('crossorigin');
           audio.src = beat.audioUrl;
+          audio.volume = volStateRef.current.volume;
+          audio.muted = volStateRef.current.muted;
           audio.play().catch(() => {});
         }
       });
+
+      listenSessionRef.current = {
+        beatId: beat.id,
+        startedAt: Date.now(),
+        maxSeconds: 0,
+        completed: false,
+      };
 
       pushRecentlyPlayed(beat.id);
 
@@ -317,8 +469,68 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         recordBeatPlay(beat.id).catch(() => {});
       }
     },
-    [pushRecentlyPlayed, ensureAudioAnalyser]
+    [pushRecentlyPlayed, ensureAudioAnalyser, flushListenSession]
   );
+
+  const playBeat = useCallback(
+    (beat: Beat, nextQueue?: Beat[], startRatio?: number) => {
+      startPlaybackInternal(beat, { nextQueue, startRatio });
+    },
+    [startPlaybackInternal]
+  );
+
+  const playBeatAtSeconds = useCallback(
+    (beat: Beat, seconds: number, nextQueue?: Beat[]) => {
+      startPlaybackInternal(beat, { nextQueue, startSeconds: seconds, forcePlay: true });
+    },
+    [startPlaybackInternal]
+  );
+
+  const playFromDrop = useCallback(
+    (beat: Beat, nextQueue?: Beat[]) => {
+      const drop = getBeatDropTime(beat);
+      if (drop === null) {
+        startPlaybackInternal(beat, { nextQueue, forcePlay: true });
+        return;
+      }
+      startPlaybackInternal(beat, { nextQueue, startSeconds: drop, forcePlay: true });
+    },
+    [startPlaybackInternal]
+  );
+
+  const playAll = useCallback(
+    (beats: Beat[], startIndex = 0) => {
+      if (!beats || beats.length === 0) return;
+      const safeIdx = Math.max(0, Math.min(beats.length - 1, startIndex));
+      startPlaybackInternal(beats[safeIdx], { nextQueue: beats, forcePlay: true });
+    },
+    [startPlaybackInternal]
+  );
+
+  const addToQueue = useCallback((beat: Beat) => {
+    setQueue((prev) => {
+      if (prev.some((b) => b.id === beat.id)) return prev;
+      return [...prev, beat];
+    });
+  }, []);
+
+  const playNextInQueue = useCallback((beat: Beat) => {
+    setQueue((prev) => {
+      const currId = currentBeatRef.current?.id;
+      const filtered = prev.filter((b) => b.id !== beat.id);
+      if (!currId) return [beat, ...filtered];
+      const currIdx = filtered.findIndex((b) => b.id === currId);
+      if (currIdx === -1) return [beat, ...filtered];
+      const nextList = [...filtered];
+      nextList.splice(currIdx + 1, 0, beat);
+      return nextList;
+    });
+  }, []);
+
+  const clearQueue = useCallback(() => {
+    const curr = currentBeatRef.current;
+    setQueue(curr ? [curr] : []);
+  }, []);
 
   const next = useCallback(
     (fromEnded = false) => {
@@ -329,7 +541,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (isShuffleRef.current && list.length > 1) {
         const candidates = list.filter((b) => b.id !== curr.id);
         const pick = candidates[Math.floor(Math.random() * candidates.length)];
-        if (pick) playBeat(pick);
+        if (pick) startPlaybackInternal(pick, { forcePlay: true });
         return;
       }
 
@@ -341,15 +553,15 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       const nextBeat = list[(idx + 1) % list.length];
       if (nextBeat) {
-        playBeat(nextBeat);
+        startPlaybackInternal(nextBeat, { forcePlay: true });
       }
     },
-    [playBeat]
+    [startPlaybackInternal]
   );
 
   const prev = useCallback(() => {
     const audio = audioRef.current;
-    if (audio && audio.currentTime > 3) {
+    if (audio && audio.currentTime > 3 && !quickPreviewActiveRef.current) {
       audio.currentTime = 0;
       setCurrentTime(0);
       return;
@@ -361,33 +573,158 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const prevIdx = (idx - 1 + list.length) % list.length;
     const prevBeat = list[prevIdx];
     if (prevBeat) {
-      playBeat(prevBeat);
+      startPlaybackInternal(prevBeat, { forcePlay: true });
     }
-  }, [playBeat]);
+  }, [startPlaybackInternal]);
 
+  const setQuickPreviewSeconds = useCallback((sec: QuickPreviewSeconds) => {
+    setQuickPreviewSecondsState(sec);
+    if (sec === 0) {
+      setQuickPreviewActive(false);
+      setQuickPreviewRemaining(0);
+    } else {
+      setQuickPreviewActive(true);
+      setQuickPreviewRemaining(sec);
+      const curr = currentBeatRef.current;
+      const audio = audioRef.current;
+      if (curr && audio) {
+        const start = getBeatPreviewStartTime(curr);
+        previewStartTimeRef.current = start;
+        if (audio.readyState >= 1) {
+          audio.currentTime = Math.min(start, Math.max(0, (audio.duration || curr.duration) - 2));
+        }
+      }
+    }
+  }, []);
+
+  const toggleQuickPreview = useCallback(
+    (preferredSec: 15 | 30 | 45 = 30) => {
+      if (quickPreviewActiveRef.current) {
+        setQuickPreviewActive(false);
+        setQuickPreviewRemaining(0);
+      } else {
+        const dur: 15 | 30 | 45 =
+          quickPreviewSecondsRef.current === 15 ||
+          quickPreviewSecondsRef.current === 30 ||
+          quickPreviewSecondsRef.current === 45
+            ? quickPreviewSecondsRef.current
+            : preferredSec;
+        setQuickPreviewSecondsState(dur);
+        setQuickPreviewActive(true);
+        setQuickPreviewRemaining(dur);
+        const curr = currentBeatRef.current;
+        if (curr) {
+          const start = getBeatPreviewStartTime(curr);
+          previewStartTimeRef.current = start;
+          playBeatAtSeconds(curr, start);
+        }
+      }
+    },
+    [playBeatAtSeconds]
+  );
+
+  const exitQuickPreviewToFull = useCallback(() => {
+    setQuickPreviewActive(false);
+    setQuickPreviewRemaining(0);
+    previewFadeFactorRef.current = 1;
+    const audio = audioRef.current;
+    if (audio) {
+      audio.volume = volStateRef.current.volume;
+      audio.currentTime = 0;
+      setCurrentTime(0);
+      if (audio.paused && currentBeatRef.current) {
+        audio.play().catch(() => {});
+      }
+    }
+  }, []);
+
+  const nextRef = useRef(next);
+  useEffect(() => {
+    nextRef.current = next;
+  }, [next]);
+
+  // Mount SINGLE persistent HTMLAudioElement ONCE (never recreated on re-render!)
   useEffect(() => {
     const audio = new Audio();
-    audio.preload = 'metadata';
-    audio.volume = volumeRef.current;
-    audio.muted = mutedRef.current;
+    audio.preload = 'none';
+    audio.volume = volStateRef.current.volume;
+    audio.muted = volStateRef.current.muted;
     audioRef.current = audio;
 
-    const onTimeUpdate = () => setCurrentTime(audio.currentTime || 0);
+    const onTimeUpdate = () => {
+      const tNow = audio.currentTime || 0;
+      setCurrentTime(tNow);
+
+      const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : currentBeatRef.current?.duration || 0;
+      if (listenSessionRef.current && currentBeatRef.current?.id === listenSessionRef.current.beatId) {
+        if (tNow > listenSessionRef.current.maxSeconds) {
+          listenSessionRef.current.maxSeconds = tNow;
+        }
+        if (dur > 10 && tNow / dur >= 0.85) {
+          listenSessionRef.current.completed = true;
+        }
+      }
+
+      // Quick Preview countdown + smooth 2s fade-out + auto-advance
+      if (quickPreviewActiveRef.current && quickPreviewSecondsRef.current > 0 && !audio.paused) {
+        const elapsed = Math.max(0, tNow - previewStartTimeRef.current);
+        const limit = quickPreviewSecondsRef.current;
+        const remaining = Math.max(0, limit - elapsed);
+        setQuickPreviewRemaining(Math.ceil(remaining));
+
+        if (remaining <= 2 && remaining > 0) {
+          previewFadeFactorRef.current = Math.max(0.08, remaining / 2);
+          audio.volume = Math.max(0, Math.min(1, volStateRef.current.volume * previewFadeFactorRef.current));
+        } else if (remaining > 2 && previewFadeFactorRef.current !== 1) {
+          previewFadeFactorRef.current = 1;
+          audio.volume = volStateRef.current.volume;
+        }
+
+        if (remaining <= 0.08 && !previewAdvancingRef.current) {
+          previewAdvancingRef.current = true;
+          previewFadeFactorRef.current = 1;
+          audio.volume = volStateRef.current.volume;
+          nextRef.current(false);
+        }
+      }
+    };
+
     const onLoadedMetadata = () => {
+      // Keep audio.volume synced after browser loads new track metadata
+      audio.volume = Math.max(0, Math.min(1, volStateRef.current.volume * previewFadeFactorRef.current));
+      audio.muted = volStateRef.current.muted;
       if (Number.isFinite(audio.duration) && audio.duration > 0) {
         setDuration(audio.duration);
-        if (pendingSeekRatioRef.current !== null) {
+        if (pendingSeekSecondsRef.current !== null) {
+          const target = Math.min(
+            Math.max(0, pendingSeekSecondsRef.current),
+            Math.max(0, audio.duration - 0.5)
+          );
+          audio.currentTime = target;
+          previewStartTimeRef.current = target;
+          setCurrentTime(target);
+          pendingSeekSecondsRef.current = null;
+          pendingSeekRatioRef.current = null;
+        } else if (pendingSeekRatioRef.current !== null) {
           audio.currentTime = pendingSeekRatioRef.current * audio.duration;
           setCurrentTime(audio.currentTime);
           pendingSeekRatioRef.current = null;
         }
       }
     };
-    const onPlay = () => setIsPlaying(true);
+
+    const onPlay = () => {
+      audio.volume = Math.max(0, Math.min(1, volStateRef.current.volume * previewFadeFactorRef.current));
+      audio.muted = volStateRef.current.muted;
+      setIsPlaying(true);
+    };
     const onPause = () => setIsPlaying(false);
     const onEnded = () => {
-      if (repeatModeRef.current === 'one') return;
-      next(true);
+      if (listenSessionRef.current) {
+        listenSessionRef.current.completed = true;
+      }
+      if (repeatModeRef.current === 'one' && !quickPreviewActiveRef.current) return;
+      nextRef.current(true);
     };
 
     audio.addEventListener('timeupdate', onTimeUpdate);
@@ -396,7 +733,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     audio.addEventListener('pause', onPause);
     audio.addEventListener('ended', onEnded);
 
+    const onBeforeUnload = () => flushListenSession();
+    window.addEventListener('beforeunload', onBeforeUnload);
+
     return () => {
+      flushListenSession();
+      window.removeEventListener('beforeunload', onBeforeUnload);
       audio.pause();
       audio.removeEventListener('timeupdate', onTimeUpdate);
       audio.removeEventListener('loadedmetadata', onLoadedMetadata);
@@ -410,13 +752,15 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         analyserRef.current = null;
       }
     };
-  }, [next]);
+  }, [flushListenSession]);
 
   const togglePlay = useCallback(() => {
     const audio = audioRef.current;
     if (!audio || !currentBeatRef.current) return;
     if (audio.paused) {
-      ensureAudioAnalyser();
+      ensureAudioAnalyser(currentBeatRef.current.audioUrl);
+      audio.volume = volStateRef.current.volume;
+      audio.muted = volStateRef.current.muted;
       audio.play().catch(() => {});
     } else {
       audio.pause();
@@ -437,6 +781,18 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, []);
 
+  const seekToSeconds = useCallback((seconds: number) => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const total =
+      Number.isFinite(audio.duration) && audio.duration > 0
+        ? audio.duration
+        : currentBeatRef.current?.duration || 0;
+    const clamped = total > 0 ? Math.max(0, Math.min(total, seconds)) : Math.max(0, seconds);
+    audio.currentTime = clamped;
+    setCurrentTime(clamped);
+  }, []);
+
   const seekBy = useCallback((deltaSeconds: number) => {
     const audio = audioRef.current;
     if (!audio || !currentBeatRef.current) return;
@@ -451,29 +807,24 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const setVolume = useCallback((vol: number) => {
-    const clamped = Math.max(0, Math.min(1, Math.round(vol * 100) / 100));
-    setVolumeState(clamped);
-    if (clamped > 0 && mutedRef.current) {
-      setIsMuted(false);
-    }
-    if (audioRef.current) {
-      audioRef.current.volume = clamped;
-      if (clamped > 0) audioRef.current.muted = false;
-    }
+    setVolState((prev) => {
+      const nextState = applyUserVolumeChange(prev, vol);
+      if (audioRef.current) {
+        audioRef.current.volume = nextState.volume * previewFadeFactorRef.current;
+        audioRef.current.muted = nextState.muted;
+      }
+      return nextState;
+    });
   }, []);
 
   const toggleMute = useCallback(() => {
-    setIsMuted((prevMuted) => {
-      const nextMuted = !prevMuted;
-      if (!nextMuted && volumeRef.current === 0) {
-        const restored = lastNonZeroVolumeRef.current > 0 ? lastNonZeroVolumeRef.current : DEFAULT_VOLUME;
-        setVolumeState(restored);
-        if (audioRef.current) audioRef.current.volume = restored;
-      }
+    setVolState((prev) => {
+      const nextState = applyMuteToggle(prev);
       if (audioRef.current) {
-        audioRef.current.muted = nextMuted;
+        audioRef.current.volume = nextState.volume * previewFadeFactorRef.current;
+        audioRef.current.muted = nextState.muted;
       }
-      return nextMuted;
+      return nextState;
     });
   }, []);
 
@@ -561,10 +912,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         seekBy(-5);
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
-        setVolume(Math.min(1, volumeRef.current + 0.08));
+        setVolume(Math.min(1, volStateRef.current.volume + 0.08));
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setVolume(Math.max(0, volumeRef.current - 0.08));
+        setVolume(Math.max(0, volStateRef.current.volume - 0.08));
       } else if (e.key.toLowerCase() === 'm') {
         e.preventDefault();
         toggleMute();
@@ -593,12 +944,25 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         fullscreenOpen,
         visualizerMode,
         analyserNode,
+        quickPreviewSeconds,
+        quickPreviewActive,
+        quickPreviewRemaining,
+        setQuickPreviewSeconds,
+        toggleQuickPreview,
+        exitQuickPreviewToFull,
         setVisualizerMode,
         setQueueOpen,
         setFullscreenOpen,
         playBeat,
+        playBeatAtSeconds,
+        playFromDrop,
+        playAll,
+        addToQueue,
+        playNextInQueue,
+        clearQueue,
         togglePlay,
         seekTo,
+        seekToSeconds,
         seekBy,
         next: () => next(false),
         prev,

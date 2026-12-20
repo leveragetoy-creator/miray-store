@@ -1,14 +1,18 @@
 import type {
   AdminAuthConfig,
   AdminOverviewData,
+  AnalyticsRange,
   Beat,
+  BeatPack,
   ContractData,
   CustomBeatBrief,
   LicenseKey,
   LicenseTier,
+  MetadataHistoryEntry,
   Order,
   OrderItem,
   OrderStatus,
+  PaginatedBeatsResponse,
   PromoCode,
   StoreData,
   StoreSettings,
@@ -211,13 +215,62 @@ export function recordStoreVisit(): void {
   fetch('/api/analytics/visit', { method: 'POST' }).catch(() => {});
 }
 
-export function recordSearchTerm(query: string): void {
+export function recordSearchTerm(query: string, zeroResults = false): void {
   if (!query || query.trim().length < 2) return;
   fetch('/api/analytics/search', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query: query.trim() }),
+    body: JSON.stringify({ query: query.trim(), zeroResults }),
   }).catch(() => {});
+}
+
+export async function recordBeatListen(
+  beatId: string,
+  seconds: number,
+  completed: boolean
+): Promise<void> {
+  if (!beatId || seconds < 3) return;
+  await fetch('/api/analytics/listen', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ beatId, seconds, completed }),
+  }).catch(() => {});
+}
+
+export async function fetchPaginatedBeats(
+  params: {
+    limit?: number;
+    offset?: number;
+    q?: string;
+    genre?: string;
+    key?: string;
+    mood?: string;
+    tag?: string | null;
+    typeBeat?: string | null;
+    minBpm?: number | null;
+    maxBpm?: number | null;
+    maxPrice?: number;
+    sort?: string;
+    favorites?: string[];
+  },
+  signal?: AbortSignal
+): Promise<PaginatedBeatsResponse> {
+  const qs = new URLSearchParams();
+  if (params.limit) qs.set('limit', String(params.limit));
+  if (params.offset) qs.set('offset', String(params.offset));
+  if (params.q?.trim()) qs.set('q', params.q.trim());
+  if (params.genre && params.genre !== 'All') qs.set('genre', params.genre);
+  if (params.key && params.key !== 'All') qs.set('key', params.key);
+  if (params.mood && params.mood !== 'All') qs.set('mood', params.mood);
+  if (params.tag) qs.set('tag', params.tag);
+  if (params.typeBeat) qs.set('typeBeat', params.typeBeat);
+  if (params.minBpm !== null && params.minBpm !== undefined) qs.set('minBpm', String(params.minBpm));
+  if (params.maxBpm !== null && params.maxBpm !== undefined) qs.set('maxBpm', String(params.maxBpm));
+  if (params.maxPrice && params.maxPrice > 0) qs.set('maxPrice', String(params.maxPrice));
+  if (params.sort) qs.set('sort', params.sort);
+  if (params.favorites && params.favorites.length > 0) qs.set('favorites', params.favorites.join(','));
+  const res = await fetch(`/api/beats?${qs.toString()}`, { signal });
+  return handleJson<PaginatedBeatsResponse>(res);
 }
 
 export async function fetchPopularSearches(): Promise<string[]> {
@@ -239,6 +292,7 @@ export async function createPaymentSession(payload: {
   contactChannel: string;
   notes: string;
   items: OrderItem[];
+  packs?: Array<{ packId: string; licenseKey: Exclude<LicenseKey, 'exclusive'> }>;
   promoCode?: string;
   idempotencyKey?: string;
   website?: string;
@@ -343,6 +397,7 @@ export interface SubmitOrderPayload {
   contactChannel: string;
   notes: string;
   items: OrderItem[];
+  packs?: Array<{ packId: string; licenseKey: Exclude<LicenseKey, 'exclusive'> }>;
   subtotal: number;
   discount: number;
   total: number;
@@ -387,11 +442,113 @@ export async function adminLogout(): Promise<void> {
   }
 }
 
-export async function fetchAdminOverview(): Promise<AdminOverviewData> {
-  const res = await fetch('/api/admin/overview', {
+export async function fetchAdminOverview(range: AnalyticsRange = '30d'): Promise<AdminOverviewData> {
+  const res = await fetch(`/api/admin/overview?range=${encodeURIComponent(range)}`, {
     headers: adminAuthHeaders(),
   });
   return handleJson<AdminOverviewData>(res);
+}
+
+export async function bulkUpdateBeats(payload: {
+  ids: string[];
+  changes: Record<string, unknown>;
+  dryRun?: boolean;
+}): Promise<{
+  ok: boolean;
+  dryRun?: boolean;
+  affectedCount?: number;
+  updatedCount?: number;
+  preview?: Array<{
+    id: string;
+    title: string;
+    before: Record<string, unknown>;
+    after: Record<string, unknown>;
+  }>;
+  historyEntry?: MetadataHistoryEntry;
+}> {
+  const res = await fetch('/api/beats/bulk-update', {
+    method: 'POST',
+    headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function fetchDuplicateBeats(): Promise<{
+  groups: Array<{
+    reason: string;
+    key: string;
+    beats: Array<{
+      id: string;
+      title: string;
+      bpm: number;
+      musicalKey: string;
+      duration: number;
+      status: string;
+    }>;
+  }>;
+}> {
+  const res = await fetch('/api/admin/duplicates', {
+    headers: adminAuthHeaders(),
+  });
+  return handleJson(res);
+}
+
+export async function suggestBeatDrop(beatId: string): Promise<{
+  beatId: string;
+  suggestedDropTime: number | null;
+  confidence: 'detected' | 'none';
+}> {
+  const res = await fetch(`/api/beats/${encodeURIComponent(beatId)}/suggest-drop`, {
+    method: 'POST',
+    headers: adminAuthHeaders(),
+  });
+  return handleJson(res);
+}
+
+export async function createAdminPack(payload: {
+  title: string;
+  description?: string;
+  coverUrl?: string;
+  beatIds: string[];
+  allowedLicenses: Exclude<LicenseKey, 'exclusive'>[];
+  prices: Partial<Record<Exclude<LicenseKey, 'exclusive'>, number>>;
+  published?: boolean;
+}): Promise<{ pack: BeatPack }> {
+  const res = await fetch('/api/admin/packs', {
+    method: 'POST',
+    headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function updateAdminPack(
+  id: string,
+  payload: Partial<{
+    title: string;
+    description: string;
+    coverUrl: string;
+    beatIds: string[];
+    allowedLicenses: Exclude<LicenseKey, 'exclusive'>[];
+    prices: Partial<Record<Exclude<LicenseKey, 'exclusive'>, number>>;
+    published: boolean;
+  }>
+): Promise<{ pack: BeatPack }> {
+  const res = await fetch(`/api/admin/packs/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function deleteAdminPack(id: string): Promise<void> {
+  const res = await fetch(`/api/admin/packs/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: adminAuthHeaders(),
+  });
+  await handleJson(res);
 }
 
 export async function downloadAdminAnalyticsCsv(): Promise<void> {

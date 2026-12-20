@@ -14,12 +14,14 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  Timer,
   X,
+  Zap,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useLanguage } from '../context/LanguageContext';
-import { usePlayer, type VisualizerMode } from '../context/PlayerContext';
+import { getBeatDropTime, usePlayer, type VisualizerMode } from '../context/PlayerContext';
 import { useToast } from '../context/ToastContext';
 import type { Beat } from '../types/store';
 import { formatDuration } from '../utils/audioPeaks';
@@ -52,9 +54,13 @@ export const MobileFullPlayer: React.FC<MobileFullPlayerProps> = ({
     fullscreenOpen,
     visualizerMode,
     analyserNode,
+    quickPreviewActive,
+    quickPreviewRemaining,
+    toggleQuickPreview,
     setVisualizerMode,
     setFullscreenOpen,
     playBeat,
+    playFromDrop,
     togglePlay,
     seekTo,
     next,
@@ -75,6 +81,7 @@ export const MobileFullPlayer: React.FC<MobileFullPlayerProps> = ({
   const progress = duration > 0 ? Math.min(1, currentTime / duration) : 0;
   const displayPrice = getDisplayPrice(currentBeat);
   const liked = isFavorite(currentBeat.id);
+  const dropTime = getBeatDropTime(currentBeat);
 
   // Non-intrusive swipe gestures on artwork zone (down = collapse, left = next, right = prev)
   const handleSwipeStart = (e: React.TouchEvent) => {
@@ -305,6 +312,36 @@ export const MobileFullPlayer: React.FC<MobileFullPlayerProps> = ({
                   <p className="mt-0.5 font-mono-tech text-xs text-zinc-300">
                     {currentBeat.genre} • {currentBeat.bpm} BPM • {currentBeat.musicalKey}
                   </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    {dropTime !== null && (
+                      <button
+                        type="button"
+                        onClick={() => playFromDrop(currentBeat)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#B9FF38]/35 bg-[#B9FF38]/15 px-2.5 py-1 font-mono-tech text-[10px] font-bold text-[#B9FF38] cursor-pointer"
+                      >
+                        <Zap className="h-3 w-3" />
+                        <span>
+                          {t.v3.skipToDrop} ({formatDuration(dropTime)})
+                        </span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => toggleQuickPreview(30)}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-mono-tech text-[10px] font-bold cursor-pointer ${
+                        quickPreviewActive
+                          ? 'border-[#B9FF38] bg-[#B9FF38] text-[#070709]'
+                          : 'border-white/15 bg-white/[0.06] text-zinc-200'
+                      }`}
+                    >
+                      <Timer className="h-3 w-3" />
+                      <span>
+                        {quickPreviewActive
+                          ? `${t.v3.quickPreviewActive}: ${quickPreviewRemaining}s`
+                          : t.v3.quickPreview}
+                      </span>
+                    </button>
+                  </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <button

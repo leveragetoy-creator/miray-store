@@ -1,21 +1,37 @@
 import React, { useState } from 'react';
-import { Heart, LayoutGrid, Layers, List, SlidersHorizontal, X } from 'lucide-react';
+import {
+  Heart,
+  LayoutGrid,
+  Layers,
+  List,
+  Play,
+  Search,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
+import { localizeMood } from '../utils/licenseI18n';
 import { ModalPortal } from './ModalPortal';
 
 export type ViewMode = 'hybrid' | 'list' | 'cards';
 export type SortBy = 'newest' | 'popular' | 'bpm_asc' | 'price_asc';
 
 interface FilterBarProps {
+  searchQuery: string;
+  onSearchChange: (q: string) => void;
+  onSearchSubmit?: () => void;
   genres: string[];
   keys: string[];
   moods: string[];
+  typeBeats?: string[];
   selectedGenre: string;
   onGenreChange: (g: string) => void;
   selectedKey: string;
   onKeyChange: (k: string) => void;
   selectedMood: string;
   onMoodChange: (m: string) => void;
+  selectedTypeBeat?: string;
+  onTypeBeatChange?: (tb: string) => void;
   maxPrice: number;
   onMaxPriceChange: (p: number) => void;
   bpmBounds: { min: number; max: number };
@@ -33,19 +49,26 @@ interface FilterBarProps {
   onViewModeChange: (m: ViewMode) => void;
   resultCount: number;
   onResetAll: () => void;
+  onPlayAll?: () => void;
   hasActiveFilters: boolean;
 }
 
 export const FilterBar: React.FC<FilterBarProps> = ({
+  searchQuery,
+  onSearchChange,
+  onSearchSubmit,
   genres,
   keys,
   moods,
+  typeBeats = [],
   selectedGenre,
   onGenreChange,
   selectedKey,
   onKeyChange,
   selectedMood,
   onMoodChange,
+  selectedTypeBeat = 'All',
+  onTypeBeatChange,
   maxPrice,
   onMaxPriceChange,
   bpmBounds,
@@ -63,13 +86,14 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onViewModeChange,
   resultCount,
   onResetAll,
+  onPlayAll,
   hasActiveFilters,
 }) => {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const [sheetOpen, setSheetOpen] = useState(false);
 
   const selectClass =
-    'h-9 rounded-xl border border-white/10 bg-[#141418] px-3 text-xs font-medium text-zinc-200 outline-none transition-colors focus:border-[#B9FF38]/40 hover:border-white/20 cursor-pointer';
+    'h-9 rounded-xl border border-white/10 bg-[#141418] px-2.5 text-xs font-medium text-zinc-200 outline-none transition-colors focus:border-[#B9FF38]/40 hover:border-white/20 cursor-pointer';
 
   const span = Math.max(1, bpmBounds.max - bpmBounds.min);
   const leftPct = Math.max(0, Math.min(100, ((bpmMin - bpmBounds.min) / span) * 100));
@@ -80,6 +104,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     selectedGenre !== 'All',
     selectedKey !== 'All',
     selectedMood !== 'All',
+    selectedTypeBeat !== 'All',
     maxPrice > 0,
     isBpmFiltered,
     Boolean(activeTag),
@@ -88,11 +113,11 @@ export const FilterBar: React.FC<FilterBarProps> = ({
 
   const renderDualBpmSlider = (compact = false) => (
     <div
-      className={`flex items-center gap-2.5 rounded-xl border border-white/10 bg-[#141418] px-3 ${
-        compact ? 'h-9 min-w-[200px]' : 'py-3 flex-col items-stretch gap-2'
+      className={`flex items-center gap-2 rounded-xl border border-white/10 bg-[#141418] px-2.5 ${
+        compact ? 'h-9 min-w-[178px]' : 'py-3 flex-col items-stretch gap-2'
       }`}
     >
-      <div className="flex items-center justify-between gap-2 shrink-0">
+      <div className="flex items-center justify-between gap-1.5 shrink-0">
         <span className="font-mono-tech text-[10px] text-zinc-400 uppercase">BPM</span>
         <span
           className={`font-mono-tech text-[11px] font-semibold ${
@@ -102,7 +127,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           {bpmMin}–{bpmMax}
         </span>
       </div>
-      <div className="relative flex h-5 flex-1 items-center min-w-[96px]">
+      <div className="relative flex h-5 flex-1 items-center min-w-[82px]">
         <div className="h-1 w-full rounded-full bg-white/10" />
         <div
           className="absolute h-1 rounded-full bg-[#B9FF38]"
@@ -138,14 +163,43 @@ export const FilterBar: React.FC<FilterBarProps> = ({
 
   return (
     <>
-      <div className="flex flex-col gap-3 rounded-2xl border border-white/[0.08] bg-[#101014] p-3 sm:p-3.5">
-        {/* Mobile compact bar (< md) */}
-        <div className="flex items-center justify-between gap-2 md:hidden">
-          <div className="flex items-center gap-2">
+      {/* Sticky Compact Catalog Filter Bar (sits cleanly below Navbar z-40, never overlaps ModalPortal z-[120]) */}
+      <div
+        data-sticky-filter-bar="true"
+        className="sticky top-16 z-30 flex flex-col gap-2.5 rounded-2xl border border-white/[0.09] bg-[#101014]/92 p-2.5 sm:p-3 backdrop-blur-xl shadow-lg"
+      >
+        {/* Mobile compact bar (< md): Search / Filters / Sort / Favorites */}
+        <div className="flex flex-col gap-2 md:hidden">
+          <div className="flex items-center gap-1.5">
+            <div className="relative flex-1 min-w-0">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => onSearchChange(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') onSearchSubmit?.();
+                }}
+                placeholder={t.hero.searchPlaceholder}
+                aria-label={t.hero.searchPlaceholder}
+                className="h-10 w-full rounded-xl border border-white/10 bg-[#141418] pl-8 pr-7 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#B9FF38]/40"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => onSearchChange('')}
+                  aria-label={t.hero.clearSearch}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => setSheetOpen(true)}
-              className={`inline-flex h-10 items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold transition-all cursor-pointer ${
+              aria-label={t.catalog.filters}
+              className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-all cursor-pointer ${
                 activeFilterCount > 0
                   ? 'border-[#B9FF38]/40 bg-[#B9FF38]/12 text-[#B9FF38]'
                   : 'border-white/10 bg-[#141418] text-zinc-200'
@@ -159,60 +213,102 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 </span>
               )}
             </button>
-
-            <button
-              type="button"
-              onClick={onToggleFavoritesOnly}
-              aria-label={t.catalog.saved}
-              className={`inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold cursor-pointer ${
-                favoritesOnly
-                  ? 'border-rose-500/45 bg-rose-500/15 text-rose-300'
-                  : 'border-white/10 bg-[#141418] text-zinc-300'
-              }`}
-            >
-              <Heart className={`h-3.5 w-3.5 ${favoritesOnly ? 'fill-rose-400 text-rose-400' : ''}`} />
-              {favoritesCount > 0 && <span className="font-mono-tech text-[11px]">{favoritesCount}</span>}
-            </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="font-mono-tech text-xs text-zinc-400">
-              {resultCount} {resultCount === 1 ? t.catalog.beatFound : t.catalog.beatsFound}
-            </span>
-            <div className="inline-flex items-center rounded-xl border border-white/10 bg-black/40 p-1">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <select
+                value={sortBy}
+                onChange={(e) => onSortChange(e.target.value as SortBy)}
+                aria-label={t.catalog.sortNewest}
+                className="h-9 max-w-[130px] rounded-xl border border-white/10 bg-[#141418] px-2 text-[11px] font-medium text-zinc-200 outline-none"
+              >
+                <option value="newest">{t.catalog.sortNewest}</option>
+                <option value="popular">{t.catalog.sortPopular}</option>
+                <option value="bpm_asc">{t.catalog.sortBpmAsc}</option>
+                <option value="price_asc">{t.catalog.sortPriceAsc}</option>
+              </select>
+
               <button
                 type="button"
-                onClick={() => onViewModeChange('list')}
-                aria-label={t.catalog.list}
-                className={`rounded-lg p-1.5 transition-all cursor-pointer ${
-                  viewMode === 'list' || viewMode === 'hybrid'
-                    ? 'bg-[#B9FF38] text-[#070709]'
-                    : 'text-zinc-400'
+                onClick={onToggleFavoritesOnly}
+                aria-label={t.catalog.saved}
+                aria-pressed={favoritesOnly}
+                className={`inline-flex h-9 items-center gap-1 rounded-xl border px-2.5 text-xs font-semibold cursor-pointer ${
+                  favoritesOnly
+                    ? 'border-rose-500/45 bg-rose-500/15 text-rose-300'
+                    : 'border-white/10 bg-[#141418] text-zinc-300'
                 }`}
               >
-                <List className="h-3.5 w-3.5" />
+                <Heart className={`h-3.5 w-3.5 ${favoritesOnly ? 'fill-rose-400 text-rose-400' : ''}`} />
+                {favoritesCount > 0 && <span className="font-mono-tech text-[11px]">{favoritesCount}</span>}
               </button>
-              <button
-                type="button"
-                onClick={() => onViewModeChange('cards')}
-                aria-label={t.catalog.cards}
-                className={`rounded-lg p-1.5 transition-all cursor-pointer ${
-                  viewMode === 'cards' ? 'bg-[#B9FF38] text-[#070709]' : 'text-zinc-400'
-                }`}
-              >
-                <LayoutGrid className="h-3.5 w-3.5" />
-              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="font-mono-tech text-[11px] text-zinc-400">
+                {resultCount} {resultCount === 1 ? t.catalog.beatFound : t.catalog.beatsFound}
+              </span>
+              <div className="inline-flex items-center rounded-xl border border-white/10 bg-black/40 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => onViewModeChange('list')}
+                  aria-label={t.catalog.list}
+                  className={`rounded-lg p-1.5 transition-all cursor-pointer ${
+                    viewMode === 'list' || viewMode === 'hybrid'
+                      ? 'bg-[#B9FF38] text-[#070709]'
+                      : 'text-zinc-400'
+                  }`}
+                >
+                  <List className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onViewModeChange('cards')}
+                  aria-label={t.catalog.cards}
+                  className={`rounded-lg p-1.5 transition-all cursor-pointer ${
+                    viewMode === 'cards' ? 'bg-[#B9FF38] text-[#070709]' : 'text-zinc-400'
+                  }`}
+                >
+                  <LayoutGrid className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Desktop full filter bar (md+) */}
-        <div className="hidden md:flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2">
+        {/* Desktop compact sticky bar (md+) */}
+        <div className="hidden md:flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="relative w-44 lg:w-52">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => onSearchChange(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') onSearchSubmit?.();
+                }}
+                placeholder={t.hero.searchPlaceholder}
+                aria-label={t.hero.searchPlaceholder}
+                className="h-9 w-full rounded-xl border border-white/10 bg-[#141418] pl-8 pr-7 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#B9FF38]/40"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => onSearchChange('')}
+                  aria-label={t.hero.clearSearch}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+
             <select
               value={selectedGenre}
               onChange={(e) => onGenreChange(e.target.value)}
-              aria-label="Filter by genre"
+              aria-label={t.catalog.allGenres}
               className={selectClass}
             >
               {genres.map((g) => (
@@ -225,7 +321,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             <select
               value={selectedKey}
               onChange={(e) => onKeyChange(e.target.value)}
-              aria-label="Filter by musical key"
+              aria-label={t.catalog.allKeys}
               className={selectClass}
             >
               {keys.map((k) => (
@@ -238,20 +334,35 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             <select
               value={selectedMood}
               onChange={(e) => onMoodChange(e.target.value)}
-              aria-label="Filter by mood"
+              aria-label={t.catalog.allMoods}
               className={selectClass}
             >
               {moods.map((m) => (
                 <option key={m} value={m}>
-                  {m === 'All' ? t.catalog.allMoods : m}
+                  {m === 'All' ? t.catalog.allMoods : localizeMood(m, lang)}
                 </option>
               ))}
             </select>
 
+            {typeBeats.length > 1 && onTypeBeatChange && (
+              <select
+                value={selectedTypeBeat}
+                onChange={(e) => onTypeBeatChange(e.target.value)}
+                aria-label={t.v3.typeBeatFilter}
+                className={selectClass}
+              >
+                {typeBeats.map((tb) => (
+                  <option key={tb} value={tb}>
+                    {tb === 'All' ? t.v3.allTypeBeats : `${tb} Type`}
+                  </option>
+                ))}
+              </select>
+            )}
+
             <select
               value={maxPrice}
               onChange={(e) => onMaxPriceChange(Number(e.target.value))}
-              aria-label="Filter by max price"
+              aria-label={t.catalog.allPrices}
               className={selectClass}
             >
               <option value={0}>{t.catalog.allPrices}</option>
@@ -266,7 +377,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             <select
               value={sortBy}
               onChange={(e) => onSortChange(e.target.value as SortBy)}
-              aria-label="Sort beats"
+              aria-label={t.catalog.sortNewest}
               className={selectClass}
             >
               <option value="newest">{t.catalog.sortNewest}</option>
@@ -278,42 +389,33 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             <button
               type="button"
               onClick={onToggleFavoritesOnly}
-              className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-all cursor-pointer ${
+              aria-pressed={favoritesOnly}
+              className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-all cursor-pointer ${
                 favoritesOnly
                   ? 'border-rose-500/45 bg-rose-500/15 text-rose-300'
                   : 'border-white/10 bg-[#141418] text-zinc-300 hover:border-white/25 hover:text-white'
               }`}
             >
               <Heart className={`h-3.5 w-3.5 ${favoritesOnly ? 'fill-rose-400 text-rose-400' : ''}`} />
-              <span>
-                {t.catalog.saved}
-                {favoritesCount > 0 ? ` (${favoritesCount})` : ''}
-              </span>
+              <span>{t.catalog.saved}</span>
+              {favoritesCount > 0 && (
+                <span className="font-mono-tech text-[10px] opacity-80">({favoritesCount})</span>
+              )}
             </button>
-
-            {activeTag && (
-              <button
-                type="button"
-                onClick={onClearTag}
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#B9FF38]/35 bg-[#B9FF38]/10 px-2.5 text-xs font-medium text-[#B9FF38] hover:bg-[#B9FF38]/20 cursor-pointer"
-              >
-                <span>#{activeTag}</span>
-                <X className="h-3 w-3" />
-              </button>
-            )}
-
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={onResetAll}
-                className="px-1.5 text-xs font-medium text-zinc-400 underline-offset-4 hover:text-white hover:underline cursor-pointer"
-              >
-                {t.catalog.reset}
-              </button>
-            )}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            {onPlayAll && resultCount > 0 && (
+              <button
+                type="button"
+                onClick={onPlayAll}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#B9FF38]/30 bg-[#B9FF38]/10 px-3 text-xs font-bold text-[#B9FF38] hover:bg-[#B9FF38]/20 cursor-pointer"
+              >
+                <Play className="h-3 w-3 fill-current" />
+                <span>{t.v3.playAllResults}</span>
+              </button>
+            )}
+
             <span className="font-mono-tech text-xs text-zinc-400">
               {resultCount} {resultCount === 1 ? t.catalog.beatFound : t.catalog.beatsFound}
             </span>
@@ -323,47 +425,63 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 type="button"
                 onClick={() => onViewModeChange('hybrid')}
                 title={t.catalog.hybrid}
-                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
-                  viewMode === 'hybrid' ? 'bg-[#B9FF38] text-[#070709]' : 'text-zinc-400 hover:text-white'
+                aria-label={t.catalog.hybrid}
+                className={`rounded-lg p-1.5 transition-all cursor-pointer ${
+                  viewMode === 'hybrid'
+                    ? 'bg-[#B9FF38] text-[#070709]'
+                    : 'text-zinc-400 hover:text-white'
                 }`}
               >
                 <Layers className="h-3.5 w-3.5" />
-                <span className="hidden lg:inline">{t.catalog.hybrid}</span>
               </button>
               <button
                 type="button"
                 onClick={() => onViewModeChange('list')}
                 title={t.catalog.list}
-                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
-                  viewMode === 'list' ? 'bg-[#B9FF38] text-[#070709]' : 'text-zinc-400 hover:text-white'
+                aria-label={t.catalog.list}
+                className={`rounded-lg p-1.5 transition-all cursor-pointer ${
+                  viewMode === 'list'
+                    ? 'bg-[#B9FF38] text-[#070709]'
+                    : 'text-zinc-400 hover:text-white'
                 }`}
               >
                 <List className="h-3.5 w-3.5" />
-                <span className="hidden lg:inline">{t.catalog.list}</span>
               </button>
               <button
                 type="button"
                 onClick={() => onViewModeChange('cards')}
                 title={t.catalog.cards}
-                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
-                  viewMode === 'cards' ? 'bg-[#B9FF38] text-[#070709]' : 'text-zinc-400 hover:text-white'
+                aria-label={t.catalog.cards}
+                className={`rounded-lg p-1.5 transition-all cursor-pointer ${
+                  viewMode === 'cards'
+                    ? 'bg-[#B9FF38] text-[#070709]'
+                    : 'text-zinc-400 hover:text-white'
                 }`}
               >
                 <LayoutGrid className="h-3.5 w-3.5" />
-                <span className="hidden lg:inline">{t.catalog.cards}</span>
               </button>
             </div>
           </div>
         </div>
 
-        {/* Active individual filter clear pills */}
+        {/* Removable active filter chips */}
         {hasActiveFilters && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-white/[0.06] pt-2">
+            {searchQuery.trim() && (
+              <button
+                type="button"
+                onClick={() => onSearchChange('')}
+                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.05] px-2 py-0.5 text-[11px] font-semibold text-zinc-200 hover:border-white/30 cursor-pointer"
+              >
+                <span>“{searchQuery.trim()}”</span>
+                <X className="h-3 w-3" />
+              </button>
+            )}
             {selectedGenre !== 'All' && (
               <button
                 type="button"
                 onClick={() => onGenreChange('All')}
-                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-white/30 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.05] px-2 py-0.5 text-[11px] font-semibold text-zinc-200 hover:border-white/30 cursor-pointer"
               >
                 <span>{selectedGenre}</span>
                 <X className="h-3 w-3" />
@@ -373,7 +491,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               <button
                 type="button"
                 onClick={() => onKeyChange('All')}
-                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-white/30 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.05] px-2 py-0.5 text-[11px] font-semibold text-zinc-200 hover:border-white/30 cursor-pointer"
               >
                 <span>{selectedKey}</span>
                 <X className="h-3 w-3" />
@@ -383,9 +501,19 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               <button
                 type="button"
                 onClick={() => onMoodChange('All')}
-                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-white/30 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.05] px-2 py-0.5 text-[11px] font-semibold text-zinc-200 hover:border-white/30 cursor-pointer"
               >
-                <span>{selectedMood}</span>
+                <span>{localizeMood(selectedMood, lang)}</span>
+                <X className="h-3 w-3" />
+              </button>
+            )}
+            {selectedTypeBeat !== 'All' && onTypeBeatChange && (
+              <button
+                type="button"
+                onClick={() => onTypeBeatChange('All')}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#B9FF38]/30 bg-[#B9FF38]/12 px-2 py-0.5 text-[11px] font-semibold text-[#B9FF38] cursor-pointer"
+              >
+                <span>{selectedTypeBeat} Type</span>
                 <X className="h-3 w-3" />
               </button>
             )}
@@ -393,7 +521,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               <button
                 type="button"
                 onClick={() => onMaxPriceChange(0)}
-                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:border-white/30 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.05] px-2 py-0.5 text-[11px] font-semibold text-zinc-200 hover:border-white/30 cursor-pointer"
               >
                 <span>≤ ${maxPrice}</span>
                 <X className="h-3 w-3" />
@@ -403,7 +531,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               <button
                 type="button"
                 onClick={() => onBpmChange(bpmBounds.min, bpmBounds.max)}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#B9FF38]/30 bg-[#B9FF38]/10 px-2.5 py-1 text-[11px] font-semibold text-[#B9FF38] cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.05] px-2 py-0.5 text-[11px] font-semibold text-zinc-200 hover:border-white/30 cursor-pointer"
               >
                 <span>
                   {bpmMin}–{bpmMax} BPM
@@ -415,70 +543,99 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               <button
                 type="button"
                 onClick={onClearTag}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#B9FF38]/35 bg-[#B9FF38]/10 px-2.5 py-1 text-[11px] font-semibold text-[#B9FF38] cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg border border-[#B9FF38]/30 bg-[#B9FF38]/12 px-2 py-0.5 text-[11px] font-semibold text-[#B9FF38] cursor-pointer"
               >
                 <span>#{activeTag}</span>
                 <X className="h-3 w-3" />
               </button>
             )}
+            {favoritesOnly && (
+              <button
+                type="button"
+                onClick={onToggleFavoritesOnly}
+                className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/15 px-2 py-0.5 text-[11px] font-semibold text-rose-300 cursor-pointer"
+              >
+                <span>{t.catalog.saved}</span>
+                <X className="h-3 w-3" />
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onResetAll}
-              className="md:hidden rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-zinc-300 cursor-pointer"
+              className="ml-auto text-[11px] font-semibold text-zinc-400 hover:text-white underline cursor-pointer"
             >
-              {t.catalog.reset}
+              {t.catalog.resetAll}
             </button>
           </div>
         )}
       </div>
 
-      {/* Mobile Bottom Sheet Filter Drawer (Portal above StickyPlayer!) */}
-      <ModalPortal isOpen={sheetOpen} onClose={() => setSheetOpen(false)} zIndexClass="z-[120]">
-        <div
-          onClick={() => setSheetOpen(false)}
-          className="flex h-[100dvh] w-full items-end bg-black/78 backdrop-blur-sm md:hidden"
-        >
+      {/* Mobile Bottom Sheet via ModalPortal (ALWAYS above StickyPlayer!) */}
+      <ModalPortal isOpen={sheetOpen} onClose={() => setSheetOpen(false)}>
+        <div className="fixed inset-0 flex items-end bg-black/80 backdrop-blur-sm md:hidden">
           <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={t.catalog.filters}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-h-[88dvh] overflow-y-auto rounded-t-3xl border-t border-white/15 bg-[#101014] p-5 pb-safe shadow-2xl"
+            className="flex max-h-[88dvh] w-full flex-col rounded-t-3xl border-t border-white/15 bg-[#101014] shadow-2xl"
           >
-            <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-white/20" />
-            <div className="flex items-center justify-between pb-4 border-b border-white/10">
-              <h3 className="font-display text-base font-bold text-white">{t.catalog.filters}</h3>
+            <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-5 py-4">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="h-4 w-4 text-[#B9FF38]" />
+                <h3 className="font-display text-base font-bold text-white">{t.catalog.filters}</h3>
+              </div>
               <button
                 type="button"
                 onClick={() => setSheetOpen(false)}
-                aria-label={t.catalog.closeFilters}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-400 cursor-pointer"
+                aria-label={t.licensing.closeModal}
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/[0.06] text-zinc-300 cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="mt-4 space-y-3.5">
-              <div className="grid grid-cols-2 gap-2.5">
+            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+              <div>
+                <label className="mb-1.5 block font-mono-tech text-[10px] text-zinc-400 uppercase">
+                  {t.catalog.allGenres}
+                </label>
+                <select
+                  value={selectedGenre}
+                  onChange={(e) => onGenreChange(e.target.value)}
+                  className={`${selectClass} w-full h-11`}
+                >
+                  {genres.map((g) => (
+                    <option key={g} value={g}>
+                      {g === 'All' ? t.catalog.allGenres : g}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {typeBeats.length > 1 && onTypeBeatChange && (
                 <div>
-                  <label className="mb-1 block text-[11px] text-zinc-400">{t.catalog.genreLabel}</label>
+                  <label className="mb-1.5 block font-mono-tech text-[10px] text-zinc-400 uppercase">
+                    {t.v3.typeBeatFilter}
+                  </label>
                   <select
-                    aria-label={t.catalog.genreLabel}
-                    value={selectedGenre}
-                    onChange={(e) => onGenreChange(e.target.value)}
+                    value={selectedTypeBeat}
+                    onChange={(e) => onTypeBeatChange(e.target.value)}
                     className={`${selectClass} w-full h-11`}
                   >
-                    {genres.map((g) => (
-                      <option key={g} value={g}>
-                        {g === 'All' ? t.catalog.allGenres : g}
+                    {typeBeats.map((tb) => (
+                      <option key={tb} value={tb}>
+                        {tb === 'All' ? t.v3.allTypeBeats : `${tb} Type`}
                       </option>
                     ))}
                   </select>
                 </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block text-[11px] text-zinc-400">{t.catalog.keyLabel}</label>
+                  <label className="mb-1.5 block font-mono-tech text-[10px] text-zinc-400 uppercase">
+                    {t.catalog.allKeys}
+                  </label>
                   <select
-                    aria-label={t.catalog.keyLabel}
                     value={selectedKey}
                     onChange={(e) => onKeyChange(e.target.value)}
                     className={`${selectClass} w-full h-11`}
@@ -490,60 +647,45 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                     ))}
                   </select>
                 </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="mb-1 block text-[11px] text-zinc-400">{t.catalog.moodLabel}</label>
+                  <label className="mb-1.5 block font-mono-tech text-[10px] text-zinc-400 uppercase">
+                    {t.catalog.allMoods}
+                  </label>
                   <select
-                    aria-label={t.catalog.moodLabel}
                     value={selectedMood}
                     onChange={(e) => onMoodChange(e.target.value)}
                     className={`${selectClass} w-full h-11`}
                   >
                     {moods.map((m) => (
                       <option key={m} value={m}>
-                        {m === 'All' ? t.catalog.allMoods : m}
+                        {m === 'All' ? t.catalog.allMoods : localizeMood(m, lang)}
                       </option>
                     ))}
                   </select>
                 </div>
-                <div>
-                  <label className="mb-1 block text-[11px] text-zinc-400">{t.catalog.maxPriceLabel}</label>
-                  <select
-                    aria-label={t.catalog.maxPriceLabel}
-                    value={maxPrice}
-                    onChange={(e) => onMaxPriceChange(Number(e.target.value))}
-                    className={`${selectClass} w-full h-11`}
-                  >
-                    <option value={0}>{t.catalog.allPrices}</option>
-                    <option value={30}>≤ $30</option>
-                    <option value={50}>≤ $50</option>
-                    <option value={100}>≤ $100</option>
-                    <option value={200}>≤ $200</option>
-                  </select>
-                </div>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block font-mono-tech text-[10px] text-zinc-400 uppercase">
+                  {t.catalog.allPrices}
+                </label>
+                <select
+                  value={maxPrice}
+                  onChange={(e) => onMaxPriceChange(Number(e.target.value))}
+                  className={`${selectClass} w-full h-11`}
+                >
+                  <option value={0}>{t.catalog.allPrices}</option>
+                  <option value={30}>≤ $30</option>
+                  <option value={50}>≤ $50</option>
+                  <option value={100}>≤ $100</option>
+                  <option value={200}>≤ $200</option>
+                </select>
               </div>
 
               {renderDualBpmSlider(false)}
-
-              <div>
-                <label className="mb-1 block text-[11px] text-zinc-400">{t.catalog.sortLabel}</label>
-                <select
-                  aria-label={t.catalog.sortLabel}
-                  value={sortBy}
-                  onChange={(e) => onSortChange(e.target.value as SortBy)}
-                  className={`${selectClass} w-full h-11`}
-                >
-                  <option value="newest">{t.catalog.sortNewest}</option>
-                  <option value="popular">{t.catalog.sortPopular}</option>
-                  <option value="bpm_asc">{t.catalog.sortBpmAsc}</option>
-                  <option value="price_asc">{t.catalog.sortPriceAsc}</option>
-                </select>
-              </div>
             </div>
 
-            <div className="mt-5 flex items-center gap-2.5">
+            <div className="shrink-0 flex items-center gap-2.5 border-t border-white/10 bg-[#0B0B0F] px-5 pt-3 pb-safe">
               {hasActiveFilters && (
                 <button
                   type="button"
@@ -551,9 +693,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                     onResetAll();
                     setSheetOpen(false);
                   }}
-                  className="h-11 rounded-xl border border-white/15 bg-white/5 px-4 text-xs font-semibold text-zinc-200 cursor-pointer"
+                  className="h-11 rounded-xl border border-white/15 px-4 text-xs font-semibold text-zinc-300 cursor-pointer"
                 >
-                  {t.catalog.reset}
+                  {t.catalog.resetAll}
                 </button>
               )}
               <button

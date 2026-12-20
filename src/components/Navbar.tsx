@@ -10,6 +10,7 @@ import { MirayLogo } from './MirayLogo';
 interface NavbarProps {
   settings: StoreSettings;
   licenses: LicenseTier[];
+  hasPacks?: boolean;
   isAdminRoute: boolean;
   onNavigate: (path: string) => void;
   onOpenAccount: () => void;
@@ -19,17 +20,25 @@ interface NavbarProps {
 export const Navbar: React.FC<NavbarProps> = ({
   settings,
   licenses,
+  hasPacks = false,
   isAdminRoute,
   onNavigate,
   onOpenAccount,
   onOpenCustomBeat,
 }) => {
   const { user, openAuthModal } = useAuth();
-  const { items, setIsOpen } = useCart();
+  const { items, packItems, totalCartCount, setIsOpen } = useCart();
   const { lang, toggleLang, t } = useLanguage();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const summary = calculateCartSummary(items, licenses, settings.bulkDeal, settings.dealConfig);
+  const summary = calculateCartSummary(
+    items,
+    licenses,
+    settings.bulkDeal,
+    settings.dealConfig,
+    lang,
+    packItems
+  );
 
   const scrollToSection = (id: string) => {
     setMobileMenuOpen(false);
@@ -77,7 +86,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         </button>
 
         {/* Center Navigation (no public Admin button) */}
-        <nav className="hidden lg:flex items-center gap-7 text-sm font-medium text-zinc-400">
+        <nav className="hidden lg:flex items-center gap-6 text-sm font-medium text-zinc-400">
           <button
             type="button"
             onClick={() => scrollToSection('catalog')}
@@ -85,6 +94,28 @@ export const Navbar: React.FC<NavbarProps> = ({
           >
             {t.nav.catalog}
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              onNavigate('/discover');
+            }}
+            className="hover:text-[#B9FF38] transition-colors cursor-pointer"
+          >
+            {t.v3.navDiscover}
+          </button>
+          {hasPacks && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onNavigate('/packs');
+              }}
+              className="hover:text-[#B9FF38] transition-colors cursor-pointer"
+            >
+              {t.v3.navPacks}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => scrollToSection('licenses')}
@@ -164,11 +195,11 @@ export const Navbar: React.FC<NavbarProps> = ({
           >
             <ShoppingBag className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">
-              {items.length > 0 ? formatMoney(summary.total) : t.nav.cart}
+              {totalCartCount > 0 ? formatMoney(summary.total) : t.nav.cart}
             </span>
-            {items.length > 0 && (
+            {totalCartCount > 0 && (
               <span className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#070709] px-1 text-[10px] font-bold text-[#B9FF38]">
-                {items.length}
+                {totalCartCount}
               </span>
             )}
           </button>
@@ -196,6 +227,28 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               {t.nav.catalog}
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onNavigate('/discover');
+              }}
+              className="min-h-[44px] rounded-xl border border-[#B9FF38]/25 bg-[#B9FF38]/[0.08] px-3.5 py-2.5 text-left text-xs font-semibold text-[#B9FF38] cursor-pointer"
+            >
+              {t.v3.navDiscover}
+            </button>
+            {hasPacks && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onNavigate('/packs');
+                }}
+                className="min-h-[44px] rounded-xl border border-white/10 bg-[#121217] px-3.5 py-2.5 text-left text-xs font-semibold text-zinc-100 hover:border-white/25 cursor-pointer"
+              >
+                {t.v3.navPacks}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => scrollToSection('licenses')}

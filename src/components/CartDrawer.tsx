@@ -37,6 +37,7 @@ import {
   calculateCartSummary,
   formatMoney,
 } from '../utils/cartDeals';
+import { localizeLicenseTier } from '../utils/licenseI18n';
 import { ModalPortal } from './ModalPortal';
 
 interface CartDrawerProps {
@@ -53,7 +54,17 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   onNavigate,
 }) => {
   const { user, openAuthModal } = useAuth();
-  const { items, isOpen, setIsOpen, removeItem, updateLicense, clearCart } = useCart();
+  const {
+    items,
+    packItems,
+    totalCartCount,
+    isOpen,
+    setIsOpen,
+    removeItem,
+    removePack,
+    updateLicense,
+    clearCart,
+  } = useCart();
   const { lang, t } = useLanguage();
   const { showToast } = useToast();
 
@@ -96,12 +107,19 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     }
   }, [availableProviders, selectedProvider]);
 
-  const summary = calculateCartSummary(items, licenses, settings.bulkDeal, settings.dealConfig, lang);
+  const summary = calculateCartSummary(
+    items,
+    licenses,
+    settings.bulkDeal,
+    settings.dealConfig,
+    lang,
+    packItems
+  );
 
   // Re-validate applied promo whenever cart changes
   useEffect(() => {
     if (!appliedPromo) return;
-    if (items.length === 0) {
+    if (totalCartCount === 0) {
       setAppliedPromo(null);
       return;
     }
@@ -113,11 +131,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       .then((res) => setAppliedPromo(res))
       .catch(() => setAppliedPromo(null));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [summary.subtotal, items.length]);
+  }, [summary.subtotal, totalCartCount]);
 
   if (!isOpen) return null;
 
-  const leaseTiers = licenses.filter((l) => l.key !== 'exclusive');
+  const leaseTiers = licenses
+    .filter((l) => l.key !== 'exclusive')
+    .map((l) => localizeLicenseTier(l, lang));
   const bundleDiscount = summary.discount;
   const promoDiscount = appliedPromo ? appliedPromo.discountAmount : 0;
 
@@ -163,7 +183,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (items.length === 0) return;
+    if (totalCartCount === 0) return;
     setCheckoutError(null);
     setSubmitting(true);
 
@@ -174,6 +194,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       licenseName: entry.licenseTier?.name || entry.item.licenseKey.toUpperCase(),
       price: entry.unitPrice,
       isFreeBogo: entry.isFreeBogo,
+    }));
+
+    const packPayload = packItems.map((p) => ({
+      packId: p.pack.id,
+      licenseKey: p.licenseKey,
     }));
 
     const idempotencyKey = `ord-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -188,6 +213,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           contactChannel,
           notes: notes.trim(),
           items: orderItems,
+          packs: packPayload,
           promoCode: appliedPromo?.code || undefined,
           idempotencyKey,
           website: honeypot,
@@ -209,6 +235,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         contactChannel,
         notes: notes.trim(),
         items: orderItems,
+        packs: packPayload,
         subtotal: summary.subtotal,
         discount: activeDiscount,
         total: finalTotal,
@@ -435,7 +462,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   </div>
                 )}
               </div>
-            ) : items.length === 0 ? (
+            ) : totalCartCount === 0 ? (
               <div className="py-12 text-center">
                 <ShoppingBag className="mx-auto h-9 w-9 text-zinc-600" />
                 <h3 className="font-display mt-3 text-base font-bold text-white">
@@ -445,6 +472,52 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               </div>
             ) : (
               <>
+                {/* Beat Pack Items in Cart */}
+                {packItems.length > 0 && (
+                  <div className="space-y-2.5 mb-2.5">
+                    {packItems.map((entry) => (
+                      <div
+                        key={entry.pack.id}
+                        className="rounded-2xl border border-[#B9FF38]/35 bg-[#B9FF38]/[0.04] p-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="inline-block rounded bg-[#B9FF38] px-1.5 py-0.5 font-mono-tech text-[9px] font-bold text-[#070709] uppercase">
+                              BEAT PACK • {entry.pack.beatIds.length} {t.v3.beatsCountShort}
+                            </span>
+                            <p className="font-display mt-1 truncate text-sm font-bold text-white">
+                              {entry.pack.title}
+                            </p>
+                            <p className="font-mono-tech text-[11px] text-zinc-400 uppercase">
+                              {entry.licenseKey}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <div className="text-right">
+                              <p className="font-mono-tech text-sm font-bold text-[#B9FF38]">
+                                {formatMoney(entry.price)}
+                              </p>
+                              {entry.standardPrice > entry.price && (
+                                <p className="font-mono-tech text-[10px] text-zinc-500 line-through">
+                                  {formatMoney(entry.standardPrice)}
+                                </p>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => removePack(entry.pack.id)}
+                              aria-label={t.cart.removeItem}
+                              className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/10 hover:text-rose-400 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 {/* Cart Items */}
                 <div className="space-y-2.5">
                   {summary.pricedItems.map(({ item, unitPrice, isFreeBogo, finalPrice }) => (

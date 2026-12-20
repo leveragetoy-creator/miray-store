@@ -52,11 +52,13 @@ import {
   createSignedDemoDownloadUrl,
   createSignedOrderDownloadUrl,
   evaluatePromoCodeV2,
+  filterBeatsServer,
   findSimilarBeats,
   injectSeoIntoHtml,
   recordDailyMetric,
   resolveSiteUrl,
   signGuestOrderAccessToken,
+  suggestDropTimeFromWaveform,
   verifyGuestOrderAccessToken,
   verifySignedToken,
 } from './commerce.js';
@@ -109,7 +111,10 @@ const apiGeneralLimiter = createRateLimiter({
   windowMs: 60_000,
   max: 240,
   message: 'Too many API requests from your IP. Please wait a minute.',
-  skip: (req) => req.path === '/health' || hasValidAdminBearer(req),
+  skip: (req) =>
+    req.path === '/health' ||
+    req.path.endsWith('/cover.svg') ||
+    hasValidAdminBearer(req),
 });
 
 const adminLoginLimiter = createRateLimiter({
@@ -1394,6 +1399,7 @@ app.get('/api/store', (req, res) => {
     .filter((b) => b.status !== 'draft' && b.status !== 'archived')
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     .map(sanitizePublicBeat);
+  const publicPacks = (store.packs || []).filter((p) => p.published);
 
   res.json({
     settings: sanitizePublicSettings(store.settings),
@@ -1402,7 +1408,70 @@ app.get('/api/store', (req, res) => {
     paymentProviders: getConfiguredPaymentProviders(store),
     licenses: store.licenses,
     beats: publicBeats,
+    packs: publicPacks,
   });
+});
+
+// Server-side paginated & filtered beat catalog (scales cleanly to 1,000+ beats)
+app.get('/api/beats', (req, res) => {
+  const store = readStore();
+  const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 20));
+  const offset = Math.max(0, Number(req.query.offset) || 0);
+  const compact = req.query.compact === '1' || req.query.compact === 'true';
+
+  const favRaw = typeof req.query.favorites === 'string' ? req.query.favorites.trim() : '';
+  const favoriteIds = favRaw ? favRaw.split(',').map((s) => s.trim()).filter(Boolean) : null;
+
+  const { exactItems, similarItems, parsed } = filterBeatsServer(store.beats, {
+    q: req.query.q,
+    genre: req.query.genre,
+    key: req.query.key,
+    mood: req.query.mood,
+    tag: req.query.tag,
+    typeBeat: req.query.typeBeat,
+    minBpm: req.query.minBpm,
+    maxBpm: req.query.maxBpm,
+    maxPrice: req.query.maxPrice,
+    sort: req.query.sort,
+    favoriteIds,
+  });
+
+  const formatItem = (b) => {
+    const pub = sanitizePublicBeat(b);
+    if (compact) {
+      return { ...pub, waveform: [] };
+    }
+    return pub;
+  };
+
+  const pageSlice = exactItems.slice(offset, offset + limit).map(formatItem);
+  return res.json({
+    items: pageSlice,
+    similarItems: offset === 0 ? similarItems.map(formatItem) : [],
+    total: exactItems.length,
+    offset,
+    limit,
+    hasMore: offset + limit < exactItems.length,
+    parsedQuery: parsed,
+  });
+});
+
+app.get('/api/packs', (_req, res) => {
+  const store = readStore();
+  const packs = (store.packs || []).filter((p) => p.published);
+  return res.json({ packs });
+});
+
+app.get('/api/packs/:slugOrId', (req, res) => {
+  const store = readStore();
+  const key = decodeURIComponent(req.params.slugOrId || '');
+  const pack = (store.packs || []).find((p) => (p.slug === key || p.id === key) && p.published);
+  if (!pack) return res.status(404).json({ error: 'Beat pack not found.' });
+  const beats = (pack.beatIds || [])
+    .map((id) => store.beats.find((b) => b.id === id && b.status === 'active'))
+    .filter(Boolean)
+    .map(sanitizePublicBeat);
+  return res.json({ pack, beats });
 });
 
 app.get('/api/beats/:slugOrId/cover.svg', (req, res) => {
@@ -1529,16 +1598,48 @@ app.post('/api/analytics/visit', async (req, res) => {
 
 app.post('/api/analytics/search', async (req, res) => {
   const raw = clampText(req.body?.query, 48).toLowerCase();
+  const zeroResults = Boolean(req.body?.zeroResults);
   if (raw.length < 2) return res.json({ ok: true });
   await mutateStore(
     (s) => {
       if (!s.searchStats || typeof s.searchStats !== 'object') s.searchStats = {};
       s.searchStats[raw] = (Number(s.searchStats[raw]) || 0) + 1;
-      // Keep top 120 terms max
       const entries = Object.entries(s.searchStats)
         .sort((a, b) => b[1] - a[1])
         .slice(0, 120);
       s.searchStats = Object.fromEntries(entries);
+
+      if (zeroResults) {
+        if (!s.zeroResultSearches || typeof s.zeroResultSearches !== 'object') {
+          s.zeroResultSearches = {};
+        }
+        s.zeroResultSearches[raw] = (Number(s.zeroResultSearches[raw]) || 0) + 1;
+        const zEntries = Object.entries(s.zeroResultSearches)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 80);
+        s.zeroResultSearches = Object.fromEntries(zEntries);
+      }
+      return s;
+    },
+    { syncRemote: false }
+  );
+  return res.json({ ok: true });
+});
+
+app.post('/api/analytics/listen', async (req, res) => {
+  const seconds = Math.max(0, Math.min(600, Math.round(Number(req.body?.seconds) || 0)));
+  const completed = Boolean(req.body?.completed);
+  if (seconds < 3) return res.json({ ok: true });
+  await mutateStore(
+    (s) => {
+      if (!s.listenStats || typeof s.listenStats !== 'object') {
+        s.listenStats = { totalSeconds: 0, sessions: 0, completedSessions: 0 };
+      }
+      s.listenStats.totalSeconds = (Number(s.listenStats.totalSeconds) || 0) + seconds;
+      s.listenStats.sessions = (Number(s.listenStats.sessions) || 0) + 1;
+      if (completed) {
+        s.listenStats.completedSessions = (Number(s.listenStats.completedSessions) || 0) + 1;
+      }
       return s;
     },
     { syncRemote: false }
@@ -1657,6 +1758,7 @@ app.post('/api/payments/create-session', orderLimiter, async (req, res) => {
     contactChannel = 'telegram',
     notes = '',
     items = [],
+    packs = [],
     promoCode = '',
     idempotencyKey = '',
     website = '',
@@ -1665,8 +1767,10 @@ app.post('/api/payments/create-session', orderLimiter, async (req, res) => {
   if (String(website || '').trim()) {
     return res.status(400).json({ error: 'Spam check failed.' });
   }
-  if (!artistName || !email || !Array.isArray(items) || items.length === 0) {
-    return res.status(400).json({ error: 'Artist name, email, and at least one beat are required.' });
+  const hasBeats = Array.isArray(items) && items.length > 0;
+  const hasPacks = Array.isArray(packs) && packs.length > 0;
+  if (!artistName || !email || (!hasBeats && !hasPacks)) {
+    return res.status(400).json({ error: 'Artist name, email, and at least one beat or pack are required.' });
   }
 
   const store = readStore();
@@ -1695,7 +1799,10 @@ app.post('/api/payments/create-session', orderLimiter, async (req, res) => {
     }
   }
 
-  const pricing = calculateServerOrderPricing(store, items, promoCode, { buyerEmail: email });
+  const pricing = calculateServerOrderPricing(store, items, promoCode, {
+    buyerEmail: email,
+    rawPacks: packs,
+  });
   if (!pricing.ok) {
     return res.status(400).json({ error: pricing.error });
   }
@@ -1967,6 +2074,7 @@ app.post('/api/beats/:id/cart-add', async (req, res) => {
       const beat = store.beats.find((b) => b.id === id);
       if (beat) {
         beat.cartAddsCount = (Number(beat.cartAddsCount) || 0) + 1;
+        recordDailyMetric(store, { cartAdd: true });
         found = true;
       }
       return store;
@@ -2047,6 +2155,7 @@ app.post('/api/orders', orderLimiter, async (req, res) => {
     contactChannel = 'telegram',
     notes = '',
     items = [],
+    packs = [],
     promoCode = '',
     customBrief = null,
     idempotencyKey = '',
@@ -2149,15 +2258,20 @@ app.post('/api/orders', orderLimiter, async (req, res) => {
     computedSubtotal = offerPrice;
     finalTotal = offerPrice;
   } else {
-    if (!Array.isArray(items) || items.length === 0) {
-      return res.status(400).json({ error: 'Order must contain at least one beat.' });
+    const hasBeats = Array.isArray(items) && items.length > 0;
+    const hasPacks = Array.isArray(packs) && packs.length > 0;
+    if (!hasBeats && !hasPacks) {
+      return res.status(400).json({ error: 'Order must contain at least one beat or pack.' });
     }
-    if (items.length > 30) {
+    if ((items?.length || 0) + (packs?.length || 0) > 30) {
       return res.status(400).json({ error: 'Order cannot exceed 30 items at once.' });
     }
 
     // Authoritative server-side pricing, bundle deals & promo code validation (prevents price tampering & stacking)
-    const pricing = calculateServerOrderPricing(storeSnapshot, items, promoCode);
+    const pricing = calculateServerOrderPricing(storeSnapshot, items, promoCode, {
+      buyerEmail: finalEmail,
+      rawPacks: packs,
+    });
     if (!pricing.ok) {
       return res.status(400).json({ error: pricing.error });
     }
@@ -2254,15 +2368,33 @@ app.post('/api/admin/logout', (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/admin/overview', requireAdmin, (_req, res) => {
+app.get('/api/admin/overview', requireAdmin, (req, res) => {
   const store = readStore();
+  const rawRange = String(req.query.range || '30d');
+  const range = ['today', '7d', '30d', '90d', 'all'].includes(rawRange) ? rawRange : '30d';
   const totalPlays = store.beats.reduce((sum, b) => sum + (Number(b.plays) || 0), 0);
   const totalLikes = store.beats.reduce((sum, b) => sum + (Number(b.likesCount) || 0), 0);
   const totalCartAdds = store.beats.reduce((sum, b) => sum + (Number(b.cartAddsCount) || 0), 0);
   const newOrdersCount = store.orders.filter((o) => o.status === 'new').length;
   const exclusiveOffersCount = store.orders.filter((o) => o.type === 'exclusive_offer').length;
   const customInquiriesCount = store.orders.filter((o) => o.type === 'custom_beat').length;
-  const paidOrders = store.orders.filter((o) => o.status === 'paid' || o.status === 'delivered');
+
+  const rangeCutoffMs =
+    range === 'today'
+      ? new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00.000Z').getTime()
+      : range === '7d'
+      ? Date.now() - 7 * 86400_000
+      : range === '30d'
+      ? Date.now() - 30 * 86400_000
+      : range === '90d'
+      ? Date.now() - 90 * 86400_000
+      : 0;
+
+  const rangedOrders =
+    rangeCutoffMs > 0
+      ? store.orders.filter((o) => new Date(o.createdAt).getTime() >= rangeCutoffMs)
+      : store.orders;
+  const paidOrders = rangedOrders.filter((o) => o.status === 'paid' || o.status === 'delivered');
   const totalRevenue = paidOrders.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
 
   // Per-beat order count & revenue analytics
@@ -2309,20 +2441,28 @@ app.get('/api/admin/overview', requireAdmin, (_req, res) => {
       return scoreB - scoreA;
     });
 
-  const dailySeries = buildDailySeries(store, 14);
-  const uniqueListenersTotal = Object.values(store.dailyStats || {}).reduce(
-    (sum, d) => sum + (Array.isArray(d?.uniqueHashes) ? d.uniqueHashes.length : 0),
-    0
-  );
-  const visitorsTotal = Object.values(store.dailyStats || {}).reduce(
-    (sum, d) => sum + (Array.isArray(d?.visitorHashes) ? d.visitorHashes.length : 0),
-    0
-  );
+  const dailySeries = buildDailySeries(store, range);
+  const uniqueListenersTotal =
+    range === 'all'
+      ? Object.values(store.dailyStats || {}).reduce(
+          (sum, d) => sum + (Array.isArray(d?.uniqueHashes) ? d.uniqueHashes.length : 0),
+          0
+        )
+      : dailySeries.reduce((sum, d) => sum + d.uniqueListeners, 0);
+  const visitorsTotal =
+    range === 'all'
+      ? Object.values(store.dailyStats || {}).reduce(
+          (sum, d) => sum + (Array.isArray(d?.visitorHashes) ? d.visitorHashes.length : 0),
+          0
+        )
+      : dailySeries.reduce((sum, d) => sum + d.visitors, 0);
   const checkoutStartsTotal =
-    Object.values(store.dailyStats || {}).reduce(
-      (sum, d) => sum + (Number(d?.checkoutStarts) || 0),
-      0
-    ) || store.orders.length;
+    range === 'all'
+      ? Object.values(store.dailyStats || {}).reduce(
+          (sum, d) => sum + (Number(d?.checkoutStarts) || 0),
+          0
+        ) || store.orders.length
+      : dailySeries.reduce((sum, d) => sum + d.checkoutStarts, 0) || rangedOrders.length;
   const freeDownloadsTotal = store.beats.reduce(
     (sum, b) => sum + (Number(b.freeDownloadsCount) || 0),
     0
@@ -2341,6 +2481,44 @@ app.get('/api/admin/overview', requireAdmin, (_req, res) => {
     }
   }
 
+  // Real listen-time & completion stats
+  const ls = store.listenStats || { totalSeconds: 0, sessions: 0, completedSessions: 0 };
+  const avgListenSeconds = ls.sessions > 0 ? Math.round(ls.totalSeconds / ls.sessions) : 0;
+  const completionRate =
+    ls.sessions > 0 ? Math.round((ls.completedSessions / ls.sessions) * 100) : 0;
+
+  // Real search insights
+  const popularSearches = Object.entries(store.searchStats || {})
+    .map(([term, count]) => ({ term, count: Number(count) || 0 }))
+    .filter((x) => x.count > 0)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 12);
+  const zeroResultSearches = Object.entries(store.zeroResultSearches || {})
+    .map(([term, count]) => ({ term, count: Number(count) || 0 }))
+    .filter((x) => x.count > 0)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 12);
+
+  // Real genre & BPM breakdown
+  const genreMap = new Map();
+  const bpmMap = new Map();
+  for (const b of store.beats) {
+    if (b.status === 'draft' || b.status === 'archived') continue;
+    const g = String(b.genre || 'Trap').trim();
+    const gCur = genreMap.get(g) || { genre: g, count: 0, plays: 0 };
+    gCur.count += 1;
+    gCur.plays += Number(b.plays) || 0;
+    genreMap.set(g, gCur);
+
+    const bpmNum = Number(b.bpm) || 140;
+    const bCur = bpmMap.get(bpmNum) || { bpm: bpmNum, count: 0, plays: 0 };
+    bCur.count += 1;
+    bCur.plays += Number(b.plays) || 0;
+    bpmMap.set(bpmNum, bCur);
+  }
+  const popularGenres = [...genreMap.values()].sort((a, b) => b.plays - a.plays || b.count - a.count).slice(0, 10);
+  const popularBpms = [...bpmMap.values()].sort((a, b) => b.plays - a.plays || b.count - a.count).slice(0, 10);
+
   res.json({
     settings: sanitizePublicSettings(store.settings),
     authConfig: sanitizeAdminAuthConfig(store),
@@ -2349,6 +2527,9 @@ app.get('/api/admin/overview', requireAdmin, (_req, res) => {
     promoCodes: store.promoCodes || [],
     demoLeads: (store.demoLeads || []).slice(0, 300),
     demoLeadsCount: (store.demoLeads || []).length,
+    packs: store.packs || [],
+    metadataHistory: (store.metadataHistory || []).slice(0, 40),
+    range,
     beats: [...store.beats]
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       .map((b) => ({
@@ -2374,8 +2555,11 @@ app.get('/api/admin/overview', requireAdmin, (_req, res) => {
       paidOrdersCount: paidOrders.length,
       totalRevenue,
       totalUsers: store.users.length,
+      avgListenSeconds,
+      completionRate,
     },
     analytics: {
+      range,
       totalPlays,
       totalLikes,
       totalCartAdds,
@@ -2385,7 +2569,13 @@ app.get('/api/admin/overview', requireAdmin, (_req, res) => {
       freeDownloadsTotal,
       promoUsageTotal,
       revenueByLicense,
-      totalOrders: store.orders.length,
+      avgListenSeconds,
+      completionRate,
+      popularSearches,
+      zeroResultSearches,
+      popularGenres,
+      popularBpms,
+      totalOrders: rangedOrders.length,
       paidOrdersCount: paidOrders.length,
       customInquiriesCount,
       dailySeries,
@@ -2658,6 +2848,46 @@ app.post(
       ? existingCoverUrl
       : await generateAutoCoverSvg(title, genre, bpm, musicalKey);
 
+    const parseListField = (rawVal) => {
+      const parsed = parseJsonSafe(rawVal, null);
+      if (Array.isArray(parsed)) return parsed.map((x) => String(x).trim()).filter(Boolean);
+      if (typeof rawVal === 'string') {
+        return rawVal
+          .split(',')
+          .map((x) => x.trim())
+          .filter(Boolean);
+      }
+      return [];
+    };
+
+    const parsedMarkers = parseJsonSafe(body.markers, []);
+    const sanitizedMarkers = Array.isArray(parsedMarkers)
+      ? parsedMarkers
+          .filter((m) => m && Number.isFinite(Number(m.time)) && Number(m.time) >= 0)
+          .slice(0, 24)
+          .map((m) => ({
+            id: String(m.id || crypto.randomUUID()),
+            type: ['intro', 'drop', 'hook', 'verse', 'switch', 'outro'].includes(m.type)
+              ? m.type
+              : 'drop',
+            label: clampText(m.label || m.type || 'Drop', 32),
+            time: Math.round(Number(m.time) * 10) / 10,
+          }))
+      : [];
+
+    const dropTimeVal =
+      body.dropTime !== undefined && body.dropTime !== null && String(body.dropTime).trim() !== '' && Number(body.dropTime) > 0
+        ? Math.round(Number(body.dropTime) * 10) / 10
+        : null;
+    const previewStartVal =
+      body.previewStart !== undefined && body.previewStart !== null && String(body.previewStart).trim() !== '' && Number(body.previewStart) >= 0
+        ? Math.round(Number(body.previewStart) * 10) / 10
+        : null;
+    const energyVal =
+      body.energy !== undefined && body.energy !== null && String(body.energy).trim() !== '' && Number.isFinite(Number(body.energy))
+        ? Math.max(1, Math.min(10, Math.round(Number(body.energy))))
+        : null;
+
     const newBeatId = crypto.randomUUID();
     const newBeat = {
       id: newBeatId,
@@ -2668,9 +2898,20 @@ app.post(
       bpm,
       musicalKey,
       genre,
+      secondaryGenres: parseListField(body.secondaryGenres),
+      typeBeat: clampText(body.typeBeat, 80),
       mood,
+      energy: energyVal,
+      primaryInstrument: clampText(body.primaryInstrument, 60),
+      secondaryInstruments: parseListField(body.secondaryInstruments),
       tags,
       duration: Math.max(1, Number(body.duration) || 120),
+      dropTime: dropTimeVal,
+      previewStart: previewStartVal,
+      markers: sanitizedMarkers,
+      audioFormat: clampText(body.audioFormat || path.extname(audioFile.originalname || '').replace('.', '').toUpperCase(), 16),
+      audioBitrate: Number.isFinite(Number(body.audioBitrate)) ? Number(body.audioBitrate) : null,
+      audioSampleRate: Number.isFinite(Number(body.audioSampleRate)) ? Number(body.audioSampleRate) : null,
       audioUrl: uploadedAudioUrl,
       demoAudioUrl: uploadedDemoUrl,
       coverUrl,
@@ -2764,6 +3005,53 @@ app.put(
           }
         : existing.deliveryLinks || { mp3Url: '', wavUrl: '', stemsUrl: '' };
 
+      const parseOptList = (rawVal, fallback) => {
+        if (rawVal === undefined) return fallback;
+        const parsed = parseJsonSafe(rawVal, null);
+        if (Array.isArray(parsed)) return parsed.map((x) => String(x).trim()).filter(Boolean);
+        return String(rawVal)
+          .split(',')
+          .map((x) => x.trim())
+          .filter(Boolean);
+      };
+
+      const parsedMarkers =
+        body.markers !== undefined ? parseJsonSafe(body.markers, null) : null;
+      const nextMarkers = Array.isArray(parsedMarkers)
+        ? parsedMarkers
+            .filter((m) => m && Number.isFinite(Number(m.time)) && Number(m.time) >= 0)
+            .slice(0, 24)
+            .map((m) => ({
+              id: String(m.id || crypto.randomUUID()),
+              type: ['intro', 'drop', 'hook', 'verse', 'switch', 'outro'].includes(m.type)
+                ? m.type
+                : 'drop',
+              label: clampText(m.label || m.type || 'Drop', 32),
+              time: Math.round(Number(m.time) * 10) / 10,
+            }))
+        : existing.markers || [];
+
+      const nextDropTime =
+        body.dropTime !== undefined
+          ? body.dropTime === '' || body.dropTime === null || Number(body.dropTime) <= 0
+            ? null
+            : Math.round(Number(body.dropTime) * 10) / 10
+          : existing.dropTime ?? null;
+
+      const nextPreviewStart =
+        body.previewStart !== undefined
+          ? body.previewStart === '' || body.previewStart === null || Number(body.previewStart) < 0
+            ? null
+            : Math.round(Number(body.previewStart) * 10) / 10
+          : existing.previewStart ?? null;
+
+      const nextEnergy =
+        body.energy !== undefined
+          ? body.energy === '' || body.energy === null
+            ? null
+            : Math.max(1, Math.min(10, Math.round(Number(body.energy))))
+          : existing.energy ?? null;
+
       updatedBeat = {
         ...existing,
         title: body.title ? String(body.title).trim() : existing.title,
@@ -2775,9 +3063,28 @@ app.put(
         bpm: body.bpm ? Math.max(40, Math.min(240, Number(body.bpm))) : existing.bpm,
         musicalKey: body.musicalKey ? String(body.musicalKey).trim() : existing.musicalKey,
         genre: body.genre ? String(body.genre).trim() : existing.genre,
+        secondaryGenres: parseOptList(body.secondaryGenres, existing.secondaryGenres || []),
+        typeBeat:
+          body.typeBeat !== undefined ? clampText(body.typeBeat, 80) : existing.typeBeat || '',
         mood: body.mood ? String(body.mood).trim() : existing.mood,
+        energy: nextEnergy,
+        primaryInstrument:
+          body.primaryInstrument !== undefined
+            ? clampText(body.primaryInstrument, 60)
+            : existing.primaryInstrument || '',
+        secondaryInstruments: parseOptList(
+          body.secondaryInstruments,
+          existing.secondaryInstruments || []
+        ),
         tags,
         duration: body.duration ? Math.max(1, Number(body.duration)) : existing.duration,
+        dropTime: nextDropTime,
+        previewStart: nextPreviewStart,
+        markers: nextMarkers,
+        availableLicenses:
+          body.availableLicenses !== undefined
+            ? parseOptList(body.availableLicenses, existing.availableLicenses || [])
+            : existing.availableLicenses,
         audioUrl: uploadedAudioUrl || existing.audioUrl,
         demoAudioUrl:
           uploadedDemoUrl ||
@@ -2863,6 +3170,257 @@ app.post('/api/beats/bulk-delete', requireAdmin, async (req, res) => {
   });
 
   return res.json({ ok: true, removedCount });
+});
+
+// Admin Bulk Metadata Editor (supports dryRun preview + audit history)
+app.post('/api/beats/bulk-update', requireAdmin, async (req, res) => {
+  const { ids = [], changes = {}, dryRun = false } = req.body || {};
+  const idSet = new Set(Array.isArray(ids) ? ids.map((x) => String(x).trim()).filter(Boolean) : []);
+  if (idSet.size === 0) {
+    return res.status(400).json({ error: 'Select at least one beat to update.' });
+  }
+
+  const applyChangesToBeat = (beat) => {
+    const next = { ...beat };
+    if (changes.genre) next.genre = clampText(changes.genre, 48);
+    if (changes.mood) next.mood = clampText(changes.mood, 48);
+    if (changes.typeBeat !== undefined && changes.typeBeat !== null) {
+      next.typeBeat = clampText(changes.typeBeat, 80);
+    }
+    if (changes.primaryInstrument !== undefined && changes.primaryInstrument !== null) {
+      next.primaryInstrument = clampText(changes.primaryInstrument, 60);
+    }
+    if (changes.energy !== undefined && changes.energy !== null && changes.energy !== '') {
+      next.energy = Math.max(1, Math.min(10, Math.round(Number(changes.energy))));
+    }
+    if (Array.isArray(changes.addTags) && changes.addTags.length > 0) {
+      const seen = new Set((next.tags || []).map((t) => String(t).toLowerCase()));
+      const merged = [...(next.tags || [])];
+      for (const rawTag of changes.addTags) {
+        const clean = String(rawTag || '').replace(/^#+/, '').trim();
+        if (clean && !seen.has(clean.toLowerCase())) {
+          seen.add(clean.toLowerCase());
+          merged.push(clean);
+        }
+      }
+      next.tags = merged;
+    }
+    if (Array.isArray(changes.removeTags) && changes.removeTags.length > 0) {
+      const rm = new Set(changes.removeTags.map((t) => String(t).replace(/^#+/, '').trim().toLowerCase()));
+      next.tags = (next.tags || []).filter((t) => !rm.has(String(t).toLowerCase()));
+    }
+    if (Array.isArray(changes.availableLicenses)) {
+      next.availableLicenses = changes.availableLicenses.filter((k) =>
+        ['mp3', 'wav', 'stems', 'unlimited', 'exclusive'].includes(k)
+      );
+    }
+    if (changes.prices && typeof changes.prices === 'object') {
+      next.prices = { ...next.prices };
+      for (const k of ['mp3', 'wav', 'stems', 'unlimited']) {
+        const v = Number(changes.prices[k]);
+        if (Number.isFinite(v) && v > 0) next.prices[k] = Math.round(v * 100) / 100;
+      }
+    }
+    if (changes.status && ['active', 'sold', 'draft', 'archived'].includes(changes.status)) {
+      next.status = changes.status;
+    }
+    return next;
+  };
+
+  if (dryRun) {
+    const store = readStore();
+    const preview = store.beats
+      .filter((b) => idSet.has(b.id))
+      .map((b) => {
+        const updated = applyChangesToBeat(b);
+        return {
+          id: b.id,
+          title: b.title,
+          before: { genre: b.genre, mood: b.mood, typeBeat: b.typeBeat || '', tags: b.tags, status: b.status, mp3: b.prices.mp3 },
+          after: { genre: updated.genre, mood: updated.mood, typeBeat: updated.typeBeat || '', tags: updated.tags, status: updated.status, mp3: updated.prices.mp3 },
+        };
+      });
+    return res.json({ ok: true, dryRun: true, affectedCount: preview.length, preview: preview.slice(0, 50) });
+  }
+
+  let updatedCount = 0;
+  let historyEntry = null;
+  await mutateStore((store) => {
+    store.beats = store.beats.map((b) => {
+      if (!idSet.has(b.id)) return b;
+      updatedCount++;
+      return applyChangesToBeat(b);
+    });
+    const summaryParts = [];
+    if (changes.genre) summaryParts.push(`Genre -> ${changes.genre}`);
+    if (changes.mood) summaryParts.push(`Mood -> ${changes.mood}`);
+    if (changes.typeBeat !== undefined && changes.typeBeat !== null) summaryParts.push(`Type Beat -> ${changes.typeBeat || '(cleared)'}`);
+    if (Array.isArray(changes.addTags) && changes.addTags.length) summaryParts.push(`+Tags: ${changes.addTags.join(', ')}`);
+    if (Array.isArray(changes.removeTags) && changes.removeTags.length) summaryParts.push(`-Tags: ${changes.removeTags.join(', ')}`);
+    if (changes.status) summaryParts.push(`Status -> ${changes.status}`);
+    if (changes.prices && Object.keys(changes.prices).length) summaryParts.push('Prices updated');
+
+    historyEntry = {
+      id: crypto.randomUUID(),
+      createdAt: new Date().toISOString(),
+      beatCount: updatedCount,
+      summary: summaryParts.join(' • ') || 'Bulk metadata update',
+      changes,
+    };
+    if (!Array.isArray(store.metadataHistory)) store.metadataHistory = [];
+    store.metadataHistory.unshift(historyEntry);
+    store.metadataHistory = store.metadataHistory.slice(0, 100);
+    return store;
+  });
+
+  return res.json({ ok: true, updatedCount, historyEntry });
+});
+
+// Admin Duplicate Beat Finder (normalized title & BPM+Key+Duration fingerprint)
+app.get('/api/admin/duplicates', requireAdmin, (_req, res) => {
+  const store = readStore();
+  const byTitle = new Map();
+  const bySignature = new Map();
+  for (const b of store.beats) {
+    const tKey = String(b.title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    if (tKey) {
+      const arr = byTitle.get(tKey) || [];
+      arr.push(b);
+      byTitle.set(tKey, arr);
+    }
+    const sig = `${b.bpm}|${String(b.musicalKey || '').toLowerCase()}|${Math.round((Number(b.duration) || 0) / 2)}`;
+    const sArr = bySignature.get(sig) || [];
+    sArr.push(b);
+    bySignature.set(sig, sArr);
+  }
+  const groups = [];
+  for (const [key, list] of byTitle.entries()) {
+    if (list.length > 1) {
+      groups.push({
+        reason: 'Same title',
+        key,
+        beats: list.map((b) => ({ id: b.id, title: b.title, bpm: b.bpm, musicalKey: b.musicalKey, duration: b.duration, status: b.status })),
+      });
+    }
+  }
+  for (const [key, list] of bySignature.entries()) {
+    if (list.length > 1) {
+      const idsSig = list.map((b) => b.id).sort().join(',');
+      if (!groups.some((g) => g.beats.map((b) => b.id).sort().join(',') === idsSig)) {
+        groups.push({
+          reason: 'Matching BPM, Key & Duration',
+          key,
+          beats: list.map((b) => ({ id: b.id, title: b.title, bpm: b.bpm, musicalKey: b.musicalKey, duration: b.duration, status: b.status })),
+        });
+      }
+    }
+  }
+  return res.json({ groups });
+});
+
+// Admin Auto-Suggest Drop Time from real waveform peaks
+app.post('/api/beats/:id/suggest-drop', requireAdmin, (req, res) => {
+  const store = readStore();
+  const beat = store.beats.find((b) => b.id === req.params.id);
+  if (!beat) return res.status(404).json({ error: 'Beat not found.' });
+  const suggestedDropTime = suggestDropTimeFromWaveform(beat.waveform, Number(beat.duration) || 120);
+  return res.json({
+    beatId: beat.id,
+    suggestedDropTime,
+    confidence: suggestedDropTime !== null ? 'detected' : 'none',
+  });
+});
+
+// Admin Beat Packs CRUD
+app.post('/api/admin/packs', requireAdmin, async (req, res) => {
+  const { title, description = '', coverUrl = '', beatIds = [], allowedLicenses = ['mp3', 'wav', 'stems', 'unlimited'], prices = {}, published = false } = req.body || {};
+  const cleanTitle = clampText(title, 100);
+  if (!cleanTitle) return res.status(400).json({ error: 'Pack title is required.' });
+  if (!Array.isArray(beatIds) || beatIds.length < 2) {
+    return res.status(400).json({ error: 'Select at least 2 beats for a Beat Pack.' });
+  }
+
+  let createdPack = null;
+  await mutateStore((store) => {
+    const validBeatIds = beatIds.filter((id) => store.beats.some((b) => b.id === id));
+    const id = crypto.randomUUID();
+    const baseSlug = slugifyBeatTitle(cleanTitle, id);
+    const cleanPrices = {};
+    for (const k of ['mp3', 'wav', 'stems', 'unlimited']) {
+      const v = Number(prices?.[k]);
+      if (Number.isFinite(v) && v > 0) cleanPrices[k] = Math.round(v * 100) / 100;
+    }
+    createdPack = {
+      id,
+      slug: baseSlug,
+      title: cleanTitle,
+      description: clampText(description, 600),
+      coverUrl: String(coverUrl || '').trim(),
+      beatIds: validBeatIds,
+      allowedLicenses: Array.isArray(allowedLicenses) && allowedLicenses.length
+        ? allowedLicenses.filter((k) => ['mp3', 'wav', 'stems', 'unlimited'].includes(k))
+        : ['mp3', 'wav'],
+      prices: cleanPrices,
+      published: Boolean(published),
+      createdAt: new Date().toISOString(),
+    };
+    if (!Array.isArray(store.packs)) store.packs = [];
+    store.packs.unshift(createdPack);
+    return store;
+  });
+
+  return res.status(201).json({ pack: createdPack });
+});
+
+app.put('/api/admin/packs/:id', requireAdmin, async (req, res) => {
+  const { id } = req.params;
+  const body = req.body || {};
+  let updated = null;
+  await mutateStore((store) => {
+    if (!Array.isArray(store.packs)) store.packs = [];
+    const idx = store.packs.findIndex((p) => p.id === id);
+    if (idx === -1) return store;
+    const prev = store.packs[idx];
+    const cleanPrices = body.prices ? {} : prev.prices;
+    if (body.prices) {
+      for (const k of ['mp3', 'wav', 'stems', 'unlimited']) {
+        const v = Number(body.prices[k]);
+        if (Number.isFinite(v) && v > 0) cleanPrices[k] = Math.round(v * 100) / 100;
+      }
+    }
+    updated = {
+      ...prev,
+      title: body.title ? clampText(body.title, 100) : prev.title,
+      description: body.description !== undefined ? clampText(body.description, 600) : prev.description,
+      coverUrl: body.coverUrl !== undefined ? String(body.coverUrl).trim() : prev.coverUrl,
+      beatIds: Array.isArray(body.beatIds)
+        ? body.beatIds.filter((bid) => store.beats.some((b) => b.id === bid))
+        : prev.beatIds,
+      allowedLicenses: Array.isArray(body.allowedLicenses)
+        ? body.allowedLicenses.filter((k) => ['mp3', 'wav', 'stems', 'unlimited'].includes(k))
+        : prev.allowedLicenses,
+      prices: cleanPrices,
+      published: body.published !== undefined ? Boolean(body.published) : prev.published,
+      updatedAt: new Date().toISOString(),
+    };
+    store.packs[idx] = updated;
+    return store;
+  });
+  if (!updated) return res.status(404).json({ error: 'Beat pack not found.' });
+  return res.json({ pack: updated });
+});
+
+app.delete('/api/admin/packs/:id', requireAdmin, async (req, res) => {
+  const { id } = req.params;
+  let removed = false;
+  await mutateStore((store) => {
+    const before = (store.packs || []).length;
+    store.packs = (store.packs || []).filter((p) => p.id !== id);
+    removed = store.packs.length < before;
+    return store;
+  });
+  if (!removed) return res.status(404).json({ error: 'Beat pack not found.' });
+  return res.json({ ok: true });
 });
 
 app.delete('/api/admin/demo-beats', requireAdmin, async (_req, res) => {
@@ -3252,8 +3810,37 @@ app.get('/sitemap.xml', (req, res) => {
   const siteUrl = resolveSiteUrl(req);
   const store = readStore();
   const activeBeats = store.beats.filter((b) => b.status === 'active' || b.status === 'sold');
+  const publishedPacks = (store.packs || []).filter((p) => p.published);
+
+  // Real non-empty Type Beat collection slugs
+  const typeBeatSlugs = new Set();
+  for (const b of activeBeats) {
+    const candidates = [
+      ...(String(b.typeBeat || '').split(',')),
+      ...(Array.isArray(b.tags) ? b.tags : []),
+    ];
+    for (const c of candidates) {
+      const low = String(c || '').trim().toLowerCase();
+      if (['che', 'ken carson', 'playboi carti', 'destroy lonely', 'yeat', 'osamason'].includes(low)) {
+        typeBeatSlugs.add(low.replace(/\s+/g, '-'));
+      }
+    }
+  }
+
   const urls = [
     `<url><loc>${escapeHtml(siteUrl)}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>`,
+    `<url><loc>${escapeHtml(siteUrl)}/discover</loc><changefreq>daily</changefreq><priority>0.8</priority></url>`,
+    ...(publishedPacks.length > 0
+      ? [`<url><loc>${escapeHtml(siteUrl)}/packs</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>`]
+      : []),
+    ...publishedPacks.map(
+      (p) =>
+        `<url><loc>${escapeHtml(siteUrl)}/packs/${encodeURIComponent(p.slug || p.id)}</loc><changefreq>weekly</changefreq><priority>0.75</priority></url>`
+    ),
+    ...[...typeBeatSlugs].map(
+      (slug) =>
+        `<url><loc>${escapeHtml(siteUrl)}/type-beats/${encodeURIComponent(slug)}</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>`
+    ),
     ...activeBeats.map((b) => {
       const lastmod = b.createdAt ? new Date(b.createdAt).toISOString().slice(0, 10) : '';
       return `<url><loc>${escapeHtml(siteUrl)}/beats/${encodeURIComponent(b.slug || b.id)}</loc>${
@@ -3305,6 +3892,67 @@ if (fs.existsSync(distDir)) {
       req.path === '/checkout/sandbox'
     ) {
       const html = injectSeoIntoHtml(template, { store, req, beat: null });
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      return res.status(200).send(html);
+    }
+
+    if (req.path === '/discover' || req.path === '/discover/') {
+      const html = injectSeoIntoHtml(template, { store, req, pageKind: 'discover' });
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      return res.status(200).send(html);
+    }
+
+    if (req.path === '/packs' || req.path === '/packs/') {
+      const html = injectSeoIntoHtml(template, { store, req, pageKind: 'packs' });
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      return res.status(200).send(html);
+    }
+
+    const packMatch = req.path.match(/^\/packs\/([^/]+)\/?$/i);
+    if (packMatch) {
+      const slugOrId = decodeURIComponent(packMatch[1]);
+      const foundPack = (store.packs || []).find(
+        (p) => (p.slug === slugOrId || p.id === slugOrId) && p.published
+      );
+      if (!foundPack) {
+        const html = injectSeoIntoHtml(template, { store, req, beat: null });
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        return res.status(404).send(html);
+      }
+      const html = injectSeoIntoHtml(template, { store, req, pack: foundPack });
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      return res.status(200).send(html);
+    }
+
+    const typeBeatMatch = req.path.match(/^\/type-beats\/([^/]+)\/?$/i);
+    if (typeBeatMatch) {
+      const slug = decodeURIComponent(typeBeatMatch[1]).toLowerCase();
+      const artistLabel = slug
+        .split('-')
+        .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
+        .join(' ');
+      const matchingCount = store.beats.filter((b) => {
+        if (b.status === 'draft' || b.status === 'archived') return false;
+        const tb = String(b.typeBeat || '').toLowerCase();
+        const tags = (b.tags || []).map((t) => String(t).toLowerCase());
+        const needle = artistLabel.toLowerCase();
+        return tb.includes(needle) || tags.includes(needle);
+      }).length;
+      if (matchingCount === 0) {
+        const html = injectSeoIntoHtml(template, { store, req, beat: null });
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        return res.status(404).send(html);
+      }
+      const html = injectSeoIntoHtml(template, {
+        store,
+        req,
+        collection: {
+          slug,
+          title: `${artistLabel} Type Beats`,
+          beatCount: matchingCount,
+          description: `Browse ${matchingCount} original ${artistLabel} Type Beats produced by MIRAY.`,
+        },
+      });
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       return res.status(200).send(html);
     }

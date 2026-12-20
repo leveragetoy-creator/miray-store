@@ -1,16 +1,33 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { recordBeatCartAdd } from '../api/client';
-import type { Beat, CartItem, LicenseKey } from '../types/store';
+import type { Beat, BeatPack, CartItem, LicenseKey, PackCartItem } from '../types/store';
 
 export type LeaseLicenseKey = Exclude<LicenseKey, 'exclusive'>;
 
 interface CartContextValue {
   items: CartItem[];
+  packItems: PackCartItem[];
+  totalCartCount: number;
   isOpen: boolean;
   setIsOpen: (open: boolean) => void;
   addItem: (beat: Beat, licenseKey: LeaseLicenseKey) => void;
   removeItem: (beatId: string) => void;
   updateLicense: (beatId: string, licenseKey: LeaseLicenseKey) => void;
+  addPack: (
+    pack: BeatPack,
+    licenseKey: LeaseLicenseKey,
+    price: number,
+    standardPrice: number
+  ) => { duplicateBeatIds: string[] };
+  removePack: (packId: string) => void;
+  updatePackLicense: (
+    packId: string,
+    licenseKey: LeaseLicenseKey,
+    price: number,
+    standardPrice: number
+  ) => void;
+  isPackInCart: (packId: string) => PackCartItem | undefined;
+  getPackDuplicateBeatIds: (pack: BeatPack) => string[];
   clearCart: () => void;
   isInCart: (beatId: string) => CartItem | undefined;
   globalLicense: LicenseKey | null;
@@ -27,7 +44,8 @@ interface CartContextValue {
 }
 
 const CART_STORAGE_KEY = 'miray_beat_cart_v1';
-const LICENSE_PREFS_KEY = 'miray_selected_licenses_v1';
+const PACK_CART_STORAGE_KEY = 'miray_pack_cart_v1';
+const LICENSE_PREFS_KEY = 'miray_beat_overrides_v2';
 const GLOBAL_LICENSE_KEY = 'miray_global_license_v1';
 const VALID_LICENSES: LicenseKey[] = ['mp3', 'wav', 'stems', 'unlimited', 'exclusive'];
 
@@ -42,7 +60,20 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (Array.isArray(parsed)) return parsed;
       }
     } catch {
-      // ignore storage errors
+      // ignore
+    }
+    return [];
+  });
+
+  const [packItems, setPackItems] = useState<PackCartItem[]>(() => {
+    try {
+      const saved = localStorage.getItem(PACK_CART_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
     }
     return [];
   });
@@ -59,7 +90,17 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return null;
   });
 
-  const [selectedLicenses, setSelectedLicenses] = useState<Record<string, LeaseLicenseKey>>(() => {
+  /**
+   * Explicit per-beat license overrides ONLY for beats outside the cart.
+   * Priority Rules:
+   * 1. Beat in cart -> uses cartItem.licenseKey (never silently overwritten by globalLicense).
+   * 2. Explicit individual override -> beatOverrides[beatId].
+   * 3. Latest globalLicense -> applies across entire non-cart catalog.
+   * 4. New globalLicense clears stale non-cart overrides immediately!
+   * 5. Removing a beat from cart deletes any per-beat override so no stale binding remains!
+   * 6. Default fallback -> 'mp3'.
+   */
+  const [beatOverrides, setBeatOverrides] = useState<Record<string, LeaseLicenseKey>>(() => {
     try {
       const saved = localStorage.getItem(LICENSE_PREFS_KEY);
       if (saved) {
@@ -84,11 +125,19 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     try {
-      localStorage.setItem(LICENSE_PREFS_KEY, JSON.stringify(selectedLicenses));
+      localStorage.setItem(PACK_CART_STORAGE_KEY, JSON.stringify(packItems));
     } catch {
       // ignore
     }
-  }, [selectedLicenses]);
+  }, [packItems]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LICENSE_PREFS_KEY, JSON.stringify(beatOverrides));
+    } catch {
+      // ignore
+    }
+  }, [beatOverrides]);
 
   useEffect(() => {
     try {
@@ -102,20 +151,31 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [globalLicense]);
 
+  // Rule 4: Setting a new global license clears stale individual overrides for non-cart beats
+  // WITHOUT modifying licenses of beats currently inside the cart!
   const setGlobalLicense = useCallback((licenseKey: LicenseKey | null) => {
     setGlobalLicenseState(licenseKey);
+    setBeatOverrides({});
   }, []);
 
   const clearGlobalLicense = useCallback(() => {
     setGlobalLicenseState(null);
+    setBeatOverrides({});
   }, []);
 
+  // Rule 3: Explicit individual user choice for a specific beat
   const setSelectedLicense = useCallback((beatId: string, licenseKey: LeaseLicenseKey) => {
-    setSelectedLicenses((prev) => ({ ...prev, [beatId]: licenseKey }));
+    setBeatOverrides((prev) => ({ ...prev, [beatId]: licenseKey }));
   }, []);
 
   const addItem = useCallback((beat: Beat, licenseKey: LeaseLicenseKey) => {
-    setSelectedLicenses((prev) => ({ ...prev, [beat.id]: licenseKey }));
+    // Once in cart, cartItem.licenseKey is authoritative; remove redundant non-cart override
+    setBeatOverrides((prev) => {
+      if (!(beat.id in prev)) return prev;
+      const next = { ...prev };
+      delete next[beat.id];
+      return next;
+    });
     setItems((prev) => {
       const idx = prev.findIndex((i) => i.beat.id === beat.id);
       if (idx !== -1) {
@@ -128,20 +188,78 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   }, []);
 
+  // Rule 5: Removing from cart MUST NOT leave a hidden stale license binding!
   const removeItem = useCallback((beatId: string) => {
     setItems((prev) => prev.filter((i) => i.beat.id !== beatId));
+    setBeatOverrides((prev) => {
+      if (!(beatId in prev)) return prev;
+      const next = { ...prev };
+      delete next[beatId];
+      return next;
+    });
   }, []);
 
-  // Changing a single cart item's license ONLY updates that cart item (never mutates other items or globalLicense)
+  // Updating a single cart item's license ONLY updates that cart item
   const updateLicense = useCallback((beatId: string, licenseKey: LeaseLicenseKey) => {
-    setSelectedLicenses((prev) => ({ ...prev, [beatId]: licenseKey }));
-    setItems((prev) =>
-      prev.map((i) => (i.beat.id === beatId ? { ...i, licenseKey } : i))
-    );
+    setItems((prev) => prev.map((i) => (i.beat.id === beatId ? { ...i, licenseKey } : i)));
   }, []);
+
+  const getPackDuplicateBeatIds = useCallback(
+    (pack: BeatPack): string[] => {
+      const packBeatSet = new Set(pack.beatIds || []);
+      const inCartIds = items.filter((i) => packBeatSet.has(i.beat.id)).map((i) => i.beat.id);
+      for (const otherPack of packItems) {
+        if (otherPack.pack.id === pack.id) continue;
+        for (const bid of otherPack.pack.beatIds || []) {
+          if (packBeatSet.has(bid) && !inCartIds.includes(bid)) {
+            inCartIds.push(bid);
+          }
+        }
+      }
+      return inCartIds;
+    },
+    [items, packItems]
+  );
+
+  const addPack = useCallback(
+    (pack: BeatPack, licenseKey: LeaseLicenseKey, price: number, standardPrice: number) => {
+      const duplicateBeatIds = getPackDuplicateBeatIds(pack);
+      setPackItems((prev) => {
+        const idx = prev.findIndex((p) => p.pack.id === pack.id);
+        if (idx !== -1) {
+          const next = [...prev];
+          next[idx] = { pack, licenseKey, price, standardPrice, addedAt: Date.now() };
+          return next;
+        }
+        return [...prev, { pack, licenseKey, price, standardPrice, addedAt: Date.now() }];
+      });
+      return { duplicateBeatIds };
+    },
+    [getPackDuplicateBeatIds]
+  );
+
+  const removePack = useCallback((packId: string) => {
+    setPackItems((prev) => prev.filter((p) => p.pack.id !== packId));
+  }, []);
+
+  const updatePackLicense = useCallback(
+    (packId: string, licenseKey: LeaseLicenseKey, price: number, standardPrice: number) => {
+      setPackItems((prev) =>
+        prev.map((p) => (p.pack.id === packId ? { ...p, licenseKey, price, standardPrice } : p))
+      );
+    },
+    []
+  );
+
+  const isPackInCart = useCallback(
+    (packId: string) => packItems.find((p) => p.pack.id === packId),
+    [packItems]
+  );
 
   const clearCart = useCallback(() => {
     setItems([]);
+    setPackItems([]);
+    setBeatOverrides({});
   }, []);
 
   const isInCart = useCallback(
@@ -151,13 +269,17 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const getSelectedLicense = useCallback(
     (beatId: string): LeaseLicenseKey => {
+      // 1. In-cart actual license
       const cartItem = items.find((i) => i.beat.id === beatId);
       if (cartItem) return cartItem.licenseKey;
-      if (selectedLicenses[beatId]) return selectedLicenses[beatId];
+      // 2. Explicit non-cart override
+      if (beatOverrides[beatId]) return beatOverrides[beatId];
+      // 3. Global license choice
       if (globalLicense && globalLicense !== 'exclusive') return globalLicense;
+      // 4. Default base tier
       return 'mp3';
     },
-    [items, selectedLicenses, globalLicense]
+    [items, beatOverrides, globalLicense]
   );
 
   const getDisplayPrice = useCallback(
@@ -167,31 +289,43 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const price = Number(beat.prices?.[cartItem.licenseKey] ?? beat.prices?.mp3 ?? 29.99);
         return { licenseKey: cartItem.licenseKey, price, isExclusive: false };
       }
-      if (globalLicense === 'exclusive' && !selectedLicenses[beat.id]) {
+      if (beatOverrides[beat.id]) {
+        const key = beatOverrides[beat.id];
+        const price = Number(beat.prices?.[key] ?? beat.prices?.mp3 ?? 29.99);
+        return { licenseKey: key, price, isExclusive: false };
+      }
+      if (globalLicense === 'exclusive') {
         return { licenseKey: 'exclusive', price: null, isExclusive: true };
       }
-      const key = selectedLicenses[beat.id] || (globalLicense && globalLicense !== 'exclusive' ? globalLicense : 'mp3');
+      const key: LeaseLicenseKey = globalLicense ?? 'mp3';
       const price = Number(beat.prices?.[key] ?? beat.prices?.mp3 ?? 29.99);
       return { licenseKey: key, price, isExclusive: false };
     },
-    [items, selectedLicenses, globalLicense]
+    [items, beatOverrides, globalLicense]
   );
 
   return (
     <CartContext.Provider
       value={{
         items,
+        packItems,
+        totalCartCount: items.length + packItems.length,
         isOpen,
         setIsOpen,
         addItem,
         removeItem,
         updateLicense,
+        addPack,
+        removePack,
+        updatePackLicense,
+        isPackInCart,
+        getPackDuplicateBeatIds,
         clearCart,
         isInCart,
         globalLicense,
         setGlobalLicense,
         clearGlobalLicense,
-        selectedLicenses,
+        selectedLicenses: beatOverrides,
         getSelectedLicense,
         setSelectedLicense,
         getDisplayPrice,

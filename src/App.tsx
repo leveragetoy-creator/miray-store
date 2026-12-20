@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Heart, RotateCcw, SearchX, Tag, X } from 'lucide-react';
+import { ArrowUp, ChevronDown, Heart, RotateCcw, SearchX, Sparkles, Tag, X } from 'lucide-react';
 import {
   fetchPopularSearches,
   fetchStoreData,
@@ -14,6 +14,7 @@ import { BeatRow } from './components/BeatRow';
 import { CartDrawer } from './components/CartDrawer';
 import { CatalogSkeleton } from './components/CatalogSkeleton';
 import { CheckoutPage } from './components/CheckoutPages';
+import { CollectionsSection } from './components/CollectionsSection';
 import { CustomBeatModal } from './components/CustomBeatModal';
 import { FilterBar, type SortBy, type ViewMode } from './components/FilterBar';
 import { FreeDemoModal } from './components/FreeDemoModal';
@@ -32,14 +33,31 @@ import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { PlayerProvider, usePlayer } from './context/PlayerContext';
 import { ToastProvider } from './context/ToastContext';
 import type { Beat, StoreData } from './types/store';
-import { matchesSmartSearch } from './utils/beatSearch';
+import { searchBeatsStructured } from './utils/beatSearch';
 import { formatMoney } from './utils/cartDeals';
+import { localizeLicenseTier } from './utils/licenseI18n';
+import {
+  beatMatchesGenre,
+  beatMatchesTag,
+  getBeatTypeBeatArtists,
+  normalizeGenre,
+} from './utils/taxonomy';
 
 const AdminPanel = lazy(() =>
   import('./components/admin/AdminPanel').then((m) => ({ default: m.AdminPanel }))
 );
+const DiscoverPage = lazy(() =>
+  import('./components/DiscoverPage').then((m) => ({ default: m.DiscoverPage }))
+);
+const BeatPacksPage = lazy(() =>
+  import('./components/BeatPacksPage').then((m) => ({ default: m.BeatPacksPage }))
+);
+const TypeBeatPage = lazy(() =>
+  import('./components/TypeBeatPage').then((m) => ({ default: m.TypeBeatPage }))
+);
 
 const RECENT_SEARCH_KEY = 'miray_recent_searches_v1';
+const CATALOG_PAGE_SIZE = 20;
 
 function readRecentSearches(): string[] {
   try {
@@ -52,21 +70,36 @@ function readRecentSearches(): string[] {
   }
 }
 
-function parseRoute(pathname: string):
+type AppRoute =
   | { type: 'home' }
   | { type: 'admin' }
   | { type: 'beat'; slug: string }
+  | { type: 'type_beat'; slug: string }
+  | { type: 'packs'; slug: string | null }
+  | { type: 'discover' }
   | { type: 'checkout'; mode: 'success' | 'cancel' | 'sandbox' }
-  | { type: 'not_found' } {
+  | { type: 'not_found' };
+
+function parseRoute(pathname: string): AppRoute {
   const clean = pathname.replace(/\/+$/, '') || '/';
   if (clean === '/') return { type: 'home' };
   if (clean === '/admin') return { type: 'admin' };
+  if (clean === '/discover') return { type: 'discover' };
+  if (clean === '/packs') return { type: 'packs', slug: null };
   if (clean === '/checkout/success') return { type: 'checkout', mode: 'success' };
   if (clean === '/checkout/cancel') return { type: 'checkout', mode: 'cancel' };
   if (clean === '/checkout/sandbox') return { type: 'checkout', mode: 'sandbox' };
   if (clean.startsWith('/beats/')) {
     const slug = decodeURIComponent(clean.slice('/beats/'.length));
     if (slug && !slug.includes('/')) return { type: 'beat', slug };
+  }
+  if (clean.startsWith('/type-beats/')) {
+    const slug = decodeURIComponent(clean.slice('/type-beats/'.length));
+    if (slug && !slug.includes('/')) return { type: 'type_beat', slug };
+  }
+  if (clean.startsWith('/packs/')) {
+    const slug = decodeURIComponent(clean.slice('/packs/'.length));
+    if (slug && !slug.includes('/')) return { type: 'packs', slug };
   }
   return { type: 'not_found' };
 }
@@ -78,6 +111,7 @@ function readInitialFilters() {
     genre: params.get('genre') || 'All',
     key: params.get('key') || 'All',
     mood: params.get('mood') || 'All',
+    typeBeat: params.get('typeBeat') || 'All',
     tag: params.get('tag') || null,
     sort: (params.get('sort') as SortBy) || 'newest',
     maxPrice: Number(params.get('maxPrice')) || 0,
@@ -90,9 +124,9 @@ function readInitialFilters() {
 
 const BeatStoreApp: React.FC = () => {
   const { user, favoriteBeatIds, logout } = useAuth();
-  const { currentBeat } = usePlayer();
+  const { currentBeat, playAll } = usePlayer();
   const { globalLicense, clearGlobalLicense } = useCart();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
 
   const [store, setStore] = useState<StoreData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -108,6 +142,7 @@ const BeatStoreApp: React.FC = () => {
   const [selectedGenre, setSelectedGenre] = useState(initial.genre);
   const [selectedKey, setSelectedKey] = useState(initial.key);
   const [selectedMood, setSelectedMood] = useState(initial.mood);
+  const [selectedTypeBeat, setSelectedTypeBeat] = useState(initial.typeBeat);
   const [maxPrice, setMaxPrice] = useState(initial.maxPrice);
   const [bpmMinOverride, setBpmMinOverride] = useState<number | null>(initial.minBpm);
   const [bpmMaxOverride, setBpmMaxOverride] = useState<number | null>(initial.maxBpm);
@@ -116,8 +151,13 @@ const BeatStoreApp: React.FC = () => {
   const [favoritesOnly, setFavoritesOnly] = useState(initial.saved);
   const [viewMode, setViewMode] = useState<ViewMode>('hybrid');
 
-  // Preserve catalog scroll position when opening/returning from /beats/:slug
+  // Pagination state (initial 20 beats, +20 per Load More; restored when returning from /beats/:slug)
+  const [visibleCount, setVisibleCount] = useState(CATALOG_PAGE_SIZE);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  // Preserve catalog scroll position & loaded pages when opening/returning from detail pages
   const savedHomeScrollRef = useRef<number>(0);
+  const savedVisibleCountRef = useRef<number>(CATALOG_PAGE_SIZE);
 
   // Modals
   const [licenseModalBeat, setLicenseModalBeat] = useState<Beat | null>(null);
@@ -128,32 +168,48 @@ const BeatStoreApp: React.FC = () => {
 
   const route = useMemo(() => parseRoute(pathname), [pathname]);
 
-  const navigate = useCallback((to: string, { restoreScroll = false } = {}) => {
-    const cleanPath = to.split('?')[0] || '/';
-    if (window.location.pathname === '/' && cleanPath !== '/') {
-      savedHomeScrollRef.current = window.scrollY;
-    }
-    if (`${window.location.pathname}${window.location.search}` !== to) {
-      window.history.pushState({}, '', to);
-    }
-    setPathname(cleanPath);
-    if (restoreScroll && cleanPath === '/') {
-      const targetY = savedHomeScrollRef.current;
-      requestAnimationFrame(() => {
-        window.scrollTo({ top: targetY, behavior: 'auto' });
-      });
-    } else {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  }, []);
+  const navigate = useCallback(
+    (to: string, { restoreScroll = false } = {}) => {
+      const cleanPath = to.split('?')[0] || '/';
+      if (window.location.pathname === '/' && cleanPath !== '/') {
+        savedHomeScrollRef.current = window.scrollY;
+        savedVisibleCountRef.current = visibleCount;
+      }
+      if (`${window.location.pathname}${window.location.search}` !== to) {
+        window.history.pushState({}, '', to);
+      }
+      setPathname(cleanPath);
+      if (restoreScroll && cleanPath === '/') {
+        if (savedVisibleCountRef.current > CATALOG_PAGE_SIZE) {
+          setVisibleCount(savedVisibleCountRef.current);
+        }
+        const targetY = savedHomeScrollRef.current;
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            window.scrollTo({ top: targetY, behavior: 'auto' });
+          });
+        });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    },
+    [visibleCount]
+  );
 
   useEffect(() => {
     const onPopState = () => {
       const nextPath = window.location.pathname;
       setPathname(nextPath);
-      if (nextPath === '/' && savedHomeScrollRef.current > 0) {
-        const y = savedHomeScrollRef.current;
-        requestAnimationFrame(() => window.scrollTo({ top: y, behavior: 'auto' }));
+      if (nextPath === '/') {
+        if (savedVisibleCountRef.current > CATALOG_PAGE_SIZE) {
+          setVisibleCount(savedVisibleCountRef.current);
+        }
+        if (savedHomeScrollRef.current > 0) {
+          const y = savedHomeScrollRef.current;
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => window.scrollTo({ top: y, behavior: 'auto' }));
+          });
+        }
       }
     };
     window.addEventListener('popstate', onPopState);
@@ -173,30 +229,6 @@ const BeatStoreApp: React.FC = () => {
     }, 160);
     return () => window.clearTimeout(timer);
   }, [searchInput]);
-
-  const commitSearch = useCallback((term: string) => {
-    const clean = term.trim();
-    if (clean.length < 2) return;
-    recordSearchTerm(clean);
-    setRecentSearches((prev) => {
-      const next = [clean, ...prev.filter((x) => x.toLowerCase() !== clean.toLowerCase())].slice(0, 6);
-      try {
-        localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(next));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-  }, []);
-
-  const clearRecentSearches = useCallback(() => {
-    setRecentSearches([]);
-    try {
-      localStorage.removeItem(RECENT_SEARCH_KEY);
-    } catch {
-      // ignore
-    }
-  }, []);
 
   const loadStore = useCallback(async () => {
     try {
@@ -227,6 +259,11 @@ const BeatStoreApp: React.FC = () => {
 
   const visibleBeats = useMemo(
     () => (store?.beats || []).filter((b) => b.status !== 'draft' && b.status !== 'archived'),
+    [store]
+  );
+
+  const publishedPacks = useMemo(
+    () => (store?.packs || []).filter((p) => p.published),
     [store]
   );
 
@@ -262,6 +299,7 @@ const BeatStoreApp: React.FC = () => {
     if (selectedGenre !== 'All') params.set('genre', selectedGenre);
     if (selectedKey !== 'All') params.set('key', selectedKey);
     if (selectedMood !== 'All') params.set('mood', selectedMood);
+    if (selectedTypeBeat !== 'All') params.set('typeBeat', selectedTypeBeat);
     if (activeTag) params.set('tag', activeTag);
     if (sortBy !== 'newest') params.set('sort', sortBy);
     if (maxPrice > 0) params.set('maxPrice', String(maxPrice));
@@ -282,6 +320,7 @@ const BeatStoreApp: React.FC = () => {
     selectedGenre,
     selectedKey,
     selectedMood,
+    selectedTypeBeat,
     activeTag,
     sortBy,
     maxPrice,
@@ -292,8 +331,21 @@ const BeatStoreApp: React.FC = () => {
     favoritesOnly,
   ]);
 
+  // Reset pagination to first 20 whenever filter/search/sort changes (preserves on viewMode switch!)
+  const filterSignature = `${debouncedQuery}|${selectedGenre}|${selectedKey}|${selectedMood}|${selectedTypeBeat}|${activeTag || ''}|${sortBy}|${maxPrice}|${effectiveBpmMin}|${effectiveBpmMax}|${favoritesOnly}`;
+  const prevFilterSigRef = useRef(filterSignature);
+  useEffect(() => {
+    if (prevFilterSigRef.current !== filterSignature) {
+      prevFilterSigRef.current = filterSignature;
+      setVisibleCount(CATALOG_PAGE_SIZE);
+      savedVisibleCountRef.current = CATALOG_PAGE_SIZE;
+    }
+  }, [filterSignature]);
+
   const genres = useMemo(() => {
-    const unique = Array.from(new Set(visibleBeats.map((b) => b.genre).filter(Boolean))).sort();
+    const unique = Array.from(
+      new Set(visibleBeats.map((b) => normalizeGenre(b.genre)).filter(Boolean))
+    ).sort();
     return ['All', ...unique];
   }, [visibleBeats]);
 
@@ -307,39 +359,57 @@ const BeatStoreApp: React.FC = () => {
     return ['All', ...unique];
   }, [visibleBeats]);
 
-  const filteredBeats = useMemo(() => {
-    const filtered = visibleBeats.filter((beat) => {
-      if (selectedGenre !== 'All' && beat.genre !== selectedGenre) return false;
+  const typeBeats = useMemo(() => {
+    const set = new Set<string>();
+    for (const b of visibleBeats) {
+      for (const a of getBeatTypeBeatArtists(b)) set.add(a);
+    }
+    return ['All', ...Array.from(set).sort()];
+  }, [visibleBeats]);
+
+  // Structured filtering & exact vs separate similar results
+  const { filteredBeats, similarFallbackBeats } = useMemo(() => {
+    const baseFiltered = visibleBeats.filter((beat) => {
+      if (!beatMatchesGenre(beat, selectedGenre)) return false;
       if (selectedKey !== 'All' && beat.musicalKey !== selectedKey) return false;
-      if (selectedMood !== 'All' && beat.mood !== selectedMood) return false;
+      if (selectedMood !== 'All' && beat.mood.toLowerCase() !== selectedMood.toLowerCase())
+        return false;
+      if (selectedTypeBeat !== 'All') {
+        const artists = getBeatTypeBeatArtists(beat).map((a) => a.toLowerCase());
+        if (!artists.includes(selectedTypeBeat.toLowerCase())) return false;
+      }
       if (maxPrice > 0 && (beat.prices.mp3 ?? 0) > maxPrice) return false;
       if (beat.bpm < effectiveBpmMin || beat.bpm > effectiveBpmMax) return false;
-
-      if (activeTag) {
-        const hasTag = beat.tags.some((tg) => tg.toLowerCase() === activeTag.toLowerCase());
-        if (!hasTag) return false;
-      }
-
+      if (activeTag && !beatMatchesTag(beat, activeTag)) return false;
       if (favoritesOnly && !favoriteBeatIds.includes(beat.id)) return false;
-
-      if (debouncedQuery.trim() && !matchesSmartSearch(beat, debouncedQuery)) {
-        return false;
-      }
-
       return true;
     });
 
-    return [...filtered].sort((a, b) => {
+    const sorter = (a: Beat, b: Beat) => {
       if (sortBy === 'popular') return b.plays - a.plays;
       if (sortBy === 'bpm_asc') return a.bpm - b.bpm;
       if (sortBy === 'price_asc') return a.prices.mp3 - b.prices.mp3;
       return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-    });
+    };
+
+    if (!debouncedQuery.trim()) {
+      return {
+        filteredBeats: [...baseFiltered].sort(sorter),
+        similarFallbackBeats: [] as Beat[],
+      };
+    }
+
+    const res = searchBeatsStructured(baseFiltered, debouncedQuery, 8);
+    return {
+      filteredBeats: [...res.exactMatches].sort(sorter),
+      similarFallbackBeats: res.similarMatches,
+    };
   }, [
     visibleBeats,
     selectedGenre,
     selectedKey,
     selectedMood,
+    selectedTypeBeat,
     maxPrice,
     effectiveBpmMin,
     effectiveBpmMax,
@@ -349,6 +419,59 @@ const BeatStoreApp: React.FC = () => {
     debouncedQuery,
     sortBy,
   ]);
+
+  const commitSearch = useCallback(
+    (term: string) => {
+      const clean = term.trim();
+      if (clean.length < 2) return;
+      const isZero = searchBeatsStructured(visibleBeats, clean, 1).exactMatches.length === 0;
+      recordSearchTerm(clean, isZero);
+      setRecentSearches((prev) => {
+        const next = [clean, ...prev.filter((x) => x.toLowerCase() !== clean.toLowerCase())].slice(
+          0,
+          6
+        );
+        try {
+          localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    },
+    [visibleBeats]
+  );
+
+  const clearRecentSearches = useCallback(() => {
+    setRecentSearches([]);
+    try {
+      localStorage.removeItem(RECENT_SEARCH_KEY);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const paginatedBeats = useMemo(
+    () => filteredBeats.slice(0, visibleCount),
+    [filteredBeats, visibleCount]
+  );
+  const hasMoreBeats = visibleCount < filteredBeats.length;
+  const loadedProgressPct =
+    filteredBeats.length > 0
+      ? Math.min(100, Math.round((paginatedBeats.length / filteredBeats.length) * 100))
+      : 100;
+
+  const handleLoadMore = () => {
+    setLoadingMore(true);
+    window.setTimeout(() => {
+      setVisibleCount((prev) => {
+        const next = prev + CATALOG_PAGE_SIZE;
+        savedVisibleCountRef.current = next;
+        return next;
+      });
+      setLoadingMore(false);
+    }, 140);
+  };
 
   const heroFeaturedBeat = useMemo(() => {
     if (!visibleBeats.length) return null;
@@ -370,6 +493,7 @@ const BeatStoreApp: React.FC = () => {
       selectedGenre !== 'All' ||
       selectedKey !== 'All' ||
       selectedMood !== 'All' ||
+      selectedTypeBeat !== 'All' ||
       maxPrice > 0 ||
       effectiveBpmMin > bpmBounds.min ||
       effectiveBpmMax < bpmBounds.max ||
@@ -377,7 +501,8 @@ const BeatStoreApp: React.FC = () => {
   );
 
   const hasActiveFilters = hasNonFavoriteFilters || favoritesOnly;
-  const isEmptyFavoritesView = favoritesOnly && !hasNonFavoriteFilters && filteredBeats.length === 0;
+  const isEmptyFavoritesView =
+    favoritesOnly && !hasNonFavoriteFilters && filteredBeats.length === 0;
 
   const resetAllFilters = () => {
     setSearchInput('');
@@ -385,12 +510,14 @@ const BeatStoreApp: React.FC = () => {
     setSelectedGenre('All');
     setSelectedKey('All');
     setSelectedMood('All');
+    setSelectedTypeBeat('All');
     setMaxPrice(0);
     setBpmMinOverride(null);
     setBpmMaxOverride(null);
     setActiveTag(null);
     setFavoritesOnly(false);
     setSortBy('newest');
+    setVisibleCount(CATALOG_PAGE_SIZE);
   };
 
   const openLicenseModal = (beat: Beat, tab?: 'lease' | 'exclusive') => {
@@ -432,13 +559,27 @@ const BeatStoreApp: React.FC = () => {
 
   const activeGlobalLicenseTier = useMemo(() => {
     if (!globalLicense || !store) return null;
-    return store.licenses.find((l) => l.key === globalLicense) || null;
-  }, [globalLicense, store]);
+    const raw = store.licenses.find((l) => l.key === globalLicense) || null;
+    return raw ? localizeLicenseTier(raw, lang) : null;
+  }, [globalLicense, store, lang]);
 
   useEffect(() => {
     if (!store) return;
+    const brandShort = store.settings.producerLegalName || 'MIRAY';
     if (route.type === 'beat' && activeDetailBeat) {
-      document.title = `${activeDetailBeat.title} (${activeDetailBeat.bpm} BPM ${activeDetailBeat.musicalKey}) — ${store.settings.storeName}`;
+      const keyExpanded = activeDetailBeat.musicalKey
+        .replace(/\bmin\b/i, 'Minor')
+        .replace(/\bmaj\b/i, 'Major');
+      const typeLabel = activeDetailBeat.typeBeat
+        ? `${activeDetailBeat.typeBeat} Type Beat`
+        : `${activeDetailBeat.genre} Type Beat`;
+      document.title = `${activeDetailBeat.title} — ${activeDetailBeat.bpm} BPM ${keyExpanded} ${typeLabel} | ${brandShort}`;
+    } else if (route.type === 'type_beat') {
+      document.title = `${route.slug.replace(/-/g, ' ').toUpperCase()} Type Beats | ${brandShort}`;
+    } else if (route.type === 'packs') {
+      document.title = `Beat Packs | ${brandShort}`;
+    } else if (route.type === 'discover') {
+      document.title = `Discover Beats | ${brandShort}`;
     } else if (route.type === 'admin') {
       document.title = `Studio Admin — ${store.settings.storeName}`;
     } else if (route.type === 'not_found') {
@@ -446,7 +587,7 @@ const BeatStoreApp: React.FC = () => {
     } else {
       document.title = `${store.settings.storeName} — Dark Trap & Rage Beats`;
     }
-  }, [route.type, activeDetailBeat, store]);
+  }, [route, activeDetailBeat, store]);
 
   if (loading) {
     return (
@@ -472,13 +613,21 @@ const BeatStoreApp: React.FC = () => {
   }
 
   return (
-    <div className={`min-h-screen bg-[#070709] text-zinc-100 ${currentBeat ? 'pb-24' : 'pb-6'}`}>
+    <div
+      className="min-h-screen bg-[#070709] text-zinc-100"
+      style={{
+        paddingBottom: currentBeat
+          ? 'calc(var(--sticky-player-height, 76px) + 1rem + env(safe-area-inset-bottom, 0px))'
+          : '1.5rem',
+      }}
+    >
       {/* Active Promotion Banner above Navbar (auto-hidden unless real promo is active) */}
       {route.type !== 'admin' && <PromoBanner dealConfig={store.settings.dealConfig} />}
 
       <Navbar
         settings={store.settings}
         licenses={store.licenses}
+        hasPacks={publishedPacks.length > 0}
         isAdminRoute={route.type === 'admin'}
         onNavigate={(to) => navigate(to)}
         onOpenAccount={() => setAccountModalOpen(true)}
@@ -494,6 +643,41 @@ const BeatStoreApp: React.FC = () => {
           }
         >
           <AdminPanel onStoreUpdated={loadStore} />
+        </Suspense>
+      ) : route.type === 'discover' ? (
+        <Suspense fallback={<CatalogSkeleton />}>
+          <DiscoverPage
+            beats={visibleBeats}
+            onBack={() => navigate('/', { restoreScroll: true })}
+            onOpenLicenseModal={(b) => openLicenseModal(b)}
+            onOpenBeatPage={handleOpenBeatPage}
+            onLikesChanged={handleLikesChanged}
+          />
+        </Suspense>
+      ) : route.type === 'packs' ? (
+        <Suspense fallback={<CatalogSkeleton />}>
+          <BeatPacksPage
+            packs={publishedPacks}
+            allBeats={visibleBeats}
+            licenses={store.licenses}
+            selectedSlug={route.slug}
+            onBack={() => navigate('/', { restoreScroll: true })}
+            onOpenPack={(slug) => navigate(`/packs/${slug}`)}
+            onOpenBeatPage={handleOpenBeatPage}
+          />
+        </Suspense>
+      ) : route.type === 'type_beat' ? (
+        <Suspense fallback={<CatalogSkeleton />}>
+          <TypeBeatPage
+            slug={route.slug}
+            allBeats={visibleBeats}
+            onBack={() => navigate('/', { restoreScroll: true })}
+            onSelectBeat={handleOpenBeatPage}
+            onSelectTag={handleSelectTag}
+            onOpenLicenseModal={(b) => openLicenseModal(b)}
+            onOpenFreeDemo={(b) => setFreeDemoBeat(b)}
+            onLikesChanged={handleLikesChanged}
+          />
         </Suspense>
       ) : route.type === 'checkout' ? (
         <CheckoutPage mode={route.mode} onNavigate={(to) => navigate(to)} />
@@ -579,7 +763,7 @@ const BeatStoreApp: React.FC = () => {
               </section>
             )}
 
-            {/* Full Catalog Header + Active Global License Indicator + Smart FilterBar */}
+            {/* Full Catalog Header + Active Global License Indicator + Sticky FilterBar */}
             <div id="full-catalog-list" className="mb-4">
               <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
                 <div>
@@ -617,15 +801,24 @@ const BeatStoreApp: React.FC = () => {
               </div>
 
               <FilterBar
+                searchQuery={searchInput}
+                onSearchChange={setSearchInput}
+                onSearchSubmit={() => {
+                  commitSearch(searchInput);
+                  document.getElementById('full-catalog-list')?.scrollIntoView({ behavior: 'smooth' });
+                }}
                 genres={genres}
                 keys={keys}
                 moods={moods}
+                typeBeats={typeBeats}
                 selectedGenre={selectedGenre}
                 onGenreChange={setSelectedGenre}
                 selectedKey={selectedKey}
                 onKeyChange={setSelectedKey}
                 selectedMood={selectedMood}
                 onMoodChange={setSelectedMood}
+                selectedTypeBeat={selectedTypeBeat}
+                onTypeBeatChange={setSelectedTypeBeat}
                 maxPrice={maxPrice}
                 onMaxPriceChange={setMaxPrice}
                 bpmBounds={bpmBounds}
@@ -646,11 +839,12 @@ const BeatStoreApp: React.FC = () => {
                 onViewModeChange={setViewMode}
                 resultCount={filteredBeats.length}
                 onResetAll={resetAllFilters}
+                onPlayAll={() => filteredBeats.length > 0 && playAll(filteredBeats)}
                 hasActiveFilters={hasActiveFilters}
               />
             </div>
 
-            {/* Catalog List / Cards / Dedicated Empty Favorites vs Empty Search */}
+            {/* Catalog List / Cards / Empty Favorites / No Exact Matches + Separate Similar Results */}
             {isEmptyFavoritesView ? (
               <div
                 data-testid="empty-favorites-state"
@@ -674,59 +868,188 @@ const BeatStoreApp: React.FC = () => {
                 </button>
               </div>
             ) : filteredBeats.length === 0 ? (
-              <div className="mt-6 rounded-3xl border border-white/10 bg-[#101014] p-10 text-center">
-                <SearchX className="mx-auto h-9 w-9 text-zinc-500" />
-                <h3 className="font-display mt-3 text-lg font-bold text-white">
-                  {t.catalog.noResultsTitle}
-                </h3>
-                <p className="mt-1 text-xs text-zinc-400">{t.catalog.noResultsDesc}</p>
-                <button
-                  onClick={resetAllFilters}
-                  className="btn-accent mt-5 rounded-xl px-5 py-2.5 text-xs font-bold cursor-pointer"
-                >
-                  {t.catalog.resetAll}
-                </button>
-              </div>
-            ) : viewMode === 'cards' ? (
-              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                {filteredBeats.map((beat) => (
-                  <BeatCard
-                    key={beat.id}
-                    beat={beat}
-                    queue={filteredBeats}
-                    onSelectTag={handleSelectTag}
-                    onOpenLicenseModal={(b) => openLicenseModal(b)}
-                    onOpenBeatPage={handleOpenBeatPage}
-                    onOpenFreeDemo={(b) => setFreeDemoBeat(b)}
-                    onLikesChanged={handleLikesChanged}
-                  />
-                ))}
-              </div>
-            ) : (
-              <div className="mt-4 space-y-2">
-                <div className="hidden md:grid grid-cols-[44px_minmax(190px,1.4fr)_minmax(180px,1.8fr)_72px_76px_64px_228px] gap-3 px-3 pb-1 font-mono-tech text-[10px] tracking-wider text-zinc-500 uppercase">
-                  <span>{t.catalog.colTrack}</span>
-                  <span>{t.catalog.colTitle}</span>
-                  <span className="px-2">{t.catalog.colWaveform}</span>
-                  <span className="text-center">{t.catalog.colBpm}</span>
-                  <span className="text-center">{t.catalog.colKey}</span>
-                  <span className="text-center">{t.catalog.colTime}</span>
-                  <span className="text-right">{t.catalog.colLicense}</span>
+              <div className="mt-6 space-y-6">
+                <div className="rounded-3xl border border-white/10 bg-[#101014] p-8 sm:p-10 text-center">
+                  <SearchX className="mx-auto h-9 w-9 text-zinc-500" />
+                  <h3 className="font-display mt-3 text-lg font-bold text-white">
+                    {similarFallbackBeats.length > 0
+                      ? t.v3.noExactMatchesTitle
+                      : t.catalog.noResultsTitle}
+                  </h3>
+                  <p className="mt-1 text-xs text-zinc-400">
+                    {similarFallbackBeats.length > 0
+                      ? t.v3.noExactMatchesDesc
+                      : t.catalog.noResultsDesc}
+                  </p>
+                  <button
+                    onClick={resetAllFilters}
+                    className="btn-accent mt-5 rounded-xl px-5 py-2.5 text-xs font-bold cursor-pointer"
+                  >
+                    {t.catalog.resetAll}
+                  </button>
                 </div>
 
-                {filteredBeats.map((beat, index) => (
-                  <BeatRow
-                    key={beat.id}
-                    beat={beat}
-                    index={index}
-                    queue={filteredBeats}
-                    onSelectTag={handleSelectTag}
-                    onOpenLicenseModal={(b) => openLicenseModal(b)}
-                    onOpenBeatPage={handleOpenBeatPage}
-                    onOpenFreeDemo={(b) => setFreeDemoBeat(b)}
-                    onLikesChanged={handleLikesChanged}
-                  />
-                ))}
+                {/* Explicitly separated Similar Results (NEVER mixed with exact results!) */}
+                {similarFallbackBeats.length > 0 && (
+                  <section
+                    data-testid="similar-search-results"
+                    className="rounded-3xl border border-[#B9FF38]/20 bg-[#0D0E12] p-5"
+                  >
+                    <div className="mb-4 flex items-center gap-2">
+                      <Sparkles className="h-4 w-4 text-[#B9FF38]" />
+                      <h4 className="font-display text-sm font-bold text-white uppercase tracking-wider">
+                        {t.v3.similarResultsLabel} ({similarFallbackBeats.length})
+                      </h4>
+                    </div>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                      {similarFallbackBeats.map((beat) => (
+                        <BeatCard
+                          key={beat.id}
+                          beat={beat}
+                          queue={similarFallbackBeats}
+                          onSelectTag={handleSelectTag}
+                          onOpenLicenseModal={(b) => openLicenseModal(b)}
+                          onOpenBeatPage={handleOpenBeatPage}
+                          onOpenFreeDemo={(b) => setFreeDemoBeat(b)}
+                          onLikesChanged={handleLikesChanged}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </div>
+            ) : (
+              <>
+                {viewMode === 'cards' ? (
+                  <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    {paginatedBeats.map((beat) => (
+                      <BeatCard
+                        key={beat.id}
+                        beat={beat}
+                        queue={filteredBeats}
+                        onSelectTag={handleSelectTag}
+                        onOpenLicenseModal={(b) => openLicenseModal(b)}
+                        onOpenBeatPage={handleOpenBeatPage}
+                        onOpenFreeDemo={(b) => setFreeDemoBeat(b)}
+                        onLikesChanged={handleLikesChanged}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="mt-4 space-y-2">
+                    <div className="hidden md:grid grid-cols-[44px_minmax(190px,1.4fr)_minmax(180px,1.8fr)_72px_76px_64px_228px] gap-3 px-3 pb-1 font-mono-tech text-[10px] tracking-wider text-zinc-500 uppercase">
+                      <span>{t.catalog.colTrack}</span>
+                      <span>{t.catalog.colTitle}</span>
+                      <span className="px-2">{t.catalog.colWaveform}</span>
+                      <span className="text-center">{t.catalog.colBpm}</span>
+                      <span className="text-center">{t.catalog.colKey}</span>
+                      <span className="text-center">{t.catalog.colTime}</span>
+                      <span className="text-right">{t.catalog.colLicense}</span>
+                    </div>
+
+                    {paginatedBeats.map((beat, index) => (
+                      <BeatRow
+                        key={beat.id}
+                        beat={beat}
+                        index={index}
+                        queue={filteredBeats}
+                        onSelectTag={handleSelectTag}
+                        onOpenLicenseModal={(b) => openLicenseModal(b)}
+                        onOpenBeatPage={handleOpenBeatPage}
+                        onOpenFreeDemo={(b) => setFreeDemoBeat(b)}
+                        onLikesChanged={handleLikesChanged}
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {/* Loading More Skeleton */}
+                {loadingMore && (
+                  <div className="mt-3 space-y-2">
+                    {[0, 1, 2].map((n) => (
+                      <div key={n} className="skeleton-block h-16 w-full rounded-2xl" />
+                    ))}
+                  </div>
+                )}
+
+                {/* Catalog Pagination Controls (20 per page + Load More + Progress + Back to Top) */}
+                {filteredBeats.length > CATALOG_PAGE_SIZE && (
+                  <div
+                    data-testid="catalog-pagination"
+                    className="mt-6 flex flex-col items-center gap-3 rounded-2xl border border-white/[0.08] bg-[#101014] px-4 py-4"
+                  >
+                    <p
+                      data-testid="catalog-pagination-status"
+                      className="font-mono-tech text-xs text-zinc-400"
+                    >
+                      {hasMoreBeats
+                        ? t.v3.showingOf
+                            .replace('{shown}', String(paginatedBeats.length))
+                            .replace('{total}', String(filteredBeats.length))
+                        : t.v3.allLoaded.replace('{total}', String(filteredBeats.length))}
+                    </p>
+
+                    <div className="h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className="h-full rounded-full bg-[#B9FF38] transition-[width] duration-300"
+                        style={{ width: `${loadedProgressPct}%` }}
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-center gap-2.5">
+                      {hasMoreBeats && (
+                        <button
+                          type="button"
+                          data-testid="catalog-load-more"
+                          disabled={loadingMore}
+                          onClick={handleLoadMore}
+                          className="btn-accent inline-flex h-11 items-center gap-2 rounded-xl px-6 text-xs font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          <ChevronDown className="h-4 w-4" />
+                          <span>
+                            {loadingMore
+                              ? t.v3.loadingMore
+                              : `${t.v3.loadMore} (+${Math.min(
+                                  CATALOG_PAGE_SIZE,
+                                  filteredBeats.length - paginatedBeats.length
+                                )})`}
+                          </span>
+                        </button>
+                      )}
+
+                      {paginatedBeats.length > CATALOG_PAGE_SIZE && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            document
+                              .getElementById('full-catalog-list')
+                              ?.scrollIntoView({ behavior: 'smooth' })
+                          }
+                          className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.04] px-4 text-xs font-semibold text-zinc-300 hover:border-white/25 hover:text-white cursor-pointer"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                          <span>{t.v3.backToTop}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* Type Beat Collections & Browse by Mood */}
+            {!hasActiveFilters && (
+              <div className="mt-12 border-t border-white/[0.08] pt-10">
+                <CollectionsSection
+                  beats={visibleBeats}
+                  onOpenCollection={(slug) => navigate(`/type-beats/${slug}`)}
+                  onSelectMood={(mood) => {
+                    setSelectedMood(mood);
+                    document
+                      .getElementById('full-catalog-list')
+                      ?.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                />
               </div>
             )}
           </main>

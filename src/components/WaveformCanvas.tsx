@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import type { BeatMarker } from '../types/store';
 
 interface WaveformCanvasProps {
   peaks: number[];
@@ -7,6 +8,9 @@ interface WaveformCanvasProps {
   height?: number;
   barWidth?: number;
   barGap?: number;
+  dropTime?: number | null;
+  markers?: BeatMarker[];
+  duration?: number;
   onSeek?: (ratio: number) => void;
   className?: string;
 }
@@ -18,6 +22,9 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
   height = 42,
   barWidth = 3,
   barGap = 2,
+  dropTime = null,
+  markers = [],
+  duration = 0,
   onSeek,
   className = '',
 }) => {
@@ -91,7 +98,40 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
       ctx.roundRect(x, y, barWidth, barH, radius);
       ctx.fill();
     }
-  }, [peaks, progress, isActive, hoverRatio, width, height, barWidth, barGap]);
+
+    // Render key markers & signature green drop pin when confirmed
+    if (duration > 0) {
+      const allMarkers: Array<{ time: number; isDrop: boolean }> = [];
+      if (typeof dropTime === 'number' && dropTime > 0 && dropTime < duration) {
+        allMarkers.push({ time: dropTime, isDrop: true });
+      }
+      for (const m of markers || []) {
+        if (m.time > 0 && m.time < duration) {
+          if (m.type === 'drop' && allMarkers.some((x) => x.isDrop && Math.abs(x.time - m.time) < 1)) {
+            continue;
+          }
+          allMarkers.push({ time: m.time, isDrop: m.type === 'drop' });
+        }
+      }
+      for (const mk of allMarkers) {
+        const mx = Math.round((mk.time / duration) * width);
+        ctx.save();
+        ctx.strokeStyle = mk.isDrop ? '#B9FF38' : 'rgba(255,255,255,0.45)';
+        ctx.lineWidth = mk.isDrop ? 2 : 1;
+        ctx.beginPath();
+        ctx.moveTo(mx, 0);
+        ctx.lineTo(mx, height);
+        ctx.stroke();
+        if (mk.isDrop) {
+          ctx.fillStyle = '#B9FF38';
+          ctx.beginPath();
+          ctx.arc(mx, 4, 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+  }, [peaks, progress, isActive, hoverRatio, width, height, barWidth, barGap, dropTime, markers, duration]);
 
   const computeRatio = (clientX: number) => {
     const rect = containerRef.current?.getBoundingClientRect();

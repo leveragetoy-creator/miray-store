@@ -14,6 +14,17 @@ export type OrderStatus =
   | 'cancelled'
   | 'refunded';
 
+export type AnalyticsRange = 'today' | '7d' | '30d' | '90d' | 'all';
+
+export type BeatMarkerType = 'intro' | 'drop' | 'hook' | 'verse' | 'switch' | 'outro';
+
+export interface BeatMarker {
+  id: string;
+  type: BeatMarkerType;
+  label: string;
+  time: number; // seconds
+}
+
 export interface PaymentProviderInfo {
   id: 'stripe' | 'yookassa' | 'paypal' | 'sandbox' | 'manual';
   name: string;
@@ -99,9 +110,20 @@ export interface Beat {
   bpm: number;
   musicalKey: string;
   genre: string;
+  secondaryGenres?: string[];
+  typeBeat?: string;
   mood: string;
+  energy?: number | null; // 1..10
+  primaryInstrument?: string;
+  secondaryInstruments?: string[];
   tags: string[];
   duration: number;
+  dropTime?: number | null; // seconds (null/undefined if unknown)
+  previewStart?: number | null; // seconds
+  markers?: BeatMarker[];
+  audioFormat?: string;
+  audioBitrate?: number | null;
+  audioSampleRate?: number | null;
   audioUrl: string;
   demoAudioUrl?: string;
   hasFreeDemo?: boolean;
@@ -110,6 +132,7 @@ export interface Beat {
   waveform: number[];
   prices: BeatPrices;
   deliveryLinks?: DeliveryLinks;
+  availableLicenses?: LicenseKey[];
   featured: boolean;
   freeDownload: boolean;
   status: BeatStatus;
@@ -120,18 +143,40 @@ export interface Beat {
   createdAt: string;
 }
 
+export interface BeatPack {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  coverUrl: string;
+  beatIds: string[];
+  allowedLicenses: Exclude<LicenseKey, 'exclusive'>[];
+  prices: Partial<Record<Exclude<LicenseKey, 'exclusive'>, number>>;
+  published: boolean;
+  createdAt: string;
+  updatedAt?: string;
+}
+
 export interface LicenseTier {
   key: LicenseKey;
   name: string;
+  nameRu?: string;
   badge: string;
+  badgeRu?: string;
   price: number | null;
   popular: boolean;
   format: string;
+  formatRu?: string;
   streamsCap: string;
+  streamsCapRu?: string;
   distributionCap: string;
+  distributionCapRu?: string;
   musicVideos: string;
+  musicVideosRu?: string;
   radioRights: string;
+  radioRightsRu?: string;
   features: string[];
+  featuresRu?: string[];
 }
 
 export interface DealConfig {
@@ -197,6 +242,16 @@ export interface StoreData {
   paymentProviders?: PaymentProvidersSummary;
   licenses: LicenseTier[];
   beats: Beat[];
+  packs?: BeatPack[];
+}
+
+export interface PaginatedBeatsResponse {
+  items: Beat[];
+  similarItems: Beat[];
+  total: number;
+  offset: number;
+  limit: number;
+  hasMore: boolean;
 }
 
 export interface CartItem {
@@ -205,9 +260,18 @@ export interface CartItem {
   addedAt: number;
 }
 
+export interface PackCartItem {
+  pack: BeatPack;
+  licenseKey: Exclude<LicenseKey, 'exclusive'>;
+  price: number;
+  standardPrice: number;
+  addedAt: number;
+}
+
 export interface OrderItem {
   beatId: string;
   beatTitle: string;
+  packId?: string;
   licenseKey: LicenseKey;
   licenseName: string;
   price: number;
@@ -266,91 +330,127 @@ export interface PromoCode {
 
 export interface Order {
   id: string;
-  userId?: string;
-  isGuest?: boolean;
   orderCode: string;
-  type: 'order' | 'exclusive_offer' | 'custom_beat';
+  type: 'cart' | 'exclusive_offer' | 'custom_beat';
+  userId?: string | null;
   artistName: string;
   email: string;
   socialHandle: string;
-  contactChannel: string;
+  contactChannel?: string;
+  preferredChannel: 'telegram' | 'instagram' | 'email' | 'whatsapp';
   notes: string;
   items: OrderItem[];
+  packIds?: string[];
+  offerAmount?: number;
+  customBrief?: CustomBeatBrief;
+  promoCode?: string;
+  promoDiscount?: number;
+  bundleDiscount?: number;
   subtotal: number;
   discount: number;
   total: number;
-  promoCode?: string;
-  dealLabel?: string;
-  customBrief?: CustomBeatBrief;
   status: OrderStatus;
+  paymentProvider?: 'stripe' | 'yookassa' | 'paypal' | 'sandbox' | 'manual';
+  paymentSessionId?: string;
+  paymentStatus?: string;
+  paidAt?: string | null;
+  downloadToken?: string;
   createdAt: string;
 }
 
-export interface BeatAnalyticsRow {
+export interface MetadataHistoryEntry {
+  id: string;
+  createdAt: string;
+  beatCount: number;
+  summary: string;
+  changes: Record<string, unknown>;
+}
+
+export interface AnalyticsDay {
+  date: string;
+  plays: number;
+  uniqueListeners: number;
+  visitors: number;
+  cartAdds: number;
+  checkoutStarts: number;
+  orders: number;
+  revenue: number;
+  demoDownloads: number;
+}
+
+export interface TopBeatMetric {
   id: string;
   title: string;
-  coverUrl: string;
-  bpm: number;
-  musicalKey: string;
-  genre: string;
+  coverUrl?: string;
+  bpm?: number;
+  musicalKey?: string;
+  genre?: string;
   plays: number;
   likesCount: number;
   cartAddsCount: number;
+  freeDownloadsCount?: number;
   ordersCount: number;
   revenue: number;
-}
-
-export interface DailyStatsPoint {
-  date: string;
-  plays: number;
-  orders: number;
-  revenue: number;
-  uniqueListeners: number;
+  status?: BeatStatus;
 }
 
 export interface AdminAnalytics {
+  range?: AnalyticsRange;
   totalPlays: number;
   totalLikes: number;
   totalCartAdds: number;
-  uniqueListenersTotal?: number;
-  visitorsTotal?: number;
-  checkoutStartsTotal?: number;
-  freeDownloadsTotal?: number;
-  promoUsageTotal?: number;
-  revenueByLicense?: Record<LicenseKey, number>;
+  uniqueListenersTotal: number;
+  visitorsTotal: number;
+  checkoutStartsTotal: number;
+  freeDownloadsTotal: number;
+  promoUsageTotal: number;
+  revenueByLicense: Record<string, number>;
+  avgListenSeconds?: number;
+  completionRate?: number;
+  popularSearches?: Array<{ term: string; count: number }>;
+  zeroResultSearches?: Array<{ term: string; count: number }>;
+  popularGenres?: Array<{ genre: string; count: number; plays: number }>;
+  popularBpms?: Array<{ bpm: number; count: number; plays: number }>;
   totalOrders: number;
   paidOrdersCount: number;
   customInquiriesCount: number;
-  dailySeries?: DailyStatsPoint[];
-  topBeats: BeatAnalyticsRow[];
+  dailySeries: AnalyticsDay[];
+  topBeats: TopBeatMetric[];
 }
 
-export interface AdminStats {
-  totalBeats: number;
-  activeBeats: number;
-  totalPlays: number;
-  totalLikes?: number;
-  totalCartAdds?: number;
-  uniqueListenersTotal?: number;
-  visitorsTotal?: number;
-  checkoutStartsTotal?: number;
-  freeDownloadsTotal?: number;
-  promoUsageTotal?: number;
-  newOrdersCount: number;
-  exclusiveOffersCount: number;
-  customInquiriesCount?: number;
-  paidOrdersCount?: number;
-  totalRevenue: number;
-  totalUsers?: number;
-}
-
-export interface AdminOverviewData extends StoreData {
-  orders: Order[];
-  users?: User[];
-  promoCodes?: PromoCode[];
-  demoLeads?: DemoLead[];
-  demoLeadsCount?: number;
+export interface AdminOverviewData {
+  settings: StoreSettings;
   authConfig?: AdminAuthConfig;
-  stats: AdminStats;
-  analytics?: AdminAnalytics;
+  paymentProviders?: PaymentProvidersSummary;
+  licenses: LicenseTier[];
+  promoCodes: PromoCode[];
+  demoLeads: DemoLead[];
+  demoLeadsCount: number;
+  packs: BeatPack[];
+  metadataHistory: MetadataHistoryEntry[];
+  range?: AnalyticsRange;
+  beats: Beat[];
+  orders: Order[];
+  users: User[];
+  stats: {
+    totalBeats: number;
+    activeBeats: number;
+    totalPlays: number;
+    totalLikes: number;
+    totalCartAdds: number;
+    uniqueListenersTotal: number;
+    visitorsTotal: number;
+    checkoutStartsTotal: number;
+    freeDownloadsTotal: number;
+    promoUsageTotal: number;
+    newOrdersCount: number;
+    exclusiveOffersCount: number;
+    customInquiriesCount: number;
+    paidOrdersCount: number;
+    totalRevenue: number;
+    totalUsers: number;
+    avgListenSeconds?: number;
+    completionRate?: number;
+  };
+  analytics: AdminAnalytics;
 }

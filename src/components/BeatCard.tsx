@@ -1,12 +1,14 @@
 import React from 'react';
-import { Check, Download, Heart, Pause, Play, ShoppingBag } from 'lucide-react';
+import { Check, Download, Heart, ListPlus, Pause, Play, ShoppingBag, Zap } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useLanguage } from '../context/LanguageContext';
-import { usePlayer } from '../context/PlayerContext';
+import { getBeatDropTime, usePlayer } from '../context/PlayerContext';
 import { useToast } from '../context/ToastContext';
 import type { Beat } from '../types/store';
 import { formatMoney } from '../utils/cartDeals';
+import { localizeMood } from '../utils/licenseI18n';
+import { getDisplayBeatTags } from '../utils/taxonomy';
 
 interface BeatCardProps {
   beat: Beat;
@@ -28,9 +30,9 @@ export const BeatCard: React.FC<BeatCardProps> = ({
   onLikesChanged,
 }) => {
   const { isFavorite, toggleFavorite } = useAuth();
-  const { currentBeat, isPlaying, playBeat } = usePlayer();
+  const { currentBeat, isPlaying, playBeat, playFromDrop, addToQueue } = usePlayer();
   const { isInCart, getDisplayPrice } = useCart();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const { showToast } = useToast();
 
   const isCurrent = currentBeat?.id === beat.id;
@@ -39,6 +41,8 @@ export const BeatCard: React.FC<BeatCardProps> = ({
   const isSold = beat.status === 'sold';
   const liked = isFavorite(beat.id);
   const displayPrice = getDisplayPrice(beat);
+  const dropTime = getBeatDropTime(beat);
+  const displayTags = getDisplayBeatTags(beat);
 
   const handleToggleFavorite = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -141,11 +145,11 @@ export const BeatCard: React.FC<BeatCardProps> = ({
             </button>
           </div>
           <p className="mt-0.5 text-xs text-zinc-400">
-            {beat.genre} • {beat.mood}
+            {beat.genre} • {localizeMood(beat.mood, lang)}
           </p>
 
           <div className="mt-2.5 flex flex-wrap gap-1.5">
-            {beat.tags.slice(0, 2).map((tag) => (
+            {displayTags.slice(0, 2).map((tag) => (
               <button
                 key={tag}
                 type="button"
@@ -158,10 +162,37 @@ export const BeatCard: React.FC<BeatCardProps> = ({
                 #{tag}
               </button>
             ))}
+            {dropTime !== null && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  playFromDrop(beat, queue);
+                }}
+                title={t.v3.skipToDrop}
+                className="inline-flex items-center gap-0.5 rounded-md border border-[#B9FF38]/30 bg-[#B9FF38]/10 px-1.5 py-0.5 font-mono-tech text-[10px] font-bold text-[#B9FF38] hover:bg-[#B9FF38]/20 cursor-pointer"
+              >
+                <Zap className="h-2.5 w-2.5" />
+                <span>{t.v3.dropMarker}</span>
+              </button>
+            )}
           </div>
         </div>
 
         <div className="mt-3.5 flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              addToQueue(beat);
+              showToast(`${t.v3.addedToQueueToast}: ${beat.title}`, 'info');
+            }}
+            title={t.v3.addToQueue}
+            aria-label={t.v3.addToQueue}
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-zinc-300 hover:border-white/25 hover:text-white cursor-pointer"
+          >
+            <ListPlus className="h-3.5 w-3.5" />
+          </button>
           {beat.hasFreeDemo && !isSold && onOpenFreeDemo && (
             <button
               type="button"
