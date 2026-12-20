@@ -36,7 +36,7 @@ export const BeatRow: React.FC<BeatRowProps> = ({
   const { currentBeat, isPlaying, currentTime, duration, playBeat, playFromDrop, addToQueue, seekTo } =
     usePlayer();
   const { isInCart, getDisplayPrice } = useCart();
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
   const { showToast } = useToast();
   const [copied, setCopied] = useState(false);
 
@@ -104,7 +104,9 @@ export const BeatRow: React.FC<BeatRowProps> = ({
             <Play className="h-4 w-4 text-white fill-white translate-x-0.5" />
           )}
         </div>
-        <span className="sr-only">Track {index + 1}</span>
+        <span className="sr-only">
+          {lang === 'ru' ? `Трек ${index + 1}` : `Track ${index + 1}`}
+        </span>
       </div>
 
       {/* Title & Tags */}

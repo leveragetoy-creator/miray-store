@@ -4,8 +4,12 @@ import type {
   AnalyticsRange,
   Beat,
   BeatPack,
+  BuyerExchangeOrder,
   ContractData,
   CustomBeatBrief,
+  ExchangeMethodId,
+  ExchangeSettingsAdmin,
+  FinanceOverview,
   LicenseKey,
   LicenseTier,
   MetadataHistoryEntry,
@@ -13,6 +17,7 @@ import type {
   OrderItem,
   OrderStatus,
   PaginatedBeatsResponse,
+  PayoutBatch,
   PromoCode,
   StoreData,
   StoreSettings,
@@ -756,4 +761,439 @@ export async function updateStoreSettings(payload: {
     body: JSON.stringify(payload),
   });
   return handleJson<{ settings: StoreSettings; licenses: LicenseTier[]; authConfig?: AdminAuthConfig }>(res);
+}
+
+// ==================== EXCHANGERBOTALI PAYMENTS & ORDER STATUS API ====================
+
+export async function createExchangeOrderApi(payload: {
+  artistName: string;
+  email: string;
+  socialHandle?: string;
+  contactChannel?: string;
+  notes?: string;
+  items: Array<{ beatId: string; licenseKey: LicenseKey; price?: number }>;
+  packs?: Array<{ packId: string; licenseKey: Exclude<LicenseKey, 'exclusive'> }>;
+  promoCode?: string;
+  paymentMethod: ExchangeMethodId;
+  type?: 'order' | 'exclusive_offer';
+  idempotencyKey?: string;
+  website?: string;
+}): Promise<{
+  order: BuyerExchangeOrder;
+  guestAccessToken: string | null;
+  orderUrl: string | null;
+  deduplicated?: boolean;
+}> {
+  const res = await fetch('/api/exchange/orders', {
+    method: 'POST',
+    headers: userAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function fetchExchangeOrderStatus(
+  orderCode: string,
+  accessToken?: string
+): Promise<{ order: BuyerExchangeOrder }> {
+  const headers: Record<string, string> = userAuthHeaders();
+  if (accessToken) headers['x-order-access'] = accessToken;
+  const res = await fetch(`/api/exchange/orders/${encodeURIComponent(orderCode)}`, {
+    headers,
+  });
+  return handleJson(res);
+}
+
+export async function submitExchangeOrderProof(
+  orderCode: string,
+  accessToken: string,
+  formData: FormData
+): Promise<{ ok: boolean; order: BuyerExchangeOrder }> {
+  const headers: Record<string, string> = userAuthHeaders();
+  if (accessToken) headers['x-order-access'] = accessToken;
+  const res = await fetch(`/api/exchange/orders/${encodeURIComponent(orderCode)}/proof`, {
+    method: 'POST',
+    headers,
+    body: formData,
+  });
+  return handleJson(res);
+}
+
+export async function cancelExchangeOrder(
+  orderCode: string,
+  accessToken?: string
+): Promise<{ ok: boolean; order: BuyerExchangeOrder }> {
+  const headers: Record<string, string> = userAuthHeaders({ 'Content-Type': 'application/json' });
+  if (accessToken) headers['x-order-access'] = accessToken;
+  const res = await fetch(`/api/exchange/orders/${encodeURIComponent(orderCode)}/cancel`, {
+    method: 'POST',
+    headers,
+  });
+  return handleJson(res);
+}
+
+export async function recoverExchangeOrderAccess(
+  email: string,
+  orderCode?: string
+): Promise<{ ok: boolean; message: string }> {
+  const res = await fetch('/api/exchange/orders/recover', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, orderCode }),
+  });
+  return handleJson(res);
+}
+
+export interface AdminExchangeSettingsResponse {
+  exchangeSettings: ExchangeSettingsAdmin;
+  readiness: {
+    telegramBotConfigured: boolean;
+    telegramOwnerConfigured: boolean;
+    telegramWebhookSecretSet: boolean;
+    emailConfigured: boolean;
+    privateStorageReady: boolean;
+    exchangerBotUrlValid: boolean;
+    methods: Record<
+      ExchangeMethodId,
+      {
+        id: ExchangeMethodId;
+        enabled: boolean;
+        urlValid: boolean;
+        host: string;
+        urlError: string;
+        readyToEnable: boolean;
+        warnings: string[];
+      }
+    >;
+  };
+  telegramBotStatus: {
+    enabled: boolean;
+    botTokenSet: boolean;
+    ownerIdSet: boolean;
+    ownerChatIdSet: boolean;
+    webhookSecretSet: boolean;
+    outboxCount: number;
+  };
+  storageStatus: {
+    mode: string;
+    dataRootConfigured: boolean;
+  };
+}
+
+export async function fetchAdminExchangeSettings(): Promise<AdminExchangeSettingsResponse> {
+  const res = await fetch('/api/admin/exchange/settings', {
+    headers: adminAuthHeaders(),
+  });
+  return handleJson(res);
+}
+
+export async function saveAdminExchangeSettings(
+  payload: Partial<ExchangeSettingsAdmin>
+): Promise<{ ok: boolean; exchangeSettings: ExchangeSettingsAdmin }> {
+  const res = await fetch('/api/admin/exchange/settings', {
+    method: 'PUT',
+    headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function revokeAdminPaymentLinks(payload: {
+  orderId?: string | null;
+  methodId?: ExchangeMethodId | null;
+  reason?: string;
+}): Promise<{ ok: boolean; affected: number }> {
+  const res = await fetch('/api/admin/exchange/revoke-links', {
+    method: 'POST',
+    headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function fetchAdminExchangeOrders(params?: {
+  q?: string;
+  state?: string;
+  method?: string;
+}): Promise<{
+  orders: Array<Record<string, any>>;
+  finance: FinanceOverview;
+  payoutBatches: PayoutBatch[];
+  exclusiveReserves: Array<Record<string, any>>;
+}> {
+  const qs = new URLSearchParams();
+  if (params?.q) qs.set('q', params.q);
+  if (params?.state) qs.set('state', params.state);
+  if (params?.method) qs.set('method', params.method);
+  const res = await fetch(`/api/admin/exchange/orders${qs.toString() ? `?${qs.toString()}` : ''}`, {
+    headers: adminAuthHeaders(),
+  });
+  return handleJson(res);
+}
+
+export async function fetchAdminReceiptBlobUrl(orderId: string, receiptId: string): Promise<string> {
+  const res = await fetch(
+    `/api/admin/exchange/receipts/${encodeURIComponent(orderId)}/${encodeURIComponent(receiptId)}`,
+    { headers: adminAuthHeaders() }
+  );
+  if (!res.ok) throw new Error('Не удалось загрузить чек.');
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
+
+export async function assignAdminOrderLink(
+  orderId: string,
+  payload: {
+    methodId?: ExchangeMethodId;
+    url: string;
+    recipientName?: string;
+    paypalEmail?: string;
+    amountMode?: 'fixed' | 'manual';
+  }
+): Promise<{ ok: boolean; order: Record<string, any> }> {
+  const res = await fetch(`/api/admin/exchange/orders/${encodeURIComponent(orderId)}/assign-link`, {
+    method: 'POST',
+    headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function transitionAdminOrder(
+  orderId: string,
+  payload: {
+    action: 'hold' | 'resume' | 'request_info' | 'reject' | 'cancel' | 'release_reserve';
+    expectedVersion?: number | null;
+    reason?: string;
+  }
+): Promise<{ ok: boolean; order: Record<string, any> }> {
+  const res = await fetch(`/api/admin/exchange/orders/${encodeURIComponent(orderId)}/transition`, {
+    method: 'POST',
+    headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function confirmAdminOrderPayment(
+  orderId: string,
+  payload: {
+    expectedVersion?: number | null;
+    source: string;
+    verifiedPaymentId: string;
+    grossCents?: number | null;
+    currency?: string | null;
+    ownerNotes?: string;
+    corrections?: Record<string, string> | null;
+  }
+): Promise<{ ok: boolean; order: Record<string, any>; deduplicated?: boolean; deliveryResult?: any }> {
+  const res = await fetch(`/api/admin/exchange/orders/${encodeURIComponent(orderId)}/confirm`, {
+    method: 'POST',
+    headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function retryAdminOrderDelivery(orderId: string): Promise<Record<string, any>> {
+  const res = await fetch(`/api/admin/exchange/orders/${encodeURIComponent(orderId)}/retry-delivery`, {
+    method: 'POST',
+    headers: adminAuthHeaders(),
+  });
+  return handleJson(res);
+}
+
+export async function resendAdminOrderEmail(orderId: string): Promise<Record<string, any>> {
+  const res = await fetch(`/api/admin/exchange/orders/${encodeURIComponent(orderId)}/resend-email`, {
+    method: 'POST',
+    headers: adminAuthHeaders(),
+  });
+  return handleJson(res);
+}
+
+export async function createAdminPayoutBatch(payload: {
+  source: string;
+  payoutRef: string;
+  netReceivedCents: number;
+  currency?: string;
+  paidOutAt?: string;
+  orderIds: string[];
+  note?: string;
+}): Promise<{ ok: boolean; batch: PayoutBatch; finance: FinanceOverview }> {
+  const res = await fetch('/api/admin/exchange/payouts', {
+    method: 'POST',
+    headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function flushAdminTelegramOutbox(): Promise<{ ok: boolean; flushed: number }> {
+  const res = await fetch('/api/admin/exchange/telegram/flush-outbox', {
+    method: 'POST',
+    headers: adminAuthHeaders(),
+  });
+  return handleJson(res);
+}
+
+export async function cleanupAdminExpiredReceipts(): Promise<{ ok: boolean; purgedCount: number }> {
+  const res = await fetch('/api/admin/exchange/cleanup-receipts', {
+    method: 'POST',
+    headers: adminAuthHeaders(),
+  });
+  return handleJson(res);
+}
+
+// ==================== GUEST ORDER HISTORY, PERSONAL DISCOUNTS, PRICE OFFERS & FUNNEL ====================
+
+export async function requestGuestHistoryCodeApi(email: string): Promise<{ ok: boolean; message: string }> {
+  const res = await fetch('/api/exchange/guest-history/request-code', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  return handleJson(res);
+}
+
+export async function verifyGuestHistoryCodeApi(
+  email: string,
+  code: string
+): Promise<{ ok: boolean; email: string; sessionToken: string }> {
+  const res = await fetch('/api/exchange/guest-history/verify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, code }),
+  });
+  return handleJson(res);
+}
+
+export async function fetchGuestHistoryOrdersApi(sessionToken?: string): Promise<{
+  email: string;
+  orders: Array<BuyerExchangeOrder & { accessToken?: string | null }>;
+  personalDiscounts: Array<{
+    id: string;
+    code: string;
+    discountType: 'percent' | 'fixed';
+    value: number;
+    currency: string;
+    expiresAt: string | null;
+    allowedLicenses: string[];
+    remainingUses: number | null;
+  }>;
+}> {
+  const headers: Record<string, string> = userAuthHeaders();
+  if (sessionToken) headers['x-guest-history-token'] = sessionToken;
+  const res = await fetch('/api/exchange/guest-history/orders', { headers });
+  return handleJson(res);
+}
+
+export async function fetchPriceOfferApi(
+  offerCode: string,
+  accessToken: string
+): Promise<{ offer: Record<string, any> }> {
+  const res = await fetch(`/api/exchange/offers/${encodeURIComponent(offerCode)}`, {
+    headers: { 'x-offer-access': accessToken },
+  });
+  return handleJson(res);
+}
+
+export async function acceptPriceOfferApi(
+  offerCode: string,
+  accessToken: string,
+  paymentMethod: ExchangeMethodId
+): Promise<{ order: BuyerExchangeOrder; guestAccessToken: string | null; orderUrl: string | null }> {
+  const res = await fetch(`/api/exchange/offers/${encodeURIComponent(offerCode)}/accept`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-offer-access': accessToken,
+    },
+    body: JSON.stringify({ paymentMethod }),
+  });
+  return handleJson(res);
+}
+
+export async function fetchAdminPersonalDiscounts(): Promise<{ discounts: Array<Record<string, any>> }> {
+  const res = await fetch('/api/admin/exchange/personal-discounts', { headers: adminAuthHeaders() });
+  return handleJson(res);
+}
+
+export async function createAdminPersonalDiscount(payload: Record<string, any>): Promise<{ ok: boolean; discount: Record<string, any> }> {
+  const res = await fetch('/api/admin/exchange/personal-discounts', {
+    method: 'POST',
+    headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function revokeAdminPersonalDiscount(id: string): Promise<{ ok: boolean }> {
+  const res = await fetch(`/api/admin/exchange/personal-discounts/${encodeURIComponent(id)}/revoke`, {
+    method: 'POST',
+    headers: adminAuthHeaders(),
+  });
+  return handleJson(res);
+}
+
+export async function fetchAdminPriceOffers(): Promise<{
+  offers: Array<Record<string, any>>;
+  offerEnabledLicenses: string[];
+}> {
+  const res = await fetch('/api/admin/exchange/offers', { headers: adminAuthHeaders() });
+  return handleJson(res);
+}
+
+export async function updateAdminOfferConfig(offerEnabledLicenses: string[]): Promise<{ ok: boolean }> {
+  const res = await fetch('/api/admin/exchange/offers/config', {
+    method: 'PUT',
+    headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ offerEnabledLicenses }),
+  });
+  return handleJson(res);
+}
+
+export async function respondAdminPriceOffer(
+  id: string,
+  payload: { decision: 'accept' | 'reject' | 'counter'; counterPrice?: number; expiresInHours?: number; ownerNote?: string }
+): Promise<{ ok: boolean; offer: Record<string, any> }> {
+  const res = await fetch(`/api/admin/exchange/offers/${encodeURIComponent(id)}/respond`, {
+    method: 'POST',
+    headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function fetchAdminFunnelAnalytics(params?: {
+  range?: string;
+  beatId?: string;
+  licenseKey?: string;
+}): Promise<{
+  range: string;
+  playRule: string;
+  conversionFormula: string;
+  funnel: {
+    plays: number;
+    cartAdds: number;
+    ordersCreated: number;
+    proofsSubmitted: number;
+    confirmedSales: number;
+    licensesIssued: number;
+    deliveryJobsCount: number;
+    readyPackages: number;
+    deliveryEmailsSent: number;
+    confirmedRevenueCents: number;
+    orderToPaidPct: number;
+    proofToPaidPct: number;
+  };
+  byMethod: Record<string, { orders: number; confirmedSales: number; revenueCents: number }>;
+}> {
+  const qs = new URLSearchParams();
+  if (params?.range) qs.set('range', params.range);
+  if (params?.beatId) qs.set('beatId', params.beatId);
+  if (params?.licenseKey) qs.set('licenseKey', params.licenseKey);
+  const res = await fetch(`/api/admin/exchange/funnel${qs.toString() ? `?${qs.toString()}` : ''}`, {
+    headers: adminAuthHeaders(),
+  });
+  return handleJson(res);
 }

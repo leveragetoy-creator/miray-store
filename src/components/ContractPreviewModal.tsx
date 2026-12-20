@@ -16,7 +16,8 @@ export const ContractPreviewModal: React.FC<ContractPreviewModalProps> = ({
   beatId,
   onClose,
 }) => {
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
+  const [docLang, setDocLang] = useState<'en' | 'ru'>('en');
   const [contract, setContract] = useState<ContractData | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -47,13 +48,18 @@ export const ContractPreviewModal: React.FC<ContractPreviewModalProps> = ({
           className="relative flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-white/12 bg-[#101014] shadow-2xl"
         >
           {/* Header */}
-          <div className="flex items-center justify-between gap-2 border-b border-white/10 px-5 py-4 shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-5 py-4 shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
               <FileText className="h-5 w-5 text-[#B9FF38] shrink-0" />
               <div className="min-w-0">
-                <h3 className="font-display truncate text-sm sm:text-base font-bold text-white">
-                  {contract?.agreementTitle || t.contract.titleFallback}
-                </h3>
+                <div className="flex items-center gap-2">
+                  <h3 className="font-display truncate text-sm sm:text-base font-bold text-white">
+                    {contract?.agreementTitle || t.contract.titleFallback}
+                  </h3>
+                  <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 font-mono-tech text-[9px] font-bold uppercase text-amber-300">
+                    {lang === 'ru' ? 'ОБРАЗЕЦ' : 'SAMPLE'}
+                  </span>
+                </div>
                 <p className="font-mono-tech truncate text-[11px] text-zinc-400">
                   {contract?.agreementSubtitle || t.contract.subtitleFallback}
                 </p>
@@ -61,13 +67,39 @@ export const ContractPreviewModal: React.FC<ContractPreviewModalProps> = ({
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              {/* Document edition language selector (separate from UI language!) */}
+              <div
+                className="inline-flex rounded-xl border border-white/10 bg-black/50 p-0.5 text-[10px] font-bold"
+                role="group"
+                aria-label={lang === 'ru' ? 'Язык редакции договора' : 'Contract document language'}
+              >
+                <button
+                  type="button"
+                  onClick={() => setDocLang('en')}
+                  className={`rounded-lg px-2 py-1 cursor-pointer ${
+                    docLang === 'en' ? 'bg-[#B9FF38] text-[#070709]' : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  EN ({lang === 'ru' ? 'офиц.' : 'official'})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDocLang('ru')}
+                  className={`rounded-lg px-2 py-1 cursor-pointer ${
+                    docLang === 'ru' ? 'bg-[#B9FF38] text-[#070709]' : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  RU
+                </button>
+              </div>
+
               <a
                 href={pdfUrl}
                 target="_blank"
                 rel="noreferrer"
                 className="btn-accent inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold"
               >
-                <Download className="h-3.5 w-3.5" /> {t.contract.downloadPdf}
+                <Download className="h-3.5 w-3.5" /> {t.contract.downloadPdf} (EN)
               </a>
               <button
                 type="button"
@@ -82,6 +114,14 @@ export const ContractPreviewModal: React.FC<ContractPreviewModalProps> = ({
 
           {/* Body */}
           <div className="flex-1 overflow-y-auto p-5 sm:p-6 pb-safe space-y-5 text-xs leading-relaxed text-zinc-300">
+            {docLang === 'ru' && (
+              <div className="rounded-2xl border border-amber-400/35 bg-amber-500/10 p-3.5 text-xs text-amber-100 leading-relaxed">
+                <strong>{lang === 'ru' ? 'Язык документа: английский (утверждённая редакция).' : 'Document language: English (approved legal edition).'}</strong>{' '}
+                {lang === 'ru'
+                  ? 'Утверждённой русской редакции договора пока нет. Мы не подменяем юридический текст машинным переводом — ниже показана действующая английская редакция, которая формируется в именном PDF после подтверждения оплаты.'
+                  : 'An approved Russian legal edition is not yet published. We do not replace official legal terms with machine translation — the binding English edition is shown below and issued in your PDF after payment verification.'}
+              </div>
+            )}
             {loading || !contract ? (
               <div className="py-12 text-center text-zinc-400">{t.contract.loading}</div>
             ) : (

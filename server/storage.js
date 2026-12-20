@@ -3,12 +3,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isLegacyAutoCoverUrl, slugifyBeatTitle } from './covers.js';
+import { applyExchangePaymentsMigration } from './migrations/exchangePaymentsMigration.js';
 import {
+  deletePrivateFromSupabase,
+  downloadPrivateBufferFromSupabase,
   ensureSupabaseBuckets,
   getSupabaseClient,
   loadRemoteStoreJson,
   saveRemoteStoreJson,
   uploadFileToSupabase,
+  uploadPrivateBufferToSupabase,
 } from './supabase.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -22,12 +26,79 @@ export const STORE_FILE = path.join(DATA_DIR, 'store.json');
 export const UPLOADS_DIR = path.join(STORAGE_ROOT, 'uploads');
 export const AUDIO_DIR = path.join(UPLOADS_DIR, 'audio');
 export const COVERS_DIR = path.join(UPLOADS_DIR, 'covers');
+export const PRIVATE_DIR = path.join(STORAGE_ROOT, 'private');
+export const RECEIPTS_DIR = path.join(PRIVATE_DIR, 'receipts');
+export const ARTIFACTS_DIR = path.join(PRIVATE_DIR, 'pdfs');
+export const MASTERS_DIR = path.join(PRIVATE_DIR, 'masters');
 
 export function ensureDirectories() {
-  for (const dir of [DATA_DIR, UPLOADS_DIR, AUDIO_DIR, COVERS_DIR]) {
+  for (const dir of [
+    DATA_DIR,
+    UPLOADS_DIR,
+    AUDIO_DIR,
+    COVERS_DIR,
+    PRIVATE_DIR,
+    RECEIPTS_DIR,
+    ARTIFACTS_DIR,
+    MASTERS_DIR,
+  ]) {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
+  }
+}
+
+export async function savePrivateObject(relKey, buffer, contentType = 'application/octet-stream') {
+  ensureDirectories();
+  const cleanKey = String(relKey || '').replace(/^\/+/, '').replace(/\\/g, '/');
+  if (!cleanKey || cleanKey.includes('..')) {
+    throw new Error('Invalid private storage key.');
+  }
+  const fullPath = path.resolve(PRIVATE_DIR, cleanKey);
+  if (!fullPath.startsWith(path.resolve(PRIVATE_DIR))) {
+    throw new Error('Private storage path traversal blocked.');
+  }
+  fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+  fs.writeFileSync(fullPath, buffer);
+
+  if (isSupabaseEnabled()) {
+    await uploadPrivateBufferToSupabase(buffer, `private/${cleanKey}`, contentType, DATA_DIR);
+  }
+  return cleanKey;
+}
+
+export async function readPrivateObject(relKey) {
+  const cleanKey = String(relKey || '').replace(/^\/+/, '').replace(/\\/g, '/');
+  if (!cleanKey || cleanKey.includes('..')) return null;
+  const fullPath = path.resolve(PRIVATE_DIR, cleanKey);
+  if (!fullPath.startsWith(path.resolve(PRIVATE_DIR))) return null;
+  if (fs.existsSync(fullPath)) {
+    return fs.readFileSync(fullPath);
+  }
+  if (isSupabaseEnabled()) {
+    const remoteBuf = await downloadPrivateBufferFromSupabase(`private/${cleanKey}`, DATA_DIR);
+    if (remoteBuf) {
+      fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+      fs.writeFileSync(fullPath, remoteBuf);
+      return remoteBuf;
+    }
+  }
+  return null;
+}
+
+export async function deletePrivateObject(relKey) {
+  const cleanKey = String(relKey || '').replace(/^\/+/, '').replace(/\\/g, '/');
+  if (!cleanKey || cleanKey.includes('..')) return;
+  const fullPath = path.resolve(PRIVATE_DIR, cleanKey);
+  if (fullPath.startsWith(path.resolve(PRIVATE_DIR)) && fs.existsSync(fullPath)) {
+    try {
+      fs.unlinkSync(fullPath);
+    } catch {
+      // ignore cleanup error
+    }
+  }
+  if (isSupabaseEnabled()) {
+    await deletePrivateFromSupabase(`private/${cleanKey}`, DATA_DIR);
   }
 }
 
@@ -103,13 +174,13 @@ export function createDefaultStore() {
           'Untagged High-Quality MP3 (320kbps)',
           'Up to 50,000 Monetized Streams',
           '1 Commercial Music Video',
-          'Instant Lease Contract PDF',
+          'Once we verify your payment, we’ll automatically email your files and personalized PDF license.',
         ],
         featuresRu: [
           'MP3 высокого качества без тегов (320 кбит/с)',
           'До 50 000 монетизируемых прослушиваний',
           '1 коммерческий музыкальный клип',
-          'Мгновенный договор аренды в PDF',
+          'После проверки оплаты мы автоматически отправим файлы и именную PDF-лицензию на ваш email',
         ],
       },
       {
@@ -340,7 +411,7 @@ function normalizeStoreShape(parsed) {
     placements: Array.isArray(parsed?.settings?.placements) ? parsed.settings.placements : [],
   };
 
-  return {
+  const base = {
     settings: mergedSettings,
     licenses: mergedLicenses,
     beats: normalizedBeats,
@@ -368,9 +439,22 @@ function normalizeStoreShape(parsed) {
     processedPaymentEvents: Array.isArray(parsed?.processedPaymentEvents)
       ? parsed.processedPaymentEvents.slice(-500)
       : [],
+    exchangeSettings: parsed?.exchangeSettings,
+    orderSequence: parsed?.orderSequence,
+    verifiedPayments: parsed?.verifiedPayments,
+    payoutBatches: parsed?.payoutBatches,
+    exclusiveReserves: parsed?.exclusiveReserves,
+    deliveryJobs: parsed?.deliveryJobs,
+    telegramState: parsed?.telegramState,
+    guestHistoryCodes: parsed?.guestHistoryCodes,
+    personalDiscounts: parsed?.personalDiscounts,
+    priceOffers: parsed?.priceOffers,
+    offerSequence: parsed?.offerSequence,
+    schemaVersion: parsed?.schemaVersion,
     authConfig: { ...defaults.authConfig, ...(parsed?.authConfig || {}) },
     authSecret,
   };
+  return applyExchangePaymentsMigration(base);
 }
 
 function writeLocalStoreFile(storeObj) {
@@ -440,7 +524,7 @@ export async function initStorage() {
 function readStoreFromDisk() {
   ensureDirectories();
   if (!fs.existsSync(STORE_FILE)) {
-    const initial = createDefaultStore();
+    const initial = normalizeStoreShape(createDefaultStore());
     writeLocalStoreFile(initial);
     return initial;
   }
@@ -539,6 +623,41 @@ export function resolveAuthConfig(store, requestOrigin = '') {
       process.env.INSTAGRAM_REDIRECT_URI ||
       cfg.instagramRedirectUri ||
       fallbackRedirect,
+  };
+}
+
+export function resolveTelegramOrdersConfig(store) {
+  const cfg = store?.authConfig || {};
+  const botToken = String(
+    process.env.TELEGRAM_ORDERS_BOT_TOKEN ||
+      process.env.TELEGRAM_BOT_TOKEN ||
+      cfg.telegramOrdersBotToken ||
+      cfg.telegramBotToken ||
+      ''
+  ).trim();
+  const rawOwnerId = String(
+    process.env.TELEGRAM_OWNER_ID || cfg.telegramOwnerId || ''
+  ).trim();
+  const rawChatId = String(
+    process.env.TELEGRAM_OWNER_CHAT_ID ||
+      process.env.TELEGRAM_ADMIN_CHAT_ID ||
+      cfg.telegramOwnerChatId ||
+      cfg.telegramAdminChatId ||
+      ''
+  ).trim();
+  const webhookSecret = String(
+    process.env.TELEGRAM_WEBHOOK_SECRET || cfg.telegramWebhookSecret || ''
+  ).trim();
+
+  const ownerId = /^\d+$/.test(rawOwnerId) ? Number(rawOwnerId) : null;
+  const ownerChatId = /^-?\d+$/.test(rawChatId) ? Number(rawChatId) : null;
+
+  return {
+    botToken,
+    ownerId,
+    ownerChatId,
+    webhookSecret,
+    enabled: Boolean(botToken && ownerId && ownerChatId),
   };
 }
 

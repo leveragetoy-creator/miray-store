@@ -1,0 +1,4 @@
+interface:
+  display_name: "MIRAY · Обменник"
+  short_description: "Платёжные ссылки, сверка чеков и учёт выплат"
+  default_prompt: "$miray-exchange-payments Настрой в MIRAY ссылки PayPal и Stripe и ручную сверку через ExchangerBotAli."

@@ -16,7 +16,7 @@ import { CatalogSkeleton } from './components/CatalogSkeleton';
 import { CheckoutPage } from './components/CheckoutPages';
 import { CollectionsSection } from './components/CollectionsSection';
 import { CustomBeatModal } from './components/CustomBeatModal';
-import { FilterBar, type SortBy, type ViewMode } from './components/FilterBar';
+import { FilterBar, type MobileFilterDraft, type SortBy, type ViewMode } from './components/FilterBar';
 import { FreeDemoModal } from './components/FreeDemoModal';
 import { HeroSpotlight } from './components/HeroSpotlight';
 import { LicenseModal } from './components/LicenseModal';
@@ -55,6 +55,15 @@ const BeatPacksPage = lazy(() =>
 const TypeBeatPage = lazy(() =>
   import('./components/TypeBeatPage').then((m) => ({ default: m.TypeBeatPage }))
 );
+const OrderStatusPage = lazy(() =>
+  import('./components/OrderStatusPage').then((m) => ({ default: m.OrderStatusPage }))
+);
+const GuestOrdersPage = lazy(() =>
+  import('./components/GuestOrdersPage').then((m) => ({ default: m.GuestOrdersPage }))
+);
+const PriceOfferPage = lazy(() =>
+  import('./components/PriceOfferPage').then((m) => ({ default: m.PriceOfferPage }))
+);
 
 const RECENT_SEARCH_KEY = 'miray_recent_searches_v1';
 const CATALOG_PAGE_SIZE = 20;
@@ -77,6 +86,9 @@ type AppRoute =
   | { type: 'type_beat'; slug: string }
   | { type: 'packs'; slug: string | null }
   | { type: 'discover' }
+  | { type: 'my_orders' }
+  | { type: 'order'; orderCode: string }
+  | { type: 'offer'; offerCode: string }
   | { type: 'checkout'; mode: 'success' | 'cancel' | 'sandbox' }
   | { type: 'not_found' };
 
@@ -86,9 +98,18 @@ function parseRoute(pathname: string): AppRoute {
   if (clean === '/admin') return { type: 'admin' };
   if (clean === '/discover') return { type: 'discover' };
   if (clean === '/packs') return { type: 'packs', slug: null };
+  if (clean === '/my-orders') return { type: 'my_orders' };
   if (clean === '/checkout/success') return { type: 'checkout', mode: 'success' };
   if (clean === '/checkout/cancel') return { type: 'checkout', mode: 'cancel' };
   if (clean === '/checkout/sandbox') return { type: 'checkout', mode: 'sandbox' };
+  if (clean.startsWith('/order/')) {
+    const orderCode = decodeURIComponent(clean.slice('/order/'.length));
+    if (orderCode && !orderCode.includes('/')) return { type: 'order', orderCode };
+  }
+  if (clean.startsWith('/offer/')) {
+    const offerCode = decodeURIComponent(clean.slice('/offer/'.length));
+    if (offerCode && !offerCode.includes('/')) return { type: 'offer', offerCode };
+  }
   if (clean.startsWith('/beats/')) {
     const slug = decodeURIComponent(clean.slice('/beats/'.length));
     if (slug && !slug.includes('/')) return { type: 'beat', slug };
@@ -343,29 +364,91 @@ const BeatStoreApp: React.FC = () => {
   }, [filterSignature]);
 
   const genres = useMemo(() => {
-    const unique = Array.from(
-      new Set(visibleBeats.map((b) => normalizeGenre(b.genre)).filter(Boolean))
-    ).sort();
-    return ['All', ...unique];
-  }, [visibleBeats]);
+    const map = new Map<string, string>();
+    for (const b of visibleBeats) {
+      const norm = normalizeGenre(b.genre);
+      if (norm) map.set(norm.toLowerCase(), norm);
+    }
+    if (selectedGenre !== 'All' && !map.has(selectedGenre.toLowerCase())) {
+      map.set(selectedGenre.toLowerCase(), selectedGenre);
+    }
+    return ['All', ...Array.from(map.values()).sort()];
+  }, [visibleBeats, selectedGenre]);
 
   const keys = useMemo(() => {
-    const unique = Array.from(new Set(visibleBeats.map((b) => b.musicalKey).filter(Boolean))).sort();
-    return ['All', ...unique];
-  }, [visibleBeats]);
+    const map = new Map<string, string>();
+    for (const b of visibleBeats) {
+      const clean = String(b.musicalKey || '').trim();
+      if (clean) map.set(clean.toLowerCase(), clean);
+    }
+    if (selectedKey !== 'All' && !map.has(selectedKey.toLowerCase())) {
+      map.set(selectedKey.toLowerCase(), selectedKey);
+    }
+    return ['All', ...Array.from(map.values()).sort()];
+  }, [visibleBeats, selectedKey]);
 
   const moods = useMemo(() => {
-    const unique = Array.from(new Set(visibleBeats.map((b) => b.mood).filter(Boolean))).sort();
-    return ['All', ...unique];
-  }, [visibleBeats]);
+    const map = new Map<string, string>();
+    for (const b of visibleBeats) {
+      const clean = String(b.mood || '').trim();
+      if (clean) map.set(clean.toLowerCase(), clean);
+    }
+    if (selectedMood !== 'All' && !map.has(selectedMood.toLowerCase())) {
+      map.set(selectedMood.toLowerCase(), selectedMood);
+    }
+    return ['All', ...Array.from(map.values()).sort()];
+  }, [visibleBeats, selectedMood]);
 
   const typeBeats = useMemo(() => {
-    const set = new Set<string>();
+    const map = new Map<string, string>();
     for (const b of visibleBeats) {
-      for (const a of getBeatTypeBeatArtists(b)) set.add(a);
+      for (const a of getBeatTypeBeatArtists(b)) {
+        const clean = a.trim();
+        if (clean) map.set(clean.toLowerCase(), clean);
+      }
     }
-    return ['All', ...Array.from(set).sort()];
-  }, [visibleBeats]);
+    if (selectedTypeBeat !== 'All' && !map.has(selectedTypeBeat.toLowerCase())) {
+      map.set(selectedTypeBeat.toLowerCase(), selectedTypeBeat);
+    }
+    return ['All', ...Array.from(map.values()).sort()];
+  }, [visibleBeats, selectedTypeBeat]);
+
+  const computeDraftFilterCount = useCallback(
+    (draft: MobileFilterDraft) => {
+      const base = visibleBeats.filter((beat) => {
+        if (!beatMatchesGenre(beat, draft.genre)) return false;
+        if (draft.key !== 'All' && beat.musicalKey.toLowerCase() !== draft.key.toLowerCase())
+          return false;
+        if (draft.mood !== 'All' && beat.mood.toLowerCase() !== draft.mood.toLowerCase())
+          return false;
+        if (draft.typeBeat !== 'All') {
+          const artists = getBeatTypeBeatArtists(beat).map((a) => a.toLowerCase());
+          if (!artists.includes(draft.typeBeat.toLowerCase())) return false;
+        }
+        if (draft.maxPrice > 0 && (beat.prices.mp3 ?? 0) > draft.maxPrice) return false;
+        if (beat.bpm < draft.bpmMin || beat.bpm > draft.bpmMax) return false;
+        if (activeTag && !beatMatchesTag(beat, activeTag)) return false;
+        if (favoritesOnly && !favoriteBeatIds.includes(beat.id)) return false;
+        return true;
+      });
+      if (!debouncedQuery.trim()) return base.length;
+      return searchBeatsStructured(base, debouncedQuery).exactMatches.length;
+    },
+    [visibleBeats, activeTag, favoritesOnly, favoriteBeatIds, debouncedQuery]
+  );
+
+  const handleApplyMobileFilters = useCallback(
+    (draft: MobileFilterDraft) => {
+      setSelectedGenre(draft.genre);
+      setSelectedKey(draft.key);
+      setSelectedMood(draft.mood);
+      setSelectedTypeBeat(draft.typeBeat);
+      setMaxPrice(draft.maxPrice);
+      setBpmMinOverride(draft.bpmMin <= bpmBounds.min ? null : draft.bpmMin);
+      setBpmMaxOverride(draft.bpmMax >= bpmBounds.max ? null : draft.bpmMax);
+    },
+    [bpmBounds.min, bpmBounds.max]
+  );
 
   // Structured filtering & exact vs separate similar results
   const { filteredBeats, similarFallbackBeats } = useMemo(() => {
@@ -679,6 +762,22 @@ const BeatStoreApp: React.FC = () => {
             onLikesChanged={handleLikesChanged}
           />
         </Suspense>
+      ) : route.type === 'my_orders' ? (
+        <Suspense fallback={<CatalogSkeleton />}>
+          <GuestOrdersPage onNavigate={(to) => navigate(to)} />
+        </Suspense>
+      ) : route.type === 'offer' ? (
+        <Suspense fallback={<CatalogSkeleton />}>
+          <PriceOfferPage
+            offerCode={route.offerCode}
+            exchangePayments={store.exchangePayments}
+            onNavigate={(to) => navigate(to)}
+          />
+        </Suspense>
+      ) : route.type === 'order' ? (
+        <Suspense fallback={<CatalogSkeleton />}>
+          <OrderStatusPage orderCode={route.orderCode} onNavigate={(to) => navigate(to)} />
+        </Suspense>
       ) : route.type === 'checkout' ? (
         <CheckoutPage mode={route.mode} onNavigate={(to) => navigate(to)} />
       ) : route.type === 'beat' ? (
@@ -841,6 +940,8 @@ const BeatStoreApp: React.FC = () => {
                 onResetAll={resetAllFilters}
                 onPlayAll={() => filteredBeats.length > 0 && playAll(filteredBeats)}
                 hasActiveFilters={hasActiveFilters}
+                onApplyMobileFilters={handleApplyMobileFilters}
+                computeDraftCount={computeDraftFilterCount}
               />
             </div>
 
@@ -1091,6 +1192,7 @@ const BeatStoreApp: React.FC = () => {
         licenses={store.licenses}
         settings={store.settings}
         paymentProviders={store.paymentProviders}
+        exchangePayments={store.exchangePayments}
         onNavigate={(to) => navigate(to)}
       />
 

@@ -203,3 +203,49 @@ export async function deleteMediaFromSupabase(publicUrl, dataDir) {
   if (!objectPath) return;
   await supabase.storage.from(MEDIA_BUCKET).remove([objectPath]).catch(() => {});
 }
+
+export async function uploadPrivateBufferToSupabase(buffer, destPath, contentType, dataDir) {
+  const supabase = getSupabaseClient(dataDir);
+  if (!supabase) return false;
+  await ensureSupabaseBuckets(dataDir);
+
+  const cleanPath = String(destPath || '').replace(/^\/+/, '');
+  if (!cleanPath || cleanPath.includes('..')) {
+    throw new Error('Invalid private object path.');
+  }
+
+  const { error } = await supabase.storage
+    .from(DATA_BUCKET)
+    .upload(cleanPath, buffer, {
+      contentType: contentType || guessContentType(cleanPath),
+      upsert: true,
+      cacheControl: '0',
+    });
+
+  if (error) {
+    throw new Error(`Supabase private upload failed (${cleanPath}): ${error.message}`);
+  }
+  return true;
+}
+
+export async function downloadPrivateBufferFromSupabase(destPath, dataDir) {
+  const supabase = getSupabaseClient(dataDir);
+  if (!supabase) return null;
+  await ensureSupabaseBuckets(dataDir);
+
+  const cleanPath = String(destPath || '').replace(/^\/+/, '');
+  if (!cleanPath || cleanPath.includes('..')) return null;
+
+  const { data, error } = await supabase.storage.from(DATA_BUCKET).download(cleanPath);
+  if (error || !data) return null;
+  const arrBuf = await data.arrayBuffer();
+  return Buffer.from(arrBuf);
+}
+
+export async function deletePrivateFromSupabase(destPath, dataDir) {
+  const supabase = getSupabaseClient(dataDir);
+  if (!supabase || !destPath) return;
+  const cleanPath = String(destPath).replace(/^\/+/, '');
+  if (!cleanPath || cleanPath.includes('..')) return;
+  await supabase.storage.from(DATA_BUCKET).remove([cleanPath]).catch(() => {});
+}

@@ -137,6 +137,17 @@ export const Navbar: React.FC<NavbarProps> = ({
           >
             {t.nav.contact}
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              onNavigate('/my-orders');
+            }}
+            data-testid="nav-my-orders-desktop"
+            className="hover:text-[#B9FF38] transition-colors cursor-pointer"
+          >
+            {lang === 'ru' ? 'Мои заказы' : 'My Orders'}
+          </button>
         </nav>
 
         {/* Actions */}
@@ -272,6 +283,17 @@ export const Navbar: React.FC<NavbarProps> = ({
               className="min-h-[44px] rounded-xl border border-white/10 bg-[#121217] px-3.5 py-2.5 text-left text-xs font-semibold text-zinc-100 hover:border-white/25 cursor-pointer"
             >
               {t.nav.contact}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onNavigate('/my-orders');
+              }}
+              data-testid="nav-my-orders-mobile"
+              className="min-h-[44px] col-span-2 rounded-xl border border-white/10 bg-[#121217] px-3.5 py-2.5 text-left text-xs font-semibold text-[#B9FF38] hover:border-[#B9FF38]/40 cursor-pointer"
+            >
+              {lang === 'ru' ? 'Мои заказы / Восстановить покупку' : 'My Orders / Restore Purchase'}
             </button>
           </div>
 

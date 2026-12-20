@@ -1,0 +1,4 @@
+interface:
+  display_name: "MIRAY · Выдача битов"
+  short_description: "Выдача файлов и PDF после подтверждения оплаты"
+  default_prompt: "$miray-digital-delivery Проверь выдачу битов и PDF после подтверждения владельцем и повтора письма."

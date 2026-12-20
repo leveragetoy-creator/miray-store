@@ -1,0 +1,4 @@
+interface:
+  display_name: "MIRAY · Лицензии"
+  short_description: "Корзина, резервы Exclusive и подтверждение заказа"
+  default_prompt: "$beat-licensing-checkout Проверь заказ MIRAY от выбора лицензии до подтверждения владельцем."

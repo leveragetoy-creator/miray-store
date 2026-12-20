@@ -47,7 +47,10 @@ const RU_TEXT_MAP: Record<string, string> = {
   'Up to 50,000 Monetized Streams': 'До 50 000 монетизируемых прослушиваний',
   '1 Commercial Music Video': '1 коммерческий музыкальный клип',
   'Commercial Music Video': 'Коммерческий музыкальный клип',
-  'Instant Lease Contract PDF': 'Мгновенный договор аренды в PDF',
+  'Instant Lease Contract PDF':
+    'После проверки оплаты мы автоматически отправим файлы и именную PDF-лицензию на ваш email',
+  'Once we verify your payment, we’ll automatically email your files and personalized PDF license.':
+    'После проверки оплаты мы автоматически отправим файлы и именную PDF-лицензию на ваш email',
   'Untagged 24-Bit WAV + 320kbps MP3': '24-битный WAV + MP3 (320 кбит/с) без тегов',
   'Up to 250,000 Monetized Streams': 'До 250 000 монетизируемых прослушиваний',
   '2 Commercial Music Videos': '2 коммерческих музыкальных клипа',

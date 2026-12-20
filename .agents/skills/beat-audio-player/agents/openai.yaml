@@ -1,0 +1,4 @@
+interface:
+  display_name: "MIRAY · Плеер"
+  short_description: "Превью, очередь и перемотка без двойного звука"
+  default_prompt: "$beat-audio-player Проверь, почему при смене бита в MIRAY кнопки и звук расходятся."
