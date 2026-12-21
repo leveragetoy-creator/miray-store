@@ -46,12 +46,12 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               item.kind === 'error'
                 ? 'border-rose-500/40 bg-[#181014]/95 text-rose-100'
                 : item.kind === 'success'
-                ? 'border-[#B9FF38]/35 bg-[#111310]/95 text-white'
+                ? 'border-[#84352b] bg-[#111310]/95 text-white'
                 : 'border-white/15 bg-[#121216]/95 text-zinc-100'
             }`}
           >
             {item.kind === 'success' && (
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#B9FF38]" />
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#cab38b]" />
             )}
             {item.kind === 'error' && (
               <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />

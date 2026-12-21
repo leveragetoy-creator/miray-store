@@ -10,7 +10,7 @@ export const NotFoundPage: React.FC<NotFoundPageProps> = ({ onGoHome }) => {
   const { t } = useLanguage();
   return (
     <div className="mx-auto flex min-h-[65vh] max-w-xl flex-col items-center justify-center px-4 text-center">
-      <span className="font-mono-tech text-xs font-bold tracking-[0.25em] text-[#B9FF38]">
+      <span className="font-mono-tech text-xs font-bold tracking-[0.25em] text-[#cab38b]">
         ERROR {t.notFound.code}
       </span>
       <h1 className="font-display mt-3 text-4xl sm:text-5xl font-bold text-white">

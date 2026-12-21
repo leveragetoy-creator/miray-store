@@ -77,7 +77,7 @@ export const PriceOfferPage: React.FC<PriceOfferPageProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('/')}
-            className="inline-flex items-center gap-1 text-xs text-[#B9FF38] cursor-pointer"
+            className="inline-flex items-center gap-1 text-xs text-[#cab38b] cursor-pointer"
           >
             <ArrowLeft className="h-3.5 w-3.5" /> {isRu ? 'В каталог' : 'Back to Catalog'}
           </button>
@@ -101,7 +101,7 @@ export const PriceOfferPage: React.FC<PriceOfferPageProps> = ({
       <div className="rounded-3xl border border-white/12 bg-[#101015] p-6 sm:p-8 space-y-5 shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="font-mono-tech text-[10px] uppercase tracking-widest text-[#B9FF38]">
+            <p className="font-mono-tech text-[10px] uppercase tracking-widest text-[#cab38b]">
               {isRu ? 'СОГЛАСОВАНИЕ ЦЕНЫ' : 'PRICE OFFER'} // {offer.offerCode}
             </p>
             <h1 className="font-display mt-1 text-2xl font-extrabold text-white">{offer.beatTitle}</h1>
@@ -109,7 +109,7 @@ export const PriceOfferPage: React.FC<PriceOfferPageProps> = ({
           </div>
 
           <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs font-bold text-white">
-            {canProceed ? <CheckCircle2 className="h-3.5 w-3.5 text-[#B9FF38]" /> : offer.status === 'rejected' ? <XCircle className="h-3.5 w-3.5 text-rose-400" /> : <Clock className="h-3.5 w-3.5 text-amber-300" />}
+            {canProceed ? <CheckCircle2 className="h-3.5 w-3.5 text-[#cab38b]" /> : offer.status === 'rejected' ? <XCircle className="h-3.5 w-3.5 text-rose-400" /> : <Clock className="h-3.5 w-3.5 text-amber-300" />}
             {offer.status}
           </span>
         </div>
@@ -124,7 +124,7 @@ export const PriceOfferPage: React.FC<PriceOfferPageProps> = ({
           {offer.agreedCents && (
             <div className="flex justify-between text-sm font-bold text-white border-t border-white/10 pt-2">
               <span>{isRu ? 'Согласованная цена' : 'Agreed Price'}</span>
-              <span className="font-mono-tech text-[#B9FF38]">
+              <span className="font-mono-tech text-[#cab38b]">
                 {((Number(offer.agreedCents) || 0) / 100).toFixed(2)} {offer.currency}
               </span>
             </div>
@@ -153,10 +153,10 @@ export const PriceOfferPage: React.FC<PriceOfferPageProps> = ({
                     type="button"
                     onClick={() => setMethod(m.id)}
                     className={`rounded-xl border px-3.5 py-2.5 text-left text-xs font-bold cursor-pointer ${
-                      method === m.id ? 'border-[#B9FF38] bg-[#B9FF38]/10 text-white' : 'border-white/10 bg-black/40 text-zinc-300'
+                      method === m.id ? 'border-[#84352b] bg-[#2c1614] text-white' : 'border-white/10 bg-black/40 text-zinc-300'
                     }`}
                   >
-                    <CreditCard className="inline h-3.5 w-3.5 mr-1.5 text-[#B9FF38]" />
+                    <CreditCard className="inline h-3.5 w-3.5 mr-1.5 text-[#cab38b]" />
                     {isRu ? m.label : m.labelEn}
                   </button>
                 ))}

@@ -293,7 +293,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
       awaiting_payment: {
         labelRu: 'Ожидает оплаты',
         labelEn: 'Awaiting Payment',
-        cls: 'border-[#B9FF38]/35 bg-[#B9FF38]/10 text-[#B9FF38]',
+        cls: 'border-[#84352b] bg-[#2c1614] text-[#cab38b]',
         descRu: 'Откройте страницу оплаты, совершите перевод на точную сумму, затем вернитесь сюда и нажмите «Я оплатил».',
         descEn: 'Open the payment page, complete the transfer for the exact amount, then return here and click "I Paid".',
       },
@@ -321,7 +321,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
       paid: {
         labelRu: 'Оплата подтверждена',
         labelEn: 'Payment Confirmed',
-        cls: 'border-[#B9FF38]/50 bg-[#B9FF38]/15 text-[#B9FF38]',
+        cls: 'border-[#84352b] bg-[#2c1614] text-[#cab38b]',
         descRu: order?.filesReady
           ? 'Оплата подтверждена владельцем. Ваши файлы и персональные PDF-лицензии готовы к скачиванию ниже.'
           : 'Оплата подтверждена владельцем. Сервер подготавливает ваши файлы и персональные PDF-лицензии...',
@@ -366,7 +366,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
     return (
       <div className="mx-auto max-w-2xl px-4 py-16 text-center">
         <div className="inline-flex items-center gap-2 text-sm text-zinc-400">
-          <RefreshCw className="h-4 w-4 animate-spin text-[#B9FF38]" />
+          <RefreshCw className="h-4 w-4 animate-spin text-[#cab38b]" />
           <span>{isRu ? 'Загрузка заказа...' : 'Loading order...'}</span>
         </div>
       </div>
@@ -378,7 +378,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
       <div className="mx-auto max-w-lg px-4 py-12 sm:py-16">
         <div className="rounded-3xl border border-white/12 bg-[#101015] p-6 sm:p-8 space-y-5 shadow-2xl">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[#B9FF38]/30 bg-[#B9FF38]/10 text-[#B9FF38]">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[#84352b] bg-[#2c1614] text-[#cab38b]">
               <Lock className="h-5 w-5" />
             </div>
             <div>
@@ -409,7 +409,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
               value={recoverEmail}
               onChange={(e) => setRecoverEmail(e.target.value)}
               placeholder="artist@gmail.com"
-              className="w-full rounded-xl border border-white/12 bg-black/50 px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-[#B9FF38]/60"
+              className="w-full rounded-xl border border-white/12 bg-black/50 px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-[#cab38b]"
             />
             <button
               type="submit"
@@ -428,7 +428,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
           </form>
 
           {recoverMessage && (
-            <div className="rounded-xl border border-[#B9FF38]/30 bg-[#B9FF38]/10 px-3.5 py-2.5 text-xs text-[#D9FF8C]">
+            <div className="rounded-xl border border-[#84352b] bg-[#2c1614] px-3.5 py-2.5 text-xs text-[#D9FF8C]">
               {recoverMessage}
             </div>
           )}
@@ -502,7 +502,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
               )}
               {isRu ? statusMeta.labelRu : statusMeta.labelEn}
             </span>
-            <p className="font-mono-tech mt-2 text-xl font-extrabold text-[#B9FF38]">
+            <p className="font-mono-tech mt-2 text-xl font-extrabold text-[#cab38b]">
               {formatCents(order.totalCents, order.currency)}
             </p>
           </div>
@@ -545,10 +545,10 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
 
         {/* Payment Action Box (when awaiting_payment) */}
         {canOpenPayment && order.paymentLink && (
-          <div className="rounded-2xl border border-[#B9FF38]/30 bg-[#B9FF38]/[0.05] p-4 sm:p-5 space-y-4">
+          <div className="rounded-2xl border border-[#84352b] bg-[#2c1614]/60 p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#B9FF38]">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#cab38b]">
                   {order.paymentMethod === 'paypal'
                     ? 'PayPal (Goods & Services)'
                     : isRu
@@ -574,7 +574,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
                     <span className="text-sm font-extrabold text-white">
                       {(order.totalCents / 100).toFixed(2)}
                     </span>{' '}
-                    <span className="text-xs font-bold text-[#B9FF38]">{order.currency}</span>
+                    <span className="text-xs font-bold text-[#cab38b]">{order.currency}</span>
                   </div>
                   <button
                     type="button"
@@ -582,7 +582,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
                     data-testid="copy-exact-amount-btn"
                     className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-white/20 cursor-pointer"
                   >
-                    {copiedAmount ? <Check className="h-3.5 w-3.5 text-[#B9FF38]" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedAmount ? <Check className="h-3.5 w-3.5 text-[#cab38b]" /> : <Copy className="h-3.5 w-3.5" />}
                     {isRu ? 'Скопировать сумму' : 'Copy amount'}
                   </button>
                 </div>
@@ -615,7 +615,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
                 data-testid="i-paid-btn"
                 className="inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 text-sm font-bold text-white hover:bg-white/15 cursor-pointer"
               >
-                <Upload className="h-4 w-4 text-[#B9FF38]" />
+                <Upload className="h-4 w-4 text-[#cab38b]" />
                 {isRu ? 'Я оплатил' : 'I Paid'}
               </button>
             </div>
@@ -642,7 +642,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
               rel="noopener noreferrer"
               className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/12 bg-white/5 px-3.5 text-xs font-semibold text-zinc-200 hover:bg-white/10"
             >
-              <HelpCircle className="h-3.5 w-3.5 text-[#B9FF38]" />
+              <HelpCircle className="h-3.5 w-3.5 text-[#cab38b]" />
               {isRu ? 'Поддержка' : 'Support'}
             </a>
           )}
@@ -665,13 +665,13 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
         <form
           onSubmit={handleSubmitProof}
           data-testid="payment-proof-form"
-          className="rounded-3xl border border-[#B9FF38]/30 bg-[#101015] p-5 sm:p-7 space-y-4 shadow-2xl"
+          className="rounded-3xl border border-[#84352b] bg-[#101015] p-5 sm:p-7 space-y-4 shadow-2xl"
         >
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-display text-lg font-bold text-white">
               {isRu ? 'Подтверждение оплаты' : 'Submit Payment Proof'}
             </h2>
-            <span className="font-mono-tech text-xs text-[#B9FF38]">
+            <span className="font-mono-tech text-xs text-[#cab38b]">
               {order.orderCode} · {formatCents(order.totalCents, order.currency)} · {order.paymentMethod.toUpperCase()}
             </span>
           </div>
@@ -693,7 +693,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
               type="checkbox"
               checked={differentPayerEmail}
               onChange={(e) => setDifferentPayerEmail(e.target.checked)}
-              className="rounded border-white/20 bg-black/50 accent-[#B9FF38]"
+              className="rounded border-white/20 bg-black/50 accent-[#e44337]"
             />
             <span>
               {isRu
@@ -713,7 +713,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
                 value={payerEmail}
                 onChange={(e) => setPayerEmail(e.target.value)}
                 placeholder="payer@gmail.com"
-                className="w-full rounded-xl border border-white/12 bg-black/50 px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#B9FF38]/60"
+                className="w-full rounded-xl border border-white/12 bg-black/50 px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#cab38b]"
               />
             </div>
           )}
@@ -728,7 +728,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
                 required
                 value={paidAt}
                 onChange={(e) => setPaidAt(e.target.value)}
-                className="w-full rounded-xl border border-white/12 bg-black/50 px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#B9FF38]/60"
+                className="w-full rounded-xl border border-white/12 bg-black/50 px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#cab38b]"
               />
             </div>
             <div>
@@ -741,7 +741,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
                 value={timezone}
                 onChange={(e) => setTimezone(e.target.value)}
                 placeholder="UTC+3"
-                className="w-full rounded-xl border border-white/12 bg-black/50 px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#B9FF38]/60"
+                className="w-full rounded-xl border border-white/12 bg-black/50 px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#cab38b]"
               />
             </div>
           </div>
@@ -756,7 +756,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
                 value={claimedTxId}
                 onChange={(e) => setClaimedTxId(e.target.value)}
                 placeholder="pi_... / 4AB12345..."
-                className="w-full rounded-xl border border-white/12 bg-black/50 px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#B9FF38]/60 font-mono-tech"
+                className="w-full rounded-xl border border-white/12 bg-black/50 px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#cab38b] font-mono-tech"
               />
             </div>
             <div>
@@ -768,7 +768,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
                 value={payerName}
                 onChange={(e) => setPayerName(e.target.value)}
                 placeholder={isRu ? 'Как указано в чеке' : 'Name shown on receipt'}
-                className="w-full rounded-xl border border-white/12 bg-black/50 px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#B9FF38]/60"
+                className="w-full rounded-xl border border-white/12 bg-black/50 px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#cab38b]"
               />
             </div>
           </div>
@@ -782,7 +782,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
               value={comment}
               onChange={(e) => setComment(e.target.value)}
               placeholder={isRu ? 'Любые детали, которые помогут быстрее сверить платёж' : 'Any helpful details for verification'}
-              className="w-full rounded-xl border border-white/12 bg-black/50 px-3.5 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#B9FF38]/60"
+              className="w-full rounded-xl border border-white/12 bg-black/50 px-3.5 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#cab38b]"
             />
           </div>
 
@@ -791,7 +791,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
             <label className="block text-xs font-medium text-zinc-300">
               {isRu ? 'Скриншот / чек оплаты' : 'Payment Receipt Screenshot'}{' '}
               {order.paymentLink?.requireReceipt !== false ? (
-                <span className="text-[#B9FF38]">({isRu ? 'обязательно' : 'required'})</span>
+                <span className="text-[#cab38b]">({isRu ? 'обязательно' : 'required'})</span>
               ) : (
                 <span className="text-zinc-500">({isRu ? 'необязательно' : 'optional'})</span>
               )}
@@ -809,9 +809,9 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-white/20 bg-black/40 px-4 py-5 text-xs font-semibold text-zinc-300 hover:border-[#B9FF38]/50 hover:text-white cursor-pointer"
+              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-white/20 bg-black/40 px-4 py-5 text-xs font-semibold text-zinc-300 hover:border-[#cab38b] hover:text-white cursor-pointer"
             >
-              <ImagePlus className="h-4 w-4 text-[#B9FF38]" />
+              <ImagePlus className="h-4 w-4 text-[#cab38b]" />
               <span>
                 {isRu ? 'Выбрать PNG, JPEG или WebP (до 8 МБ, макс. 3 файла)' : 'Choose PNG, JPEG, or WebP (up to 8 MB, max 3 files)'}
               </span>
@@ -873,7 +873,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
             {isRu ? 'Состав заказа и файлы' : 'Order Items & Files'}
           </h2>
           {order.filesReady && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#B9FF38]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#B9FF38]">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#2c1614] px-2.5 py-0.5 text-[11px] font-bold text-[#cab38b]">
               <CheckCircle2 className="h-3.5 w-3.5" />
               {isRu ? 'Доступ открыт' : 'Ready to Download'}
             </span>
@@ -906,7 +906,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
                   {item.downloads.mp3 && (
                     <a
                       href={item.downloads.mp3}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#B9FF38] px-3 py-2 text-xs font-extrabold text-[#070709]"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#e44337] px-3 py-2 text-xs font-extrabold text-[#fff7e9]"
                     >
                       <Download className="h-3.5 w-3.5" /> MP3
                     </a>
@@ -914,7 +914,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
                   {item.downloads.wav && (
                     <a
                       href={item.downloads.wav}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#B9FF38] px-3 py-2 text-xs font-extrabold text-[#070709]"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#e44337] px-3 py-2 text-xs font-extrabold text-[#fff7e9]"
                     >
                       <Download className="h-3.5 w-3.5" /> WAV
                     </a>
@@ -922,7 +922,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
                   {item.downloads.stems && (
                     <a
                       href={item.downloads.stems}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#B9FF38] px-3 py-2 text-xs font-extrabold text-[#070709]"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#e44337] px-3 py-2 text-xs font-extrabold text-[#fff7e9]"
                     >
                       <Download className="h-3.5 w-3.5" /> Stems
                     </a>
@@ -932,7 +932,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
                       href={item.downloads.pdf}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white hover:bg-white/20"
                     >
-                      <FileText className="h-3.5 w-3.5 text-[#B9FF38]" />
+                      <FileText className="h-3.5 w-3.5 text-[#cab38b]" />
                       {isRu ? 'PDF-лицензия' : 'License PDF'}
                     </a>
                   )}

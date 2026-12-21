@@ -368,26 +368,26 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   };
 
   const inputClass =
-    'w-full rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#B9FF38]/50';
+    'w-full rounded-[4px] border border-[#554640] bg-[#100d0d] px-3 py-2 text-xs text-[#f2eade] placeholder-[#8b8279] outline-none focus:border-[#cab38b]';
 
   return (
     <ModalPortal isOpen={isOpen} onClose={handleClose} zIndexClass="z-[120]">
       <div
         onClick={handleClose}
-        className="flex h-[100dvh] w-full justify-end bg-black/78 backdrop-blur-sm"
+        className="flex h-[100dvh] w-full justify-end bg-[#050303]/80 backdrop-blur-sm"
       >
         <div
           role="dialog"
           aria-modal="true"
           aria-label={t.cart.title}
           onClick={(e) => e.stopPropagation()}
-          className="flex h-[100dvh] w-full max-w-md flex-col border-l border-white/12 bg-[#0C0C10] shadow-2xl"
+          className="flex h-[100dvh] w-full max-w-md flex-col border-l border-[#56453e] bg-[#151111] shadow-2xl"
         >
           {/* Sticky Header */}
-          <div className="flex items-center justify-between border-b border-white/10 px-5 py-4 shrink-0">
+          <div className="flex items-center justify-between border-b border-[#312b29] px-5 py-4 shrink-0">
             <div className="flex items-center gap-2.5">
-              <ShoppingBag className="h-4 w-4 text-[#B9FF38]" />
-              <h2 className="font-display text-base font-bold text-white">
+              <ShoppingBag className="h-4 w-4 text-[#e44337]" />
+              <h2 className="font-poster text-xl text-[#f2eade]">
                 {t.cart.title} ({totalCartCount})
               </h2>
             </div>
@@ -395,7 +395,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               type="button"
               onClick={handleClose}
               aria-label={t.cart.closeCart}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-400 hover:text-white cursor-pointer"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-[4px] border border-[#3e3430] bg-[#1a1615] text-[#afa79d] hover:border-[#cab38b] hover:text-[#f2eade] cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
@@ -406,21 +406,21 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             {/* Dynamic Bundle Deal Progress Bar (0/1/2/3+ beats) */}
             {!confirmedOrder && summary.upsellMessage && (
               <div
-                className={`rounded-2xl border p-3.5 transition-all ${
+                className={`rounded-[4px] border p-3.5 transition-all ${
                   summary.upsellProgress?.unlocked
-                    ? 'border-[#B9FF38]/50 bg-[#B9FF38]/12'
-                    : 'border-[#B9FF38]/25 bg-[#B9FF38]/[0.06]'
+                    ? 'border-[#e44337]/60 bg-[#2c1614]'
+                    : 'border-[#513c33] bg-[#201816]'
                 }`}
               >
-                <div className="flex items-center gap-2 text-xs font-bold text-[#B9FF38]">
-                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                <div className="flex items-center gap-2 text-xs font-bold text-[#f2eade]">
+                  <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#cab38b]" />
                   <span>{summary.upsellMessage}</span>
                 </div>
                 {summary.upsellProgress && (
                   <>
-                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#312b29]">
                       <div
-                        className="h-full rounded-full bg-[#B9FF38] transition-all duration-300"
+                        className="h-full rounded-full bg-[#e44337] transition-all duration-300"
                         style={{
                           width: `${Math.min(
                             100,
@@ -440,7 +440,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                             .getElementById('full-catalog-list')
                             ?.scrollIntoView({ behavior: 'smooth' });
                         }}
-                        className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-white underline decoration-[#B9FF38]/60 underline-offset-2 hover:text-[#B9FF38] cursor-pointer"
+                        className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-[#cab38b] underline underline-offset-2 hover:text-[#f2eade] cursor-pointer"
                       >
                         {lang === 'ru' ? 'Выбрать бит из каталога →' : 'Pick a beat from catalog →'}
                       </button>
@@ -451,9 +451,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             )}
 
             {confirmedOrder ? (
-              <div className="space-y-4 rounded-2xl border border-[#B9FF38]/35 bg-[#B9FF38]/[0.05] p-4">
+              <div className="space-y-4 rounded-2xl border border-[#84352b] bg-[#2c1614]/60 p-4">
                 <div>
-                  <span className="font-mono-tech text-[11px] font-bold text-[#B9FF38]">
+                  <span className="font-mono-tech text-[11px] font-bold text-[#cab38b]">
                     {t.cart.orderConfirmed} • #{confirmedOrder.orderCode}
                   </span>
                   <h3 className="font-display mt-1 text-lg font-bold text-white">
@@ -517,7 +517,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   >
                     {copiedSummary ? (
                       <>
-                        <Check className="h-3.5 w-3.5 text-[#B9FF38]" /> {t.cart.copiedSummary}
+                        <Check className="h-3.5 w-3.5 text-[#cab38b]" /> {t.cart.copiedSummary}
                       </>
                     ) : (
                       <>
@@ -565,11 +565,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     {packItems.map((entry) => (
                       <div
                         key={entry.pack.id}
-                        className="rounded-2xl border border-[#B9FF38]/35 bg-[#B9FF38]/[0.04] p-3"
+                        className="rounded-2xl border border-[#84352b] bg-[#2c1614]/60 p-3"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <span className="inline-block rounded bg-[#B9FF38] px-1.5 py-0.5 font-mono-tech text-[9px] font-bold text-[#070709] uppercase">
+                            <span className="inline-block rounded bg-[#e44337] px-1.5 py-0.5 font-mono-tech text-[9px] font-bold text-[#fff7e9] uppercase">
                               BEAT PACK • {entry.pack.beatIds.length} {t.v3.beatsCountShort}
                             </span>
                             <p className="font-display mt-1 truncate text-sm font-bold text-white">
@@ -581,7 +581,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                           </div>
                           <div className="flex items-center gap-2">
                             <div className="text-right">
-                              <p className="font-mono-tech text-sm font-bold text-[#B9FF38]">
+                              <p className="font-mono-tech text-sm font-bold text-[#cab38b]">
                                 {formatMoney(entry.price)}
                               </p>
                               {entry.standardPrice > entry.price && (
@@ -612,8 +612,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       key={item.beat.id}
                       className={`rounded-2xl border p-3 transition-all ${
                         isFreeBogo
-                          ? 'border-[#B9FF38]/40 bg-[#B9FF38]/[0.05]'
-                          : 'border-white/10 bg-[#141419]'
+                          ? 'border-[#84352b] bg-[#2c1614]/60'
+                          : 'border-white/10 bg-[#1a1514]'
                       }`}
                     >
                       <div className="flex items-start gap-3">
@@ -657,7 +657,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                                     <span className="text-[11px] text-zinc-500 line-through">
                                       {formatMoney(unitPrice)}
                                     </span>
-                                    <span className="rounded bg-[#B9FF38] px-1.5 py-0.5 text-[10px] font-extrabold text-[#070709]">
+                                    <span className="rounded bg-[#e44337] px-1.5 py-0.5 text-[10px] font-extrabold text-[#fff7e9]">
                                       {t.cart.freeBadge}
                                     </span>
                                   </div>
@@ -675,7 +675,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                               onChange={(e) =>
                                 updateLicense(item.beat.id, e.target.value as LeaseLicenseKey)
                               }
-                              className="w-full min-w-0 rounded-lg border border-white/10 bg-black/50 px-2.5 py-2 text-xs font-medium text-zinc-200 outline-none focus:border-[#B9FF38]/50 cursor-pointer"
+                              className="w-full min-w-0 rounded-lg border border-white/10 bg-black/50 px-2.5 py-2 text-xs font-medium text-zinc-200 outline-none focus:border-[#cab38b] cursor-pointer"
                             >
                               {leaseTiers.map((tier) => (
                                 <option key={tier.key} value={tier.key}>
@@ -691,13 +691,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 </div>
 
                 {/* Promo Code */}
-                <div className="rounded-2xl border border-white/10 bg-[#121217] p-3.5 space-y-2">
-                  <label className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-300">
-                    <Tag className="h-3.5 w-3.5 text-[#B9FF38]" /> {t.cart.promoLabel}
+                <div className="rounded-[4px] border border-[#312b29] bg-[#1a1615] p-3.5 space-y-2">
+                  <label className="flex items-center gap-1.5 text-[11px] font-semibold text-[#f2eade]">
+                    <Tag className="h-3.5 w-3.5 text-[#cab38b]" /> {t.cart.promoLabel}
                   </label>
                   {appliedPromo ? (
-                    <div className="flex items-center justify-between rounded-xl border border-[#B9FF38]/35 bg-[#B9FF38]/10 px-3 py-2 text-xs">
-                      <span className="font-mono-tech font-bold text-[#B9FF38]">
+                    <div className="flex items-center justify-between rounded-[4px] border border-[#c94c3e] bg-[#2c1614] px-3 py-2 text-xs">
+                      <span className="font-mono-tech font-bold text-[#f2eade]">
                         {appliedPromo.code} (
                         {appliedPromo.discountType === 'percent'
                           ? `${appliedPromo.value}% OFF`
@@ -707,40 +707,48 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       <button
                         type="button"
                         onClick={() => setAppliedPromo(null)}
-                        className="text-[11px] text-zinc-300 hover:text-white cursor-pointer"
+                        className="text-[11px] text-[#afa79d] hover:text-[#f2eade] cursor-pointer"
                       >
                         {t.cart.remove}
                       </button>
                     </div>
                   ) : (
-                    <div className="flex gap-2">
-                      <input
-                        value={promoInput}
-                        onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
-                        placeholder={t.cart.promoPlaceholder}
-                        className={`${inputClass} font-mono-tech uppercase`}
-                      />
-                      <button
-                        type="button"
-                        disabled={validatingPromo || !promoInput.trim()}
-                        onClick={handleApplyPromo}
-                        className="shrink-0 rounded-xl border border-white/15 bg-white/10 px-3.5 text-xs font-bold text-white hover:bg-white/20 disabled:opacity-40 cursor-pointer"
-                      >
-                        {t.cart.apply}
-                      </button>
-                    </div>
+                    <>
+                      <div className="flex gap-2">
+                        <input
+                          value={promoInput}
+                          onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                          placeholder={lang === 'ru' ? 'Код' : 'Code'}
+                          aria-label={t.cart.promoLabel}
+                          className={`${inputClass} font-mono-tech uppercase`}
+                        />
+                        <button
+                          type="button"
+                          disabled={validatingPromo || !promoInput.trim()}
+                          onClick={handleApplyPromo}
+                          className="shrink-0 rounded-[4px] border border-[#554a44] bg-[#241d1b] px-3.5 text-xs font-semibold text-[#f2eade] hover:border-[#cab38b] disabled:opacity-40 cursor-pointer"
+                        >
+                          {t.cart.apply}
+                        </button>
+                      </div>
+                      <p className="text-[10px] leading-snug text-[#8b8279]">
+                        {lang === 'ru'
+                          ? 'Если есть промокод или персональная скидка'
+                          : 'Optional promo or personal discount code'}
+                      </p>
+                    </>
                   )}
-                  {promoError && <p className="text-[11px] text-rose-300">{promoError}</p>}
+                  {promoError && <p className="text-[11px] text-[#ff8d85]">{promoError}</p>}
                 </div>
 
                 {/* Totals Breakdown */}
-                <div className="rounded-2xl border border-white/10 bg-black/40 p-3.5 space-y-1.5 text-xs">
-                  <div className="flex justify-between text-zinc-400">
+                <div className="rounded-[4px] border border-[#312b29] bg-[#100d0d] p-3.5 space-y-1.5 text-xs">
+                  <div className="flex justify-between text-[#afa79d]">
                     <span>{t.cart.subtotal}</span>
                     <span className="font-mono-tech">{formatMoney(summary.subtotal)}</span>
                   </div>
                   {activeDiscount > 0 && (
-                    <div className="flex justify-between text-[#B9FF38] font-semibold">
+                    <div className="flex justify-between text-[#cab38b] font-semibold">
                       <span>
                         {t.cart.discount}{' '}
                         {activePromoCode && activeDealLabel
@@ -754,9 +762,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       <span className="font-mono-tech">-{formatMoney(activeDiscount)}</span>
                     </div>
                   )}
-                  <div className="flex justify-between border-t border-white/10 pt-2 text-sm font-bold text-white">
+                  <div className="flex justify-between border-t border-[#312b29] pt-2 text-sm font-bold text-[#f2eade]">
                     <span>{t.cart.total}</span>
-                    <span className="font-mono-tech text-[#B9FF38]">{formatMoney(finalTotal)}</span>
+                    <span className="font-mono-tech text-[#eedcc8]">{formatMoney(finalTotal)}</span>
                   </div>
                 </div>
 
@@ -764,14 +772,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 {paymentsUnavailable ? (
                   <div
                     data-testid="cart-payments-unavailable"
-                    className="rounded-2xl border border-amber-400/35 bg-amber-500/[0.08] p-4 space-y-3"
+                    className="rounded-[4px] border border-[#cab38b]/35 bg-[#201815] p-4 space-y-3"
                   >
-                    <p className="text-xs font-bold text-amber-200">
+                    <p className="text-xs font-bold text-[#cab38b]">
                       {lang === 'ru'
                         ? 'Онлайн-оплата и запрос ссылок сейчас временно отключены'
                         : 'Online payment and payment link requests are temporarily paused'}
                     </p>
-                    <p className="text-[11px] leading-relaxed text-zinc-300">
+                    <p className="text-[11px] leading-relaxed text-[#cfc3b9]">
                       {lang === 'ru'
                         ? 'Свяжитесь с поддержкой напрямую — мы поможем оформить выбранные биты без создания пустого заказа.'
                         : 'Contact support directly and we will help you complete your order without creating an empty checkout request.'}
@@ -782,7 +790,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                           href={`https://t.me/${settings.telegramHandle.replace(/^@/, '')}`}
                           target="_blank"
                           rel="noreferrer"
-                          className="btn-accent inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold"
+                          className="btn-accent inline-flex items-center gap-1.5 rounded-[4px] px-3.5 py-2 text-xs font-bold"
                         >
                           <Send className="h-3.5 w-3.5" /> Telegram (@{settings.telegramHandle.replace(/^@/, '')})
                         </a>
@@ -790,22 +798,20 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       {settings.contactEmail && (
                         <a
                           href={`mailto:${settings.contactEmail}`}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/20"
+                          className="btn-night-outline inline-flex items-center gap-1.5 rounded-[4px] px-3.5 py-2 text-xs font-semibold"
                         >
                           <Mail className="h-3.5 w-3.5" /> {settings.contactEmail}
                         </a>
                       )}
                       {!settings.telegramHandle && !settings.contactEmail && supportContact && (
-                        <span className="font-mono-tech text-xs text-[#B9FF38]">{supportContact}</span>
+                        <span className="font-mono-tech text-xs text-[#cab38b]">{supportContact}</span>
                       )}
                     </div>
                   </div>
                 ) : (
-                <form id="cart-checkout-form" onSubmit={handlePlaceOrder} className="space-y-2.5 pb-2">
-                  <p className="text-[11px] text-zinc-400">{t.cart.guestNote}</p>
-
+                <form id="cart-checkout-form" onSubmit={handlePlaceOrder} className="space-y-3 pb-2">
                   {checkoutError && (
-                    <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                    <div className="rounded-[4px] border border-[#e44337]/50 bg-[#2c1614] px-3 py-2 text-xs text-[#ffb5ad]">
                       {checkoutError}
                     </div>
                   )}
@@ -824,7 +830,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   {/* Exchange Payment Methods (Карта через Stripe & PayPal — only enabled & validated methods) */}
                   {hasExchangeMethods ? (
                     <div className="space-y-2">
-                      <label className="block text-[11px] font-semibold text-zinc-200">
+                      <label className="block text-[11px] font-semibold text-[#f2eade]">
                         {lang === 'ru' ? 'Способ оплаты' : 'Payment Method'} ({orderCurrency})
                       </label>
                       <div className="grid grid-cols-1 gap-2">
@@ -837,26 +843,26 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                               type="button"
                               data-testid={`exchange-method-${m.id}`}
                               onClick={() => setSelectedProvider(provKey)}
-                              className={`flex flex-col gap-1 rounded-xl border px-3.5 py-2.5 text-left transition-all cursor-pointer ${
+                              className={`flex flex-col gap-1 rounded-[4px] border px-3.5 py-2.5 text-left transition-all cursor-pointer ${
                                 isSelected
-                                  ? 'border-[#B9FF38] bg-[#B9FF38]/10 text-white'
-                                  : 'border-white/10 bg-black/35 text-zinc-300 hover:border-white/25'
+                                  ? 'border-[#c94c3e] bg-[#2c1614] text-[#f2eade]'
+                                  : 'border-[#493b36] bg-[#1a1615] text-[#d9cfc5] hover:border-[#cab38b]'
                               }`}
                             >
                               <div className="flex items-center justify-between gap-2">
                                 <span className="inline-flex items-center gap-2 text-xs font-bold">
-                                  <CreditCard className="h-3.5 w-3.5 text-[#B9FF38]" />
+                                  <CreditCard className="h-3.5 w-3.5 text-[#cab38b]" />
                                   <span>{lang === 'ru' ? m.label : m.labelEn}</span>
                                 </span>
                                 {m.amountMode === 'unknown' ||
                                 (m.amountMode === 'fixed' &&
                                   m.fixedAmountCents !== Math.round(finalTotal * 100)) ? (
-                                  <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono-tech text-[9px] text-amber-300">
+                                  <span className="rounded-[3px] border border-[#cab38b]/35 bg-[#cab38b]/12 px-1.5 py-0.5 font-mono-tech text-[9px] text-[#cab38b]">
                                     {lang === 'ru' ? 'Запрос ссылки' : 'Link Request'}
                                   </span>
                                 ) : null}
                               </div>
-                              <span className="text-[10px] leading-snug text-zinc-400">
+                              <span className="text-[10px] leading-snug text-[#afa79d]">
                                 {lang === 'ru' ? m.walletHintRu : m.walletHintEn}
                               </span>
                             </button>
@@ -866,7 +872,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     </div>
                   ) : availableProviders.length > 1 ? (
                     <div className="space-y-1.5">
-                      <label className="block text-[11px] font-medium text-zinc-300">
+                      <label className="block text-[11px] font-medium text-[#f2eade]">
                         {t.cart.paymentMethodLabel}
                       </label>
                       <div className="grid grid-cols-1 gap-1.5">
@@ -875,18 +881,18 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                             key={prov.id}
                             type="button"
                             onClick={() => setSelectedProvider(prov.id)}
-                            className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left text-xs font-semibold transition-all cursor-pointer ${
+                            className={`flex items-center justify-between rounded-[4px] border px-3 py-2 text-left text-xs font-semibold transition-all cursor-pointer ${
                               selectedProvider === prov.id
-                                ? 'border-[#B9FF38] bg-[#B9FF38]/10 text-white'
-                                : 'border-white/10 bg-black/35 text-zinc-300 hover:border-white/25'
+                                ? 'border-[#c94c3e] bg-[#2c1614] text-[#f2eade]'
+                                : 'border-[#493b36] bg-[#1a1615] text-[#d9cfc5] hover:border-[#cab38b]'
                             }`}
                           >
                             <span className="inline-flex items-center gap-2">
-                              <CreditCard className="h-3.5 w-3.5 text-[#B9FF38]" />
+                              <CreditCard className="h-3.5 w-3.5 text-[#cab38b]" />
                               <span>{prov.id === 'manual' ? t.cart.payManual : prov.name}</span>
                             </span>
                             {prov.mode === 'test' && (
-                              <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono-tech text-[9px] uppercase text-amber-300">
+                              <span className="rounded-[3px] bg-[#cab38b]/15 px-1.5 py-0.5 font-mono-tech text-[9px] uppercase text-[#cab38b]">
                                 TEST
                               </span>
                             )}
@@ -896,37 +902,37 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     </div>
                   ) : null}
 
-                  {/* Clear pre-checkout manual verification & link-delivery notice (ALWAYS visible!) */}
-                  <div
-                    data-testid="cart-manual-verification-notice"
-                    className="rounded-xl border border-amber-400/25 bg-amber-500/[0.06] px-3 py-2.5 text-[11px] leading-relaxed text-amber-100 space-y-1"
-                  >
-                    <p>
-                      {lang === 'ru'
-                        ? 'Владелец вручную проверяет оплату до выдачи. После подтверждения поступления файлы и именной PDF-договор автоматически придут на ваш email и откроются на странице заказа.'
-                        : 'The owner manually verifies every payment before delivery. Once confirmed, your files and personal PDF license automatically arrive by email and unlock on your order page.'}
-                    </p>
-                    {(!hasExchangeMethods ||
-                      (selectedProvider.startsWith('exchange:') &&
-                        (() => {
-                          const m = exchangeMethods.find((x) => `exchange:${x.id}` === selectedProvider);
-                          return Boolean(
-                            m &&
-                              (m.amountMode === 'unknown' ||
-                                (m.amountMode === 'fixed' &&
-                                  m.fixedAmountCents !== Math.round(finalTotal * 100)))
-                          );
-                        })())) && (
-                      <p className="text-zinc-300">
+                  {/* Single Consolidated Checkout & Delivery Notice per Language */}
+                  {(() => {
+                    const activeMethod = selectedProvider.startsWith('exchange:')
+                      ? exchangeMethods.find((x) => `exchange:${x.id}` === selectedProvider)
+                      : null;
+                    const isLinkRequestFlow =
+                      !hasExchangeMethods ||
+                      Boolean(
+                        activeMethod &&
+                          (activeMethod.amountMode === 'unknown' ||
+                            (activeMethod.amountMode === 'fixed' &&
+                              activeMethod.fixedAmountCents !== Math.round(finalTotal * 100)))
+                      );
+                    return (
+                      <div
+                        data-testid="cart-manual-verification-notice"
+                        className="rounded-[4px] border border-[#513c33] bg-[#1d1614] px-3.5 py-2.5 text-[11px] leading-relaxed text-[#cfc3b9]"
+                      >
                         {lang === 'ru'
-                          ? 'При ручном запросе ссылка на оплату появится на защищённой странице вашего заказа и придёт на указанный email.'
-                          : 'When requesting a payment link, the link will appear on your protected order page and be sent to your email.'}
-                      </p>
-                    )}
-                  </div>
+                          ? isLinkRequestFlow
+                            ? 'Без регистрации. Ссылка на оплату появится на странице заказа и придёт на email. После подтверждения оплаты владельцем откроются файлы и именная PDF-лицензия.'
+                            : 'Без регистрации. После проверки и подтверждения оплаты владельцем файлы и именная PDF-лицензия откроются на странице заказа и придут на email.'
+                          : isLinkRequestFlow
+                          ? 'No account required. Your payment link will appear on the order page and arrive by email. After the owner confirms payment, you receive the files and a personalized PDF license.'
+                          : 'No account required. After the owner verifies and confirms payment, your files and personalized PDF license unlock on the order page and arrive by email.'}
+                      </div>
+                    );
+                  })()}
 
                   <div>
-                    <label className="mb-1 block text-[11px] font-medium text-zinc-300">
+                    <label className="mb-1 block text-[11px] font-medium text-[#cfc3b9]">
                       {t.cart.artistName}
                     </label>
                     <input
@@ -938,7 +944,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[11px] font-medium text-zinc-300">
+                    <label className="mb-1 block text-[11px] font-medium text-[#cfc3b9]">
                       {t.cart.emailLabel}
                     </label>
                     <input
@@ -952,7 +958,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div className="min-w-0">
-                      <label className="mb-1 block text-[11px] font-medium text-zinc-300 truncate">
+                      <label className="mb-1 block text-[11px] font-medium text-[#cfc3b9] truncate">
                         {t.cart.handleLabel}
                       </label>
                       <input
@@ -963,7 +969,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       />
                     </div>
                     <div className="min-w-0">
-                      <label className="mb-1 block text-[11px] font-medium text-zinc-300 truncate">
+                      <label className="mb-1 block text-[11px] font-medium text-[#cfc3b9] truncate">
                         {t.cart.preferredDm}
                       </label>
                       <select
@@ -982,16 +988,21 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     </div>
                   </div>
                   <div>
-                    <label className="mb-1 block text-[11px] font-medium text-zinc-300">
-                      {lang === 'ru' ? 'Комментарий к заказу (необязательно)' : 'Order comment (optional)'}
+                    <label className="mb-1 block text-[11px] font-medium text-[#cfc3b9]">
+                      {lang === 'ru' ? 'Комментарий (необязательно)' : 'Comment (optional)'}
                     </label>
                     <input
                       value={notes}
                       data-testid="cart-order-comment-input"
                       onChange={(e) => setNotes(e.target.value)}
-                      placeholder={lang === 'ru' ? 'Пожелания по заказу или альтернативный контакт' : 'Optional note or contact preference'}
+                      placeholder={lang === 'ru' ? 'Комментарий' : 'Note'}
                       className={inputClass}
                     />
+                    <p className="mt-1 text-[10px] leading-snug text-[#8b8279]">
+                      {lang === 'ru'
+                        ? 'Пожелания по заказу или альтернативный контакт'
+                        : 'Optional order note or alternative contact'}
+                    </p>
                   </div>
                 </form>
                 )}
@@ -1023,13 +1034,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               : `${lang === 'ru' ? 'Запросить ссылку на оплату' : 'Request Payment Link'} · ${formatMoney(finalTotal)}`;
 
             return (
-              <div className="shrink-0 border-t border-white/10 bg-[#0A0A0E] px-5 py-3.5 pb-safe space-y-2">
+              <div className="shrink-0 border-t border-[#312b29] bg-[#100d0d] px-5 py-3.5 pb-safe space-y-2">
                 <button
                   type="submit"
                   form="cart-checkout-form"
                   data-testid="cart-checkout-submit-btn"
                   disabled={submitting}
-                  className="btn-accent inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold disabled:opacity-50 cursor-pointer text-center"
+                  className="btn-accent inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-[4px] px-3 py-2 text-xs sm:text-sm font-bold disabled:opacity-50 cursor-pointer text-center"
                 >
                   {ctaText}
                 </button>
@@ -1040,7 +1051,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       setIsOpen(false);
                       onNavigate?.('/my-orders');
                     }}
-                    className="text-[11px] text-zinc-400 hover:text-[#B9FF38] underline underline-offset-2 cursor-pointer"
+                    className="text-[11px] text-[#afa79d] hover:text-[#cab38b] underline underline-offset-2 cursor-pointer"
                   >
                     {lang === 'ru' ? 'Уже покупали? Восстановить покупку' : 'Already purchased? Restore purchase'}
                   </button>

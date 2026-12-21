@@ -185,7 +185,7 @@ export const GuestOrdersPage: React.FC<GuestOrdersPageProps> = ({ onNavigate }) 
       {!verifiedEmail ? (
         <div className="rounded-3xl border border-white/12 bg-[#101015] p-6 sm:p-8 shadow-2xl space-y-5">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[#B9FF38]/30 bg-[#B9FF38]/10 text-[#B9FF38]">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[#84352b] bg-[#2c1614] text-[#cab38b]">
               <Lock className="h-5 w-5" />
             </div>
             <div>
@@ -206,7 +206,7 @@ export const GuestOrdersPage: React.FC<GuestOrdersPageProps> = ({ onNavigate }) 
             </div>
           )}
           {infoMsg && (
-            <div className="rounded-xl border border-[#B9FF38]/30 bg-[#B9FF38]/10 px-3.5 py-2.5 text-xs text-[#D9FF8C]">
+            <div className="rounded-xl border border-[#84352b] bg-[#2c1614] px-3.5 py-2.5 text-xs text-[#D9FF8C]">
               {infoMsg}
             </div>
           )}
@@ -222,7 +222,7 @@ export const GuestOrdersPage: React.FC<GuestOrdersPageProps> = ({ onNavigate }) 
                 value={emailInput}
                 onChange={(e) => setEmailInput(e.target.value)}
                 placeholder="artist@gmail.com"
-                className="w-full rounded-xl border border-white/12 bg-black/50 px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-[#B9FF38]/60"
+                className="w-full rounded-xl border border-white/12 bg-black/50 px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-[#cab38b]"
               />
               <button
                 type="submit"
@@ -252,7 +252,7 @@ export const GuestOrdersPage: React.FC<GuestOrdersPageProps> = ({ onNavigate }) 
                 value={codeInput}
                 onChange={(e) => setCodeInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 placeholder="123456"
-                className="w-full rounded-xl border border-white/12 bg-black/50 px-3.5 py-2.5 font-mono-tech text-lg tracking-[0.4em] text-center text-[#B9FF38] outline-none focus:border-[#B9FF38]/60"
+                className="w-full rounded-xl border border-white/12 bg-black/50 px-3.5 py-2.5 font-mono-tech text-lg tracking-[0.4em] text-center text-[#cab38b] outline-none focus:border-[#cab38b]"
               />
               <div className="flex gap-2">
                 <button
@@ -278,7 +278,7 @@ export const GuestOrdersPage: React.FC<GuestOrdersPageProps> = ({ onNavigate }) 
         <div className="space-y-5">
           <div className="rounded-3xl border border-white/10 bg-[#101015] p-5 sm:p-6 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="font-mono-tech text-[10px] uppercase tracking-widest text-[#B9FF38]">
+              <p className="font-mono-tech text-[10px] uppercase tracking-widest text-[#cab38b]">
                 {isRu ? 'ПОДТВЕРЖДЁННЫЙ ДОСТУП' : 'VERIFIED ACCESS'}
               </p>
               <h1 className="font-display text-2xl font-extrabold text-white mt-0.5">
@@ -293,8 +293,8 @@ export const GuestOrdersPage: React.FC<GuestOrdersPageProps> = ({ onNavigate }) 
 
           {/* Personal Artist Discounts (only visible after verified email ownership!) */}
           {discounts.length > 0 && (
-            <div className="rounded-2xl border border-[#B9FF38]/30 bg-[#B9FF38]/[0.06] p-4 space-y-2">
-              <p className="text-xs font-bold text-[#B9FF38] flex items-center gap-1.5">
+            <div className="rounded-2xl border border-[#84352b] bg-[#2c1614]/60 p-4 space-y-2">
+              <p className="text-xs font-bold text-[#cab38b] flex items-center gap-1.5">
                 <Tag className="h-3.5 w-3.5" />
                 {isRu ? 'Ваши персональные скидки' : 'Your Personal Discounts'}
               </p>
@@ -302,9 +302,9 @@ export const GuestOrdersPage: React.FC<GuestOrdersPageProps> = ({ onNavigate }) 
                 {discounts.map((d) => (
                   <div
                     key={d.id}
-                    className="rounded-xl border border-[#B9FF38]/30 bg-black/50 px-3 py-2 text-xs text-zinc-200"
+                    className="rounded-xl border border-[#84352b] bg-black/50 px-3 py-2 text-xs text-zinc-200"
                   >
-                    <span className="font-mono-tech font-extrabold text-[#B9FF38]">{d.code}</span> ·{' '}
+                    <span className="font-mono-tech font-extrabold text-[#cab38b]">{d.code}</span> ·{' '}
                     {d.discountType === 'percent' ? `-${d.value}%` : `-${d.value} ${d.currency}`}
                   </div>
                 ))}
@@ -336,7 +336,7 @@ export const GuestOrdersPage: React.FC<GuestOrdersPageProps> = ({ onNavigate }) 
                           {stateLabel(order.paymentState)}
                         </span>
                         {order.filesReady && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[#B9FF38]/15 px-2 py-0.5 text-[10px] font-bold text-[#B9FF38]">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#2c1614] px-2 py-0.5 text-[10px] font-bold text-[#cab38b]">
                             <CheckCircle2 className="h-3 w-3" />
                             {isRu ? 'Доступно для скачивания' : 'Ready to Download'}
                           </span>
@@ -349,7 +349,7 @@ export const GuestOrdersPage: React.FC<GuestOrdersPageProps> = ({ onNavigate }) 
                     </div>
 
                     <div className="text-right">
-                      <p className="font-mono-tech text-sm font-extrabold text-[#B9FF38]">
+                      <p className="font-mono-tech text-sm font-extrabold text-[#cab38b]">
                         {fmtCents(order.totalCents, order.currency)}
                       </p>
                       <button
@@ -369,7 +369,7 @@ export const GuestOrdersPage: React.FC<GuestOrdersPageProps> = ({ onNavigate }) 
                             }`
                           );
                         }}
-                        className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-white hover:text-[#B9FF38] cursor-pointer"
+                        className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-white hover:text-[#f35b4f] cursor-pointer"
                       >
                         <ExternalLink className="h-3 w-3" />
                         {isRu ? 'Открыть заказ' : 'Open Order'}
@@ -393,7 +393,7 @@ export const GuestOrdersPage: React.FC<GuestOrdersPageProps> = ({ onNavigate }) 
                             {it.downloads.mp3 && (
                               <a
                                 href={it.downloads.mp3}
-                                className="inline-flex items-center gap-1 rounded-lg bg-[#B9FF38] px-2.5 py-1 text-[11px] font-extrabold text-[#070709]"
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#e44337] px-2.5 py-1 text-[11px] font-extrabold text-[#fff7e9]"
                               >
                                 <Download className="h-3 w-3" /> MP3
                               </a>
@@ -401,7 +401,7 @@ export const GuestOrdersPage: React.FC<GuestOrdersPageProps> = ({ onNavigate }) 
                             {it.downloads.wav && (
                               <a
                                 href={it.downloads.wav}
-                                className="inline-flex items-center gap-1 rounded-lg bg-[#B9FF38] px-2.5 py-1 text-[11px] font-extrabold text-[#070709]"
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#e44337] px-2.5 py-1 text-[11px] font-extrabold text-[#fff7e9]"
                               >
                                 <Download className="h-3 w-3" /> WAV
                               </a>
@@ -409,7 +409,7 @@ export const GuestOrdersPage: React.FC<GuestOrdersPageProps> = ({ onNavigate }) 
                             {it.downloads.stems && (
                               <a
                                 href={it.downloads.stems}
-                                className="inline-flex items-center gap-1 rounded-lg bg-[#B9FF38] px-2.5 py-1 text-[11px] font-extrabold text-[#070709]"
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#e44337] px-2.5 py-1 text-[11px] font-extrabold text-[#fff7e9]"
                               >
                                 <Download className="h-3 w-3" /> Stems
                               </a>
@@ -419,7 +419,7 @@ export const GuestOrdersPage: React.FC<GuestOrdersPageProps> = ({ onNavigate }) 
                                 href={it.downloads.pdf}
                                 className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white"
                               >
-                                <FileText className="h-3 w-3 text-[#B9FF38]" /> PDF
+                                <FileText className="h-3 w-3 text-[#cab38b]" /> PDF
                               </a>
                             )}
                           </div>

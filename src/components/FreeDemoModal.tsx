@@ -69,7 +69,7 @@ export const FreeDemoModal: React.FC<FreeDemoModalProps> = ({ beat, onClose }) =
           aria-modal="true"
           aria-label={t.demoModal.title}
           onClick={(e) => e.stopPropagation()}
-          className="relative max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-3xl border border-white/12 bg-[#101014] p-6 pb-safe shadow-2xl"
+          className="relative max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-3xl border border-white/12 bg-[#151111] p-6 pb-safe shadow-2xl"
         >
           <button
             type="button"
@@ -87,7 +87,7 @@ export const FreeDemoModal: React.FC<FreeDemoModalProps> = ({ beat, onClose }) =
               className="h-14 w-14 rounded-xl border border-white/10 object-cover"
             />
             <div className="min-w-0">
-              <span className="font-mono-tech text-[10px] font-semibold tracking-[0.16em] text-[#B9FF38] uppercase">
+              <span className="font-mono-tech text-[10px] font-semibold tracking-[0.16em] text-[#cab38b] uppercase">
                 {t.demoModal.badge}
               </span>
               <h3 className="font-display truncate text-lg font-bold text-white">{beat.title}</h3>
@@ -103,8 +103,8 @@ export const FreeDemoModal: React.FC<FreeDemoModalProps> = ({ beat, onClose }) =
           </p>
 
           {downloadUrl ? (
-            <div className="mt-5 space-y-3 rounded-2xl border border-[#B9FF38]/35 bg-[#B9FF38]/[0.06] p-4">
-              <div className="flex items-center gap-2 text-xs font-bold text-[#B9FF38]">
+            <div className="mt-5 space-y-3 rounded-2xl border border-[#84352b] bg-[#2c1614]/60 p-4">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#cab38b]">
                 <Check className="h-4 w-4" />
                 <span>{t.demoModal.readyTitle}</span>
               </div>
@@ -148,7 +148,7 @@ export const FreeDemoModal: React.FC<FreeDemoModalProps> = ({ beat, onClose }) =
                     value={artistName}
                     onChange={(e) => setArtistName(e.target.value)}
                     placeholder={t.demoModal.artistNamePlaceholder}
-                    className="w-full rounded-xl border border-white/10 bg-black/45 py-2.5 pl-10 pr-3.5 text-sm text-white outline-none focus:border-[#B9FF38]/45"
+                    className="w-full rounded-xl border border-white/10 bg-black/45 py-2.5 pl-10 pr-3.5 text-sm text-white outline-none focus:border-[#cab38b]"
                   />
                 </div>
               </div>
@@ -165,7 +165,7 @@ export const FreeDemoModal: React.FC<FreeDemoModalProps> = ({ beat, onClose }) =
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder={t.demoModal.emailPlaceholder}
-                    className="w-full rounded-xl border border-white/10 bg-black/45 py-2.5 pl-10 pr-3.5 text-sm text-white outline-none focus:border-[#B9FF38]/45"
+                    className="w-full rounded-xl border border-white/10 bg-black/45 py-2.5 pl-10 pr-3.5 text-sm text-white outline-none focus:border-[#cab38b]"
                   />
                 </div>
               </div>
@@ -175,7 +175,7 @@ export const FreeDemoModal: React.FC<FreeDemoModalProps> = ({ beat, onClose }) =
                   type="checkbox"
                   checked={marketingOptIn}
                   onChange={(e) => setMarketingOptIn(e.target.checked)}
-                  className="mt-0.5 accent-[#B9FF38]"
+                  className="mt-0.5 accent-[#e44337]"
                 />
                 <span>{t.demoModal.optIn}</span>
               </label>

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 655 188" role="img" aria-label="MIRAY">
+<style>@media(max-width:175px){g{filter:none}}</style>
+<defs>
+ <filter id="ink" x="-4%" y="-8%" width="108%" height="116%" color-interpolation-filters="sRGB">
+  <feTurbulence type="fractalNoise" baseFrequency=".39 .46" numOctaves="3" seed="41" result="fibers"/>
+  <feDisplacementMap in="SourceGraphic" in2="fibers" scale="2.3" xChannelSelector="R" yChannelSelector="G" result="edge"/>
+  <feTurbulence type="fractalNoise" baseFrequency=".07 .027" numOctaves="4" seed="9" result="wear"/>
+  <feComposite in="wear" in2="fibers" operator="arithmetic" k2=".36" k3=".64" result="noise"/>
+  <feColorMatrix in="noise" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 12 -3.84" result="mask"/>
+  <feComposite in="edge" in2="mask" operator="in"/>
+ </filter>
+</defs>
+<g fill="#f3e7d2" fill-rule="evenodd" filter="url(#ink)">
+<path d="M4 5H65L91 117 117 5H171V10Q155 12 156 26L162 161Q163 176 178 178V183H101V178Q119 176 118 160L115 54 82 185H71L35 47 32 148Q31 175 51 178V183H1V178Q18 175 19 148L24 25Q24 11 4 10Z"/>
+<path d="M182 5H254V10Q238 11 238 26V160Q238 176 254 178V183H182V178Q197 176 197 160V26Q197 11 182 10Z"/>
+<path d="M260 5H327Q391 3 388 52Q387 82 353 92Q377 101 383 130L391 162Q396 177 406 177V183H356L337 115Q333 99 316 98V160Q316 176 333 178V183H260V178Q275 176 275 161V27Q275 11 260 10ZM316 14V89Q347 90 346 52Q345 11 316 14Z"/>
+<path d="M395 178Q409 175 417 146L458 7 478 2 526 162Q530 176 543 178V183H466V178Q486 178 480 158L473 133H434L428 156Q422 177 442 178V183H395ZM437 122H470L454 58Z"/>
+<path d="M503 5H582V10Q564 11 570 30L593 91 615 35Q625 13 603 10V5H652V10Q641 12 630 35L598 112V159Q598 176 618 178V183H535V178Q555 176 555 159V118L519 27Q514 11 503 10Z"/>
+</g></svg>

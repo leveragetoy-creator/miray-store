@@ -1,35 +1,55 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-sans: "Inter", Arial, "Helvetica Neue", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Inter", Arial, "Helvetica Neue", ui-sans-serif, system-ui, sans-serif;
+  --font-poster: "Times New Roman", Georgia, serif;
+  --font-mono: "Courier New", "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 :root {
-  --bg-root: #070709;
-  --bg-surface: #101014;
-  --bg-elevated: #16161b;
-  --bg-hover: #1c1c23;
-  --border-subtle: rgba(255, 255, 255, 0.09);
-  --border-strong: rgba(255, 255, 255, 0.18);
-  --text-primary: #f7f7f9;
-  --text-secondary: #a1a1aa;
-  --text-muted: #71717a;
-  --accent: #b9ff38;
-  --accent-hover: #caff66;
-  --accent-ink: #070709;
-  --radius-card: 1.25rem;
-  --radius-control: 0.75rem;
-  --transition-fast: 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  color-scheme: dark;
+  /* MIRAY Night Theatrical Poster Palette */
+  --bg: #0b0a0a;
+  --bg-root: #0b0a0a;
+  --bg-header: #090808;
+  --bg-surface: #121010;
+  --bg-elevated: #1a1615;
+  --bg-hover: #211b19;
+
+  --fg: #f2eade;
+  --text-primary: #f2eade;
+  --low: #afa79d;
+  --text-secondary: #afa79d;
+  --text-muted: #8b8279;
+
+  --rule: #312b29;
+  --border-subtle: #312b29;
+  --border-warm: #41302a;
+  --border-strong: #554a44;
+
+  --red: #e44337;
+  --wine: #af201f;
+  --accent: #b82721;
+  --accent-hover: #d93428;
+  --accent-border: #df4236;
+  --accent-ink: #fff7e9;
+
+  --gold: #cab38b;
+  --focus-gold: #f3c887;
+
+  --radius-card: 6px;
+  --radius-control: 4px;
+  --transition-fast: 160ms cubic-bezier(0.22, 1, 0.36, 1);
   --transition-base: 260ms cubic-bezier(0.22, 1, 0.36, 1);
-  --navbar-height: 4rem;
+  --navbar-height: 4.5rem;
   --sticky-player-height: 0px;
 }
 
 @layer base {
   html {
     scroll-behavior: smooth;
+    scroll-padding-top: 84px;
     background-color: var(--bg-root);
     color: var(--text-primary);
     color-scheme: dark;
@@ -42,16 +62,33 @@
     color: var(--text-primary);
     min-height: 100vh;
     overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
   }
 
   ::selection {
-    background-color: rgba(185, 255, 56, 0.28);
+    background-color: #9e2525;
     color: #ffffff;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--focus-gold);
+    outline-offset: 3px;
   }
 }
 
 .font-display {
   font-family: var(--font-display);
+}
+
+.font-poster {
+  font-family: var(--font-poster);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  text-transform: uppercase;
 }
 
 .font-mono-tech {
@@ -74,12 +111,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #27272e;
+  background: #362c29;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3f3f4a;
+  background: #55453f;
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -90,24 +127,350 @@
   scrollbar-width: none;
 }
 
-/* Subtle graphite glass */
+/* Velvet dark glass */
 .glass-panel {
-  background: rgba(16, 16, 20, 0.88);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: rgba(17, 14, 14, 0.94);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
 }
 
-/* Acid accent utility buttons */
+/* Cinnabar solid primary CTA */
 .btn-accent {
   background-color: var(--accent);
   color: var(--accent-ink);
-  transition: background-color var(--transition-fast), transform var(--transition-fast);
+  border: 1px solid var(--accent-border);
+  box-shadow: inset 0 1px rgba(255, 186, 160, 0.16), 0 3px 23px rgba(108, 0, 0, 0.18);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), transform var(--transition-fast);
 }
 .btn-accent:hover {
   background-color: var(--accent-hover);
+  border-color: #ff6a53;
 }
 .btn-accent:active {
-  transform: scale(0.98);
+  transform: scale(0.985);
+}
+
+/* Theatrical secondary outline button */
+.btn-night-outline {
+  background-color: rgba(16, 12, 11, 0.68);
+  color: var(--fg);
+  border: 1px solid #776960;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+.btn-night-outline:hover {
+  background-color: rgba(255, 241, 215, 0.09);
+  border-color: #cdb99e;
+  color: #fff9ed;
+}
+
+/* Catalog price / license action button */
+.btn-night-price {
+  border: 1px solid #6e3a32;
+  background-color: #271311;
+  color: #ffe9df;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+.btn-night-price:hover {
+  background-color: #b42621;
+  border-color: #d5362a;
+  color: #ffffff;
+}
+
+/* Catalog track row — keeps rounded-2xl class compatibility while matching MIRAY Night hairline geometry */
+.miray-track-row {
+  border-radius: 4px !important;
+  border-left: 0 !important;
+  border-right: 0 !important;
+  border-top: 0 !important;
+  border-bottom: 1px solid var(--rule);
+  background: transparent;
+}
+.miray-track-row:first-child {
+  border-top: 1px solid #413630 !important;
+}
+.miray-track-row:hover {
+  background: rgba(255, 255, 255, 0.025);
+}
+.miray-track-row.is-current {
+  background: linear-gradient(90deg, rgba(130, 29, 25, 0.16), transparent 85%);
+  border-bottom-color: rgba(228, 67, 55, 0.35);
+}
+
+/* ==================== HERO STAGE (THEATRICAL POSTER + ANIMATION PRESETS) ==================== */
+
+.miray-stage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-bottom: 1px solid #583029;
+  background-color: #080606;
+}
+
+.miray-stage-bg {
+  position: absolute;
+  inset: -14px;
+  z-index: -2;
+  background-color: #080606;
+  background-image:
+    linear-gradient(0deg, rgba(11, 8, 8, 0.72), transparent 20%),
+    linear-gradient(90deg, rgba(8, 5, 4, 0.42) 0%, rgba(7, 4, 4, 0.24) 40%, transparent 64%),
+    url("/brand/stage.webp");
+  background-position: center, center, center 40%;
+  background-size: cover, cover, cover;
+  background-repeat: no-repeat;
+  will-change: transform;
+}
+
+.miray-grain {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: repeating-linear-gradient(0deg, transparent 0 2px, rgba(0, 0, 0, 0.15) 2px 3px);
+  opacity: 0.56;
+}
+
+.miray-spotlight-sweep {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  opacity: 0;
+  background: radial-gradient(ellipse 48% 65% at 68% 42%, rgba(202, 179, 139, 0.11), transparent 72%);
+}
+
+.miray-viewfinder {
+  pointer-events: none;
+  position: absolute;
+  inset: clamp(14px, 1.8vw, 32px);
+  font: 600 12px/1 var(--font-mono);
+  letter-spacing: 0.13em;
+  color: rgba(227, 219, 205, 0.77);
+  z-index: 2;
+}
+
+.miray-viewfinder > i {
+  width: 19px;
+  height: 19px;
+  position: absolute;
+  border: 0 solid rgba(214, 198, 174, 0.46);
+}
+.miray-viewfinder > i:nth-child(1) { top: 0; left: 0; border-top-width: 1px; border-left-width: 1px; }
+.miray-viewfinder > i:nth-child(2) { top: 0; right: 0; border-top-width: 1px; border-right-width: 1px; }
+.miray-viewfinder > i:nth-child(3) { bottom: 0; left: 0; border-bottom-width: 1px; border-left-width: 1px; }
+.miray-viewfinder > i:nth-child(4) { bottom: 0; right: 0; border-bottom-width: 1px; border-right-width: 1px; }
+
+.miray-rec,
+.miray-time {
+  position: absolute;
+  right: 23px;
+  text-shadow: 0 1px 3px #000000;
+}
+
+.miray-rec {
+  top: 18px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.miray-rec-dot {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: #fd3b30;
+  box-shadow: 0 0 12px rgba(236, 62, 49, 0.56);
+}
+
+.miray-time {
+  bottom: 18px;
+  font-size: 11px;
+}
+
+.miray-hero {
+  height: clamp(406px, 35.6vw, 588px);
+  display: flex;
+  align-items: center;
+  position: relative;
+  z-index: 3;
+}
+
+.miray-bill {
+  width: 44%;
+  max-width: 615px;
+  min-width: 388px;
+}
+
+.miray-wordmark {
+  width: 100%;
+  height: auto;
+  display: block;
+  filter: drop-shadow(0 3px 14px rgba(0, 0, 0, 0.68));
+}
+
+.miray-subtitle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  margin: clamp(12px, 1.45vw, 22px) 0 clamp(24px, 2.6vw, 44px);
+  gap: clamp(12px, 1.5vw, 25px);
+  font: 600 clamp(13px, 1.2vw, 20px)/1 var(--font-mono);
+  color: #e1d4c3;
+  letter-spacing: 0.21em;
+}
+
+.miray-subtitle::before,
+.miray-subtitle::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(112, 88, 64, 0.2), #bc9776);
+}
+
+.miray-subtitle::after {
+  transform: rotate(180deg);
+}
+
+.miray-subtitle-star {
+  font: normal 1.24em/1 var(--font-poster);
+  color: var(--red);
+}
+
+/* Subtle non-flashing theatrical animation keyframes */
+@keyframes miray-stage-breathe {
+  0%, 100% { transform: scale(1) translate3d(0, 0, 0); }
+  50% { transform: scale(1.035) translate3d(-0.5%, -0.4%, 0); }
+}
+
+@keyframes miray-rec-breathe {
+  0%, 100% { opacity: 0.58; }
+  50% { opacity: 1; }
+}
+
+@keyframes miray-bill-enter {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes miray-grain-drift {
+  0% { background-position: 0 0; }
+  100% { background-position: 0 24px; }
+}
+
+@keyframes miray-spotlight-drift {
+  0%, 100% { opacity: 0.45; transform: translate3d(-2%, 0, 0); }
+  50% { opacity: 0.85; transform: translate3d(2%, -1.5%, 0); }
+}
+
+/* Preset 1 (default): Velvet Stage — slow portrait breath + soft REC breath + calm poster entrance */
+.miray-stage[data-stage-motion="velvet"] .miray-stage-bg {
+  animation: miray-stage-breathe 26s ease-in-out infinite;
+}
+.miray-stage[data-stage-motion="velvet"] .miray-rec-dot {
+  animation: miray-rec-breathe 3.4s ease-in-out infinite;
+}
+.miray-stage[data-stage-motion="velvet"] .miray-bill {
+  animation: miray-bill-enter 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Preset 2: VHS Drift — slow scanline drift + calm REC breath */
+.miray-stage[data-stage-motion="vhs"] .miray-grain {
+  animation: miray-grain-drift 9s linear infinite;
+}
+.miray-stage[data-stage-motion="vhs"] .miray-rec-dot {
+  animation: miray-rec-breathe 2.6s ease-in-out infinite;
+}
+
+/* Preset 3 (default): Spotlight Curtain — slow gilded warm light sweep across velvet frame + subtle portrait breath */
+.miray-stage[data-stage-motion="spotlight"] .miray-spotlight-sweep {
+  animation: miray-spotlight-drift 14s ease-in-out infinite;
+}
+.miray-stage[data-stage-motion="spotlight"] .miray-stage-bg {
+  animation: miray-stage-breathe 28s ease-in-out infinite;
+}
+.miray-stage[data-stage-motion="spotlight"] .miray-rec-dot {
+  animation: miray-rec-breathe 3.4s ease-in-out infinite;
+}
+.miray-stage[data-stage-motion="spotlight"] .miray-bill {
+  animation: miray-bill-enter 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Preset 4: Still Poster — zero ambient movement */
+.miray-stage[data-stage-motion="still"] .miray-stage-bg,
+.miray-stage[data-stage-motion="still"] .miray-grain,
+.miray-stage[data-stage-motion="still"] .miray-rec-dot,
+.miray-stage[data-stage-motion="still"] .miray-spotlight-sweep,
+.miray-stage[data-stage-motion="still"] .miray-bill {
+  animation: none !important;
+}
+
+/* Responsive hero framing matching MIRAY-Night across 1440 / 768 / 390 / 360 */
+@media (min-width: 2050px) {
+  .miray-hero { height: 32vw; }
+  .miray-stage-bg { background-position: center, center, center 36%; }
+}
+
+@media (max-width: 1140px) {
+  .miray-bill { min-width: 360px; }
+}
+
+@media (max-width: 950px) {
+  .miray-bill { min-width: 332px; }
+  .miray-subtitle { font-size: 13px; letter-spacing: 0.16em; }
+  .miray-stage-bg { background-position: center, center, 58% 45%; }
+  .miray-hero { height: 365px; }
+}
+
+@media (max-width: 760px) {
+  .miray-hero { height: 335px; }
+  .miray-bill { min-width: 298px; }
+  .miray-subtitle { font-size: 12px; }
+  .miray-stage-bg { background-position: center, center, 46% center; }
+  .miray-viewfinder { inset: 10px; }
+  .miray-time { font-size: 10px; bottom: 11px; right: 13px; }
+  .miray-rec { top: 12px; right: 12px; }
+}
+
+@media (max-width: 610px) {
+  .miray-hero {
+    height: clamp(460px, 108vw, 548px);
+    justify-content: center;
+    align-items: flex-end;
+  }
+  .miray-bill {
+    width: min(92%, 380px);
+    margin: 0 0 32px;
+    min-width: 0;
+  }
+  .miray-stage-bg {
+    inset: 0;
+    background-size: cover, cover, auto clamp(324px, 78vw, 406px);
+    background-position: 0 0, 0 0, 86% 0;
+    background-repeat: no-repeat;
+    background-image:
+      linear-gradient(0deg, #0b0808 0%, #0b0808 31%, rgba(9, 6, 5, 0.58) 46%, transparent 62%),
+      linear-gradient(90deg, rgba(0, 0, 0, 0.26), transparent, rgba(0, 0, 0, 0.26)),
+      url("/brand/stage.webp");
+  }
+  .miray-bill h1 {
+    width: 96%;
+    margin-inline: auto;
+  }
+  .miray-subtitle {
+    margin: 11px 0 20px;
+    letter-spacing: 0.14em;
+    gap: 9px;
+    font-size: clamp(11px, 3vw, 15px);
+  }
+  .miray-rec { font-size: 11px; }
+  .miray-time { top: 13px; left: 14px; bottom: auto; right: auto; }
+}
+
+@media (max-width: 380px) {
+  .miray-bill { width: 95%; }
+  .miray-hero { height: 444px; }
 }
 
 /* Dual range slider styling */
@@ -121,32 +484,71 @@ input[type="range"].dual-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   pointer-events: auto;
-  height: 16px;
-  width: 16px;
+  height: 14px;
+  width: 14px;
   border-radius: 9999px;
-  background: #b9ff38;
-  border: 2px solid #070709;
+  background: #efe2ce;
+  border: 2px solid #b82721;
   cursor: pointer;
-  box-shadow: 0 0 0 2px rgba(185, 255, 56, 0.25);
+  box-shadow: 0 0 0 2px rgba(228, 67, 55, 0.22);
 }
 input[type="range"].dual-range::-moz-range-thumb {
   pointer-events: auto;
-  height: 16px;
-  width: 16px;
+  height: 14px;
+  width: 14px;
   border-radius: 9999px;
-  background: #b9ff38;
-  border: 2px solid #070709;
+  background: #efe2ce;
+  border: 2px solid #b82721;
   cursor: pointer;
+}
+
+/* Standard range sliders (volume / scrub) */
+input[type="range"].night-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+input[type="range"].night-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, #dc3a30 0 var(--pos, 0%), #493d37 var(--pos, 0%) 100%);
+}
+input[type="range"].night-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: #efe2ce;
+  margin-top: -4px;
+}
+input[type="range"].night-range::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: #493d37;
+}
+input[type="range"].night-range::-moz-range-progress {
+  height: 4px;
+  border-radius: 2px;
+  background: #dc3a30;
+}
+input[type="range"].night-range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 9999px;
+  background: #efe2ce;
 }
 
 /* Skeleton shimmer */
 @keyframes skeleton-pulse {
   0%, 100% { opacity: 0.45; }
-  50% { opacity: 0.9; }
+  50% { opacity: 0.85; }
 }
 .skeleton-block {
-  background: linear-gradient(90deg, #141419 0%, #1d1d24 50%, #141419 100%);
-  animation: skeleton-pulse 1.4s ease-in-out infinite;
+  background: linear-gradient(90deg, #141111 0%, #211a18 50%, #141111 100%);
+  animation: skeleton-pulse 1.5s ease-in-out infinite;
 }
 
 /* Animated Equalizer Bars */
@@ -178,4 +580,18 @@ input[type="range"].dual-range::-moz-range-thumb {
 .eq-bar-3 {
   transform-origin: bottom;
   animation: eq-bounce-3 0.72s ease-in-out infinite;
+}
+
+/* Respect prefers-reduced-motion globally */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

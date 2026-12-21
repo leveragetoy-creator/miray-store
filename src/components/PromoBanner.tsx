@@ -87,14 +87,14 @@ export const PromoBanner: React.FC<PromoBannerProps> = ({ dealConfig }) => {
     <div
       role="region"
       aria-label="Promotion"
-      className="relative z-40 border-b border-[#B9FF38]/20 bg-[#10130C] px-9 py-2 text-center"
+      className="relative z-40 border-b border-[#84352b] bg-[#10130C] px-9 py-2 text-center"
     >
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[11px] sm:text-xs font-semibold text-zinc-100">
-        <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#B9FF38]" />
-        <span className="font-mono-tech tracking-wide text-[#B9FF38]">{text}</span>
+        <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#cab38b]" />
+        <span className="font-mono-tech tracking-wide text-[#cab38b]">{text}</span>
         {countdown && (
-          <span className="inline-flex items-center gap-1 rounded-full border border-[#B9FF38]/30 bg-black/40 px-2 py-0.5 font-mono-tech text-[10px] text-zinc-200">
-            <Clock className="h-3 w-3 text-[#B9FF38]" />
+          <span className="inline-flex items-center gap-1 rounded-full border border-[#84352b] bg-black/40 px-2 py-0.5 font-mono-tech text-[10px] text-zinc-200">
+            <Clock className="h-3 w-3 text-[#cab38b]" />
             {t.promoBanner.endsIn}: {countdown}
           </span>
         )}
