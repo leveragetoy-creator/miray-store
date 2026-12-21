@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
 interface ModalPortalProps {
@@ -13,6 +13,7 @@ let openModalCount = 0;
 /**
  * Renders modals/drawers in document.body above the sticky audio player (z-50)
  * and mobile fullscreen player (z-[85]), locking background scroll without interrupting audio.
+ * Uses a stable ref for onClose so Escape handling never tears down during parent re-renders.
  */
 export const ModalPortal: React.FC<ModalPortalProps> = ({
   isOpen,
@@ -20,6 +21,9 @@ export const ModalPortal: React.FC<ModalPortalProps> = ({
   zIndexClass = 'z-[120]',
   children,
 }) => {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!isOpen) return;
     openModalCount += 1;
@@ -27,9 +31,9 @@ export const ModalPortal: React.FC<ModalPortalProps> = ({
     document.body.style.overflow = 'hidden';
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && onClose) {
+      if (e.key === 'Escape' && onCloseRef.current) {
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -41,7 +45,7 @@ export const ModalPortal: React.FC<ModalPortalProps> = ({
         document.body.style.overflow = prevOverflow || '';
       }
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 

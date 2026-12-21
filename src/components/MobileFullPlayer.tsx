@@ -132,7 +132,7 @@ export const MobileFullPlayer: React.FC<MobileFullPlayerProps> = ({
 
   return (
     <ModalPortal isOpen={fullscreenOpen} onClose={() => setFullscreenOpen(false)} zIndexClass="z-[85]">
-      <div className="relative flex h-[100dvh] w-full flex-col overflow-hidden bg-[#070709]">
+      <div className="relative flex h-[100dvh] w-full flex-col overflow-hidden bg-[#0b0a0a]">
         {/* Dynamic Blurred Cover Ambient Background */}
         <div
           aria-hidden="true"
@@ -162,7 +162,7 @@ export const MobileFullPlayer: React.FC<MobileFullPlayerProps> = ({
 
             <div className="text-center">
               <div className="mx-auto mb-1 h-1 w-9 rounded-full bg-white/25" />
-              <span className="font-mono-tech text-[10px] tracking-[0.2em] text-[#B9FF38] uppercase">
+              <span className="font-mono-tech text-[10px] tracking-[0.2em] text-[#cab38b] uppercase">
                 {t.player.nowPlaying}
               </span>
             </div>
@@ -173,7 +173,7 @@ export const MobileFullPlayer: React.FC<MobileFullPlayerProps> = ({
               aria-label={t.player.queue}
               className={`inline-flex h-11 w-11 items-center justify-center rounded-2xl border backdrop-blur-md transition-colors cursor-pointer ${
                 showQueue
-                  ? 'border-[#B9FF38]/50 bg-[#B9FF38]/15 text-[#B9FF38]'
+                  ? 'border-[#84352b] bg-[#2c1614] text-[#cab38b]'
                   : 'border-white/12 bg-black/40 text-zinc-200'
               }`}
             >
@@ -209,8 +209,8 @@ export const MobileFullPlayer: React.FC<MobileFullPlayerProps> = ({
                       }}
                       className={`flex items-center gap-2.5 rounded-2xl border p-2.5 transition-all ${
                         active
-                          ? 'border-[#B9FF38]/45 bg-[#B9FF38]/10'
-                          : 'border-white/10 bg-[#101014]/90'
+                          ? 'border-[#84352b] bg-[#2c1614]'
+                          : 'border-white/10 bg-[#151111]/90'
                       }`}
                     >
                       <span className="cursor-grab text-zinc-500 px-1" aria-hidden="true">
@@ -232,7 +232,7 @@ export const MobileFullPlayer: React.FC<MobileFullPlayerProps> = ({
                         <div className="min-w-0 flex-1">
                           <p
                             className={`truncate text-sm font-bold ${
-                              active ? 'text-[#B9FF38]' : 'text-white'
+                              active ? 'text-[#cab38b]' : 'text-white'
                             }`}
                           >
                             {beat.title}
@@ -292,7 +292,7 @@ export const MobileFullPlayer: React.FC<MobileFullPlayerProps> = ({
                         onClick={() => setVisualizerMode(m.id)}
                         className={`rounded-lg px-2 py-1 font-mono-tech text-[10px] font-semibold transition-all cursor-pointer ${
                           visualizerMode === m.id
-                            ? 'bg-[#B9FF38] text-[#070709]'
+                            ? 'bg-[#b82721] text-[#fff7e9]'
                             : 'text-zinc-400 hover:bg-white/10 hover:text-white'
                         }`}
                       >
@@ -317,7 +317,7 @@ export const MobileFullPlayer: React.FC<MobileFullPlayerProps> = ({
                       <button
                         type="button"
                         onClick={() => playFromDrop(currentBeat)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#B9FF38]/35 bg-[#B9FF38]/15 px-2.5 py-1 font-mono-tech text-[10px] font-bold text-[#B9FF38] cursor-pointer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#84352b] bg-[#2c1614] px-2.5 py-1 font-mono-tech text-[10px] font-bold text-[#cab38b] cursor-pointer"
                       >
                         <Zap className="h-3 w-3" />
                         <span>
@@ -330,7 +330,7 @@ export const MobileFullPlayer: React.FC<MobileFullPlayerProps> = ({
                       onClick={() => toggleQuickPreview(30)}
                       className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-mono-tech text-[10px] font-bold cursor-pointer ${
                         quickPreviewActive
-                          ? 'border-[#B9FF38] bg-[#B9FF38] text-[#070709]'
+                          ? 'border-[#84352b] bg-[#b82721] text-[#fff7e9]'
                           : 'border-white/15 bg-white/[0.06] text-zinc-200'
                       }`}
                     >
@@ -363,7 +363,7 @@ export const MobileFullPlayer: React.FC<MobileFullPlayerProps> = ({
                     aria-label={t.player.copyLink}
                     className="inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-white/12 bg-black/40 text-zinc-200 cursor-pointer"
                   >
-                    {copied ? <Check className="h-5 w-5 text-[#B9FF38]" /> : <Share2 className="h-5 w-5" />}
+                    {copied ? <Check className="h-5 w-5 text-[#cab38b]" /> : <Share2 className="h-5 w-5" />}
                   </button>
                 </div>
               </div>
@@ -393,7 +393,7 @@ export const MobileFullPlayer: React.FC<MobileFullPlayerProps> = ({
                   aria-label={t.player.shuffle}
                   aria-pressed={isShuffle}
                   className={`inline-flex h-11 w-11 items-center justify-center rounded-xl cursor-pointer ${
-                    isShuffle ? 'text-[#B9FF38]' : 'text-zinc-400'
+                    isShuffle ? 'text-[#cab38b]' : 'text-zinc-400'
                   }`}
                 >
                   <Shuffle className="h-5 w-5" />
@@ -412,7 +412,7 @@ export const MobileFullPlayer: React.FC<MobileFullPlayerProps> = ({
                   type="button"
                   onClick={togglePlay}
                   aria-label={isPlaying ? t.player.pause : t.player.play}
-                  className="flex h-16 w-16 items-center justify-center rounded-full bg-[#B9FF38] text-[#070709] shadow-xl cursor-pointer"
+                  className="flex h-16 w-16 items-center justify-center rounded-full bg-[#b82721] text-[#fff7e9] shadow-xl cursor-pointer"
                 >
                   {isPlaying ? (
                     <Pause className="h-7 w-7 fill-current" />
@@ -441,7 +441,7 @@ export const MobileFullPlayer: React.FC<MobileFullPlayerProps> = ({
                       : t.player.repeatOff
                   }
                   className={`inline-flex h-11 w-11 items-center justify-center rounded-xl cursor-pointer ${
-                    repeatMode !== 'off' ? 'text-[#B9FF38]' : 'text-zinc-400'
+                    repeatMode !== 'off' ? 'text-[#cab38b]' : 'text-zinc-400'
                   }`}
                 >
                   {repeatMode === 'one' ? (

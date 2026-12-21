@@ -143,9 +143,9 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
     <>
       {/* Quick Preview Popover */}
       {previewMenuOpen && (
-        <div className="fixed bottom-20 right-20 z-[56] w-60 rounded-2xl border border-white/15 bg-[#101014]/98 p-3 shadow-2xl backdrop-blur-2xl">
+        <div className="fixed bottom-20 right-20 z-[56] w-60 rounded-2xl border border-white/15 bg-[#151111]/98 p-3 shadow-2xl backdrop-blur-2xl">
           <div className="flex items-center justify-between mb-2">
-            <span className="font-mono-tech text-[10px] font-bold uppercase text-[#B9FF38]">
+            <span className="font-mono-tech text-[10px] font-bold uppercase text-[#cab38b]">
               {t.v3.quickPreview}
             </span>
             <button
@@ -171,7 +171,7 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
                   }}
                   className={`rounded-lg py-1.5 font-mono-tech text-[11px] font-bold transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#B9FF38] text-[#070709]'
+                      ? 'bg-[#b82721] text-[#fff7e9]'
                       : 'border border-white/10 bg-white/[0.04] text-zinc-300 hover:text-white'
                   }`}
                 >
@@ -197,11 +197,11 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
 
       {/* Queue Popover (Desktop & Tablet with drag-and-drop reorder, total duration, clear) */}
       {queueOpen && (
-        <div className="fixed bottom-20 right-4 z-[55] w-80 max-h-[60vh] overflow-hidden rounded-2xl border border-white/15 bg-[#101014]/98 shadow-2xl backdrop-blur-2xl">
+        <div className="fixed bottom-20 right-4 z-[55] w-80 max-h-[60vh] overflow-hidden rounded-2xl border border-white/15 bg-[#151111]/98 shadow-2xl backdrop-blur-2xl">
           <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
             <div>
               <div className="flex items-center gap-2">
-                <ListMusic className="h-4 w-4 text-[#B9FF38]" />
+                <ListMusic className="h-4 w-4 text-[#cab38b]" />
                 <span className="font-display text-xs font-bold text-white uppercase tracking-wider">
                   {t.player.queue} ({queue.length})
                 </span>
@@ -252,7 +252,7 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
                     }}
                     onClick={() => playBeat(item, queue)}
                     className={`flex items-center justify-between gap-2 rounded-xl px-2 py-2 cursor-pointer transition-colors ${
-                      active ? 'bg-[#B9FF38]/12' : 'hover:bg-white/[0.05]'
+                      active ? 'bg-[#2c1614]' : 'hover:bg-white/[0.05]'
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
@@ -266,7 +266,7 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
                       <div className="min-w-0">
                         <p
                           className={`truncate text-xs font-semibold ${
-                            active ? 'text-[#B9FF38]' : 'text-white'
+                            active ? 'text-[#cab38b]' : 'text-white'
                           }`}
                         >
                           {item.title}
@@ -301,7 +301,7 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
       <div
         ref={barRef}
         data-sticky-player="true"
-        className="fixed bottom-0 left-0 right-0 z-50 border-t border-white/10 bg-[#08080B]/95 backdrop-blur-2xl shadow-2xl pb-safe"
+        className="fixed bottom-0 left-0 right-0 z-50 border-t border-[#55413a] bg-[#110e0e]/97 backdrop-blur-xl shadow-[0_-10px_40px_rgba(0,0,0,0.55)] pb-safe"
       >
         {/* Touch-friendly mobile scrubber bar */}
         <div
@@ -316,22 +316,22 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
               seekTo((e.clientX - rect.left) / rect.width);
             }
           }}
-          className="relative h-1.5 w-full cursor-pointer bg-white/10 md:hidden"
+          className="relative h-1.5 w-full cursor-pointer bg-[#493d37] md:hidden"
         >
           <div
-            className="h-full bg-[#B9FF38] transition-[width] duration-100"
+            className="h-full bg-[#e44337] transition-[width] duration-100"
             style={{ width: `${Math.round(progress * 1000) / 10}%` }}
           />
         </div>
 
-        <div className="mx-auto flex max-w-7xl items-center gap-2 sm:gap-3 px-3 sm:px-6 lg:px-8 py-2">
+        <div className="mx-auto flex w-[min(94%,1420px)] sm:w-[min(88%,1420px)] items-center gap-2 sm:gap-3.5 py-2.5">
           {/* Track Meta */}
           <div className="flex min-w-0 items-center gap-2.5 flex-1 md:flex-none md:w-52 lg:w-60">
             <button
               type="button"
               onClick={() => setFullscreenOpen(true)}
               aria-label={t.player.expand}
-              className="relative h-10 w-10 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-zinc-900 cursor-pointer group"
+              className="relative h-11 w-11 shrink-0 overflow-hidden rounded-[3px] border border-[#413630] bg-[#1a1615] cursor-pointer group"
             >
               <img
                 src={currentBeat.coverUrl}
@@ -339,7 +339,7 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
                 className="h-full w-full object-cover"
               />
               <span className="md:hidden absolute inset-0 flex items-center justify-center bg-black/35">
-                <ChevronUp className="h-4 w-4 text-white" />
+                <ChevronUp className="h-4 w-4 text-[#f2eade]" />
               </span>
             </button>
 
@@ -356,7 +356,7 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
                       onOpenBeatPage(currentBeat);
                     }
                   }}
-                  className="font-display truncate text-sm font-bold text-white hover:text-[#B9FF38] transition-colors"
+                  className="truncate text-sm font-bold text-[#f2eade] hover:text-[#f35b4f] transition-colors"
                 >
                   {currentBeat.title}
                 </a>
@@ -365,19 +365,19 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
                   onClick={handleFavorite}
                   aria-label={liked ? t.catalog.removeFromFavorites : t.catalog.addToFavorites}
                   aria-pressed={liked}
-                  className={`hidden sm:inline-flex shrink-0 p-1 rounded-md transition-colors cursor-pointer ${
-                    liked ? 'text-rose-400' : 'text-zinc-500 hover:text-white'
+                  className={`hidden sm:inline-flex shrink-0 p-1 rounded-[3px] transition-colors cursor-pointer ${
+                    liked ? 'text-[#ef5145]' : 'text-[#afa79d] hover:text-[#ef5145]'
                   }`}
                 >
-                  <Heart className={`h-3.5 w-3.5 ${liked ? 'fill-rose-400' : ''}`} />
+                  <Heart className={`h-3.5 w-3.5 ${liked ? 'fill-[#ef5145]' : ''}`} />
                 </button>
               </div>
-              <p className="font-mono-tech truncate text-[11px] text-zinc-400">
+              <p className="font-mono-tech truncate text-[11px] text-[#afa79d]">
                 <span className="md:hidden">
                   {formatDuration(currentTime)} / {formatDuration(duration || currentBeat.duration)}
                 </span>
                 <span className="hidden md:inline">
-                  {currentBeat.bpm} BPM • {currentBeat.musicalKey}
+                  {currentBeat.bpm} BPM · {currentBeat.musicalKey}
                 </span>
               </p>
             </div>
@@ -391,10 +391,10 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
               aria-label={t.player.shuffle}
               aria-pressed={isShuffle}
               title={t.player.shuffle}
-              className={`hidden lg:inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors cursor-pointer ${
+              className={`hidden lg:inline-flex h-8 w-8 items-center justify-center rounded-[4px] transition-colors cursor-pointer ${
                 isShuffle
-                  ? 'bg-[#B9FF38]/15 text-[#B9FF38]'
-                  : 'text-zinc-400 hover:bg-white/5 hover:text-white'
+                  ? 'bg-[#461c19] text-[#f35b4f]'
+                  : 'text-[#afa79d] hover:bg-white/5 hover:text-[#f2eade]'
               }`}
             >
               <Shuffle className="h-3.5 w-3.5" />
@@ -404,7 +404,7 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
               type="button"
               onClick={prev}
               aria-label={t.player.prev}
-              className="hidden sm:inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/5 hover:text-white cursor-pointer"
+              className="hidden sm:inline-flex h-8 w-8 items-center justify-center rounded-[4px] text-[#d9cfc5] hover:bg-white/5 hover:text-[#e44337] cursor-pointer"
             >
               <SkipBack className="h-4 w-4" />
             </button>
@@ -413,7 +413,7 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
               type="button"
               onClick={togglePlay}
               aria-label={isPlaying ? t.player.pause : t.player.play}
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-[#B9FF38] text-[#070709] shadow-md transition-transform hover:scale-105 cursor-pointer"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-[#f3e7d2] text-[#110d0b] shadow-md transition-colors hover:bg-[#ffbcab] cursor-pointer"
             >
               {isPlaying ? (
                 <Pause className="h-4 w-4 fill-current" />
@@ -426,7 +426,7 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
               type="button"
               onClick={next}
               aria-label={t.player.next}
-              className="inline-flex h-9 w-9 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-zinc-300 hover:bg-white/5 hover:text-white cursor-pointer"
+              className="inline-flex h-9 w-9 sm:h-8 sm:w-8 items-center justify-center rounded-[4px] text-[#d9cfc5] hover:bg-white/5 hover:text-[#e44337] cursor-pointer"
             >
               <SkipForward className="h-4 w-4" />
             </button>
@@ -436,10 +436,10 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
               onClick={cycleRepeatMode}
               aria-label={repeatTitle}
               title={repeatTitle}
-              className={`hidden md:inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors cursor-pointer ${
+              className={`hidden md:inline-flex h-8 w-8 items-center justify-center rounded-[4px] transition-colors cursor-pointer ${
                 repeatMode !== 'off'
-                  ? 'bg-[#B9FF38]/15 text-[#B9FF38]'
-                  : 'text-zinc-400 hover:bg-white/5 hover:text-white'
+                  ? 'bg-[#461c19] text-[#f35b4f]'
+                  : 'text-[#afa79d] hover:bg-white/5 hover:text-[#f2eade]'
               }`}
             >
               {repeatMode === 'one' ? (
@@ -454,9 +454,9 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
                 type="button"
                 onClick={() => playFromDrop(currentBeat)}
                 title={`${t.v3.skipToDrop} (${formatDuration(dropTime)})`}
-                className="hidden xl:inline-flex h-8 items-center gap-1 rounded-lg border border-[#B9FF38]/30 bg-[#B9FF38]/10 px-2 font-mono-tech text-[10px] font-bold text-[#B9FF38] hover:bg-[#B9FF38]/20 cursor-pointer"
+                className="hidden xl:inline-flex h-8 items-center gap-1 rounded-[4px] border border-[#6e3a32] bg-[#271311] px-2 font-mono-tech text-[10px] font-bold text-[#cab38b] hover:border-[#e44337] hover:text-[#fff7e9] cursor-pointer"
               >
-                <Zap className="h-3 w-3" />
+                <Zap className="h-3 w-3 text-[#e44337]" />
                 <span>{t.v3.dropMarker}</span>
               </button>
             )}
@@ -464,7 +464,7 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
 
           {/* Center Waveform Scrubber (md+) */}
           <div className="hidden flex-1 items-center gap-3 md:flex">
-            <span className="font-mono-tech w-10 text-right text-[11px] text-zinc-400">
+            <span className="font-mono-tech w-10 text-right text-[11px] text-[#cabfb6]">
               {formatDuration(currentTime)}
             </span>
             <div className="flex-1">
@@ -473,7 +473,7 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
                 progress={progress}
                 isActive={true}
                 height={30}
-                barWidth={2.5}
+                barWidth={2}
                 barGap={2}
                 dropTime={dropTime}
                 markers={currentBeat.markers}
@@ -481,7 +481,7 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
                 onSeek={seekTo}
               />
             </div>
-            <span className="font-mono-tech w-10 text-[11px] text-zinc-400">
+            <span className="font-mono-tech w-10 text-[11px] text-[#cabfb6]">
               {formatDuration(duration || currentBeat.duration)}
             </span>
           </div>
@@ -493,10 +493,10 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
               onClick={() => setPreviewMenuOpen((o) => !o)}
               title={t.v3.quickPreview}
               aria-label={t.v3.quickPreview}
-              className={`hidden md:inline-flex h-8 items-center gap-1 rounded-lg px-2 font-mono-tech text-[10px] font-bold transition-colors cursor-pointer ${
+              className={`hidden md:inline-flex h-8 items-center gap-1 rounded-[4px] px-2 font-mono-tech text-[10px] font-bold transition-colors cursor-pointer ${
                 quickPreviewActive
-                  ? 'border border-[#B9FF38]/40 bg-[#B9FF38]/15 text-[#B9FF38]'
-                  : 'text-zinc-400 hover:bg-white/5 hover:text-white'
+                  ? 'border border-[#c94c3e] bg-[#2c1614] text-[#f2eade]'
+                  : 'text-[#afa79d] hover:bg-white/5 hover:text-[#f2eade]'
               }`}
             >
               <Timer className="h-3.5 w-3.5" />
@@ -508,7 +508,7 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
               onClick={() => setFullscreenOpen(true)}
               title={t.player.expand}
               aria-label={t.player.expand}
-              className="hidden md:inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/5 hover:text-white cursor-pointer"
+              className="hidden md:inline-flex h-8 w-8 items-center justify-center rounded-[4px] text-[#afa79d] hover:bg-white/5 hover:text-[#f2eade] cursor-pointer"
             >
               <Maximize2 className="h-3.5 w-3.5" />
             </button>
@@ -518,10 +518,10 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
               onClick={handleCopyLink}
               title={t.player.copyLink}
               aria-label={t.player.copyLink}
-              className="hidden xl:inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/5 hover:text-white cursor-pointer"
+              className="hidden xl:inline-flex h-8 w-8 items-center justify-center rounded-[4px] text-[#afa79d] hover:bg-white/5 hover:text-[#f2eade] cursor-pointer"
             >
               {copied ? (
-                <Check className="h-3.5 w-3.5 text-[#B9FF38]" />
+                <Check className="h-3.5 w-3.5 text-[#cab38b]" />
               ) : (
                 <Share2 className="h-3.5 w-3.5" />
               )}
@@ -532,10 +532,10 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
               onClick={() => setQueueOpen(!queueOpen)}
               title={t.player.queue}
               aria-label={t.player.queue}
-              className={`hidden md:inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors cursor-pointer ${
+              className={`hidden md:inline-flex h-8 w-8 items-center justify-center rounded-[4px] transition-colors cursor-pointer ${
                 queueOpen
-                  ? 'bg-[#B9FF38]/15 text-[#B9FF38]'
-                  : 'text-zinc-400 hover:bg-white/5 hover:text-white'
+                  ? 'bg-[#461c19] text-[#f35b4f]'
+                  : 'text-[#afa79d] hover:bg-white/5 hover:text-[#f2eade]'
               }`}
             >
               <ListMusic className="h-4 w-4" />
@@ -548,7 +548,7 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
                 onClick={toggleMute}
                 aria-label={isMuted ? t.player.unmute : t.player.mute}
                 aria-pressed={isMuted}
-                className="text-zinc-400 hover:text-white cursor-pointer"
+                className="text-[#afa79d] hover:text-[#e44337] cursor-pointer"
               >
                 {volumePercent === 0 ? (
                   <VolumeX className="h-4 w-4" />
@@ -569,11 +569,12 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
                 aria-valuetext={`${volumePercent}%`}
                 onChange={(e) => setVolume(Number(e.target.value) / 100)}
                 aria-label={t.player.volume}
-                className="w-20 accent-[#B9FF38] cursor-pointer"
+                style={{ '--pos': `${volumePercent}%` } as React.CSSProperties}
+                className="night-range w-20 cursor-pointer"
               />
               <span
                 data-testid="player-volume-percent"
-                className="font-mono-tech w-8 text-[10px] text-zinc-400 tabular-nums"
+                className="font-mono-tech w-8 text-[10px] text-[#afa79d] tabular-nums"
               >
                 {volumePercent}%
               </span>
@@ -583,9 +584,9 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
               type="button"
               disabled={currentBeat.status === 'sold'}
               onClick={() => onOpenLicenseModal(currentBeat)}
-              className="btn-accent inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-bold disabled:opacity-40 cursor-pointer whitespace-nowrap"
+              className="btn-night-price inline-flex h-9 items-center gap-1.5 rounded-[4px] px-3 text-xs font-semibold disabled:opacity-40 cursor-pointer whitespace-nowrap"
             >
-              <ShoppingBag className="h-3.5 w-3.5" />
+              <ShoppingBag className="h-3.5 w-3.5 text-[#ff7768]" />
               <span>
                 {currentBeat.status === 'sold'
                   ? t.catalog.sold

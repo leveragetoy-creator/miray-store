@@ -148,8 +148,8 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
                     onClick={() => setActiveTab(tab.id)}
                     className={`rounded-xl px-3.5 py-2 text-xs font-bold transition-all cursor-pointer ${
                       currentTab.id === tab.id
-                        ? 'bg-[#B9FF38] text-[#070709]'
-                        : 'border border-white/10 bg-[#101014] text-zinc-300 hover:border-white/25 hover:text-white'
+                        ? 'bg-[#b82721] text-[#fff7e9]'
+                        : 'border border-white/10 bg-[#151111] text-zinc-300 hover:border-white/25 hover:text-white'
                     }`}
                   >
                     {tab.label}
@@ -180,9 +180,9 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
       {/* Custom Beat Banner */}
       <section className="border-t border-white/[0.08] py-12">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col items-start justify-between gap-6 rounded-3xl border border-[#B9FF38]/20 bg-[#101014] p-6 sm:flex-row sm:items-center sm:p-8">
+          <div className="flex flex-col items-start justify-between gap-6 rounded-3xl border border-[#84352b] bg-[#151111] p-6 sm:flex-row sm:items-center sm:p-8">
             <div className="space-y-2 max-w-2xl">
-              <span className="inline-flex items-center gap-1.5 font-mono-tech text-[11px] font-semibold tracking-[0.2em] text-[#B9FF38] uppercase">
+              <span className="inline-flex items-center gap-1.5 font-mono-tech text-[11px] font-semibold tracking-[0.2em] text-[#cab38b] uppercase">
                 <Sliders className="h-3.5 w-3.5" /> {t.sections.customBannerSub}
               </span>
               <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">
@@ -206,7 +206,7 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-center">
             <div className="lg:col-span-7 space-y-3">
-              <span className="font-mono-tech text-[11px] tracking-[0.2em] text-[#B9FF38] uppercase">
+              <span className="font-mono-tech text-[11px] tracking-[0.2em] text-[#cab38b] uppercase">
                 {t.sections.aboutSub}
               </span>
               <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">
@@ -223,11 +223,11 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
             </div>
 
             <div className="lg:col-span-5 grid grid-cols-2 gap-3">
-              <div className="rounded-2xl border border-white/[0.08] bg-[#101014] p-4">
-                <p className="font-mono-tech text-2xl font-bold text-[#B9FF38]">{activeBeats.length}</p>
+              <div className="rounded-2xl border border-white/[0.08] bg-[#151111] p-4">
+                <p className="font-mono-tech text-2xl font-bold text-[#cab38b]">{activeBeats.length}</p>
                 <p className="mt-1 text-xs text-zinc-400">{t.sections.aboutStatBeats}</p>
               </div>
-              <div className="rounded-2xl border border-white/[0.08] bg-[#101014] p-4">
+              <div className="rounded-2xl border border-white/[0.08] bg-[#151111] p-4">
                 <p className="font-mono-tech text-2xl font-bold text-white">24-bit</p>
                 <p className="mt-1 text-xs text-zinc-400">{t.sections.aboutStatQuality}</p>
               </div>
@@ -240,7 +240,7 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
       {placements.length > 0 && (
         <section id="placements" className="border-t border-white/[0.08] py-12">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <span className="font-mono-tech text-[11px] tracking-[0.2em] text-[#B9FF38] uppercase">
+            <span className="font-mono-tech text-[11px] tracking-[0.2em] text-[#cab38b] uppercase">
               {t.sections.placementsSub}
             </span>
             <h2 className="font-display mt-1 text-2xl sm:text-3xl font-bold text-white mb-6">
@@ -253,17 +253,17 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
                   href={item.url || '#'}
                   target={item.url ? '_blank' : undefined}
                   rel={item.url ? 'noreferrer' : undefined}
-                  className="group flex items-center gap-3.5 rounded-2xl border border-white/[0.08] bg-[#101014] p-4 hover:border-[#B9FF38]/35 transition-all"
+                  className="group flex items-center gap-3.5 rounded-2xl border border-white/[0.08] bg-[#151111] p-4 hover:border-[#cab38b] transition-all"
                 >
                   <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-black/50 overflow-hidden">
                     {item.coverUrl ? (
                       <img src={item.coverUrl} alt={item.trackTitle} className="h-full w-full object-cover" />
                     ) : (
-                      <Disc3 className="h-5 w-5 text-[#B9FF38]" />
+                      <Disc3 className="h-5 w-5 text-[#cab38b]" />
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="font-display truncate text-sm font-bold text-white group-hover:text-[#B9FF38]">
+                    <p className="font-display truncate text-sm font-bold text-white group-hover:text-[#f35b4f]">
                       {item.trackTitle}
                     </p>
                     <p className="truncate text-xs text-zinc-400">
@@ -282,7 +282,7 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
       <section id="faq" className="border-t border-white/[0.08] py-12">
         <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
           <div className="mb-6">
-            <span className="font-mono-tech text-[11px] tracking-[0.2em] text-[#B9FF38] uppercase">
+            <span className="font-mono-tech text-[11px] tracking-[0.2em] text-[#cab38b] uppercase">
               {t.sections.faqSub}
             </span>
             <h2 className="font-display mt-1 text-2xl sm:text-3xl font-bold text-white">
@@ -297,7 +297,7 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
                 <div
                   key={idx}
                   className={`rounded-2xl border transition-colors ${
-                    open ? 'border-[#B9FF38]/30 bg-[#121318]' : 'border-white/[0.08] bg-[#101014]'
+                    open ? 'border-[#84352b] bg-[#121318]' : 'border-white/[0.08] bg-[#151111]'
                   }`}
                 >
                   <button
@@ -308,7 +308,7 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
                     <span className="font-display text-sm font-semibold text-white">{item.q}</span>
                     <ChevronDown
                       className={`h-4 w-4 shrink-0 text-zinc-400 transition-transform duration-200 ${
-                        open ? 'rotate-180 text-[#B9FF38]' : ''
+                        open ? 'rotate-180 text-[#cab38b]' : ''
                       }`}
                     />
                   </button>
@@ -324,7 +324,7 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
           <div className="mt-4 text-center">
             <a
               href="/my-orders"
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#B9FF38] hover:underline underline-offset-4"
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#cab38b] hover:underline underline-offset-4"
             >
               {lang === 'ru'
                 ? 'Потеряли письмо или ссылку на заказ? Восстановить покупку →'
@@ -337,7 +337,7 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
       {/* Public Direct Contacts (No Login Wall!) */}
       <section id="contact" className="border-t border-white/[0.08] py-12">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="rounded-3xl border border-white/10 bg-[#101014] p-6 sm:p-8 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="rounded-3xl border border-white/10 bg-[#151111] p-6 sm:p-8 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="font-display text-2xl font-bold text-white">
                 {t.sections.contactTitle}
@@ -400,17 +400,14 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
       </section>
 
       {/* Full Footer */}
-      <footer className="border-t border-white/[0.08] bg-[#070709] py-10">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <footer className="border-t border-[#312b29] bg-[#0b0a0a] py-10">
+        <div className="mx-auto w-[min(92%,1420px)] sm:w-[min(88%,1420px)]">
           <div className="grid grid-cols-1 gap-8 md:grid-cols-4">
             <div className="md:col-span-2 space-y-3">
               <div className="inline-flex items-center gap-2.5">
-                <MirayLogo size={32} />
-                <span className="font-display text-sm font-bold tracking-tight text-white">
-                  {settings.storeName}
-                </span>
+                <MirayLogo size={34} withWordmark />
               </div>
-              <p className="max-w-sm text-xs leading-relaxed text-zinc-500">
+              <p className="max-w-sm text-xs leading-relaxed text-[#afa79d]">
                 {settings.tagline}
               </p>
             </div>
@@ -466,7 +463,7 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
                       <button
                         type="button"
                         onClick={() => setPreviewLicense(key)}
-                        className="inline-flex items-center gap-1.5 hover:text-[#B9FF38] cursor-pointer"
+                        className="inline-flex items-center gap-1.5 hover:text-[#f35b4f] cursor-pointer"
                       >
                         <FileText className="h-3 w-3" />
                         <span>

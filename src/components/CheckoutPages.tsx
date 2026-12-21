@@ -95,7 +95,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ mode, onNavigate }) 
   if (mode === 'sandbox') {
     return (
       <div className="mx-auto max-w-xl px-4 py-12 sm:py-16">
-        <div className="rounded-3xl border border-amber-400/35 bg-[#101014] p-6 sm:p-8 shadow-2xl space-y-5">
+        <div className="rounded-3xl border border-amber-400/35 bg-[#151111] p-6 sm:p-8 shadow-2xl space-y-5">
           <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/35 bg-amber-500/10 px-3 py-1 font-mono-tech text-[10px] font-bold uppercase text-amber-300">
             <CreditCard className="h-3.5 w-3.5" />
             <span>{t.checkout.sandboxBanner}</span>
@@ -109,7 +109,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ mode, onNavigate }) 
                 <h1 className="font-display text-2xl font-bold text-white">
                   {t.checkout.orderCodeLabel} #{order.orderCode}
                 </h1>
-                <p className="mt-1 font-mono-tech text-lg font-bold text-[#B9FF38]">
+                <p className="mt-1 font-mono-tech text-lg font-bold text-[#cab38b]">
                   {formatMoney(order.total)}
                 </p>
               </div>
@@ -171,7 +171,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ mode, onNavigate }) 
   if (mode === 'cancel') {
     return (
       <div className="mx-auto max-w-lg px-4 py-16 text-center">
-        <div className="rounded-3xl border border-white/10 bg-[#101014] p-8 shadow-2xl">
+        <div className="rounded-3xl border border-white/10 bg-[#151111] p-8 shadow-2xl">
           <XCircle className="mx-auto h-12 w-12 text-rose-400" />
           <h1 className="font-display mt-4 text-2xl font-bold text-white">
             {t.checkout.cancelTitle}
@@ -212,7 +212,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ mode, onNavigate }) 
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-12 sm:py-16">
-      <div className="rounded-3xl border border-white/12 bg-[#101014] p-6 sm:p-8 shadow-2xl space-y-5">
+      <div className="rounded-3xl border border-white/12 bg-[#151111] p-6 sm:p-8 shadow-2xl space-y-5">
         {loading ? (
           <p className="py-10 text-center text-sm text-zinc-400">{t.account.loading}</p>
         ) : error ? (
@@ -231,12 +231,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ mode, onNavigate }) 
           <>
             <div className="flex items-start gap-3.5">
               {isPaid ? (
-                <CheckCircle2 className="h-9 w-9 shrink-0 text-[#B9FF38]" />
+                <CheckCircle2 className="h-9 w-9 shrink-0 text-[#cab38b]" />
               ) : (
                 <Clock className="h-9 w-9 shrink-0 text-amber-400" />
               )}
               <div>
-                <span className="font-mono-tech text-[11px] uppercase text-[#B9FF38]">
+                <span className="font-mono-tech text-[11px] uppercase text-[#cab38b]">
                   {t.checkout.orderCodeLabel} #{order.orderCode} • {order.status}
                 </span>
                 <h1 className="font-display mt-1 text-2xl font-bold text-white">
@@ -269,7 +269,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ mode, onNavigate }) 
                       <p className="font-display text-sm font-bold text-white">{it.beatTitle}</p>
                       <p className="text-xs text-zinc-400">{it.licenseName}</p>
                     </div>
-                    <span className="font-mono-tech text-xs font-bold text-[#B9FF38]">
+                    <span className="font-mono-tech text-xs font-bold text-[#cab38b]">
                       {it.isFreeBogo ? 'FREE' : formatMoney(it.price)}
                     </span>
                   </div>
@@ -280,7 +280,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ mode, onNavigate }) 
                         href={getOrderContractPdfUrl(order.id, idx, false, guestToken)}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#B9FF38]/35 bg-[#B9FF38]/12 px-3 py-2 text-xs font-bold text-[#B9FF38] hover:bg-[#B9FF38]/20"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#84352b] bg-[#2c1614] px-3 py-2 text-xs font-bold text-[#cab38b] hover:bg-[#2c1614]"
                       >
                         <FileText className="h-3.5 w-3.5" /> {t.cart.downloadContract}
                       </a>

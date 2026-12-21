@@ -58,7 +58,7 @@ export const TYPE_BEAT_PRESETS: TypeBeatCollectionPreset[] = [
     title: 'Che Type Beats',
     descriptionEn: 'Distorted rage synths, glitchy leads, and high-energy underground 808s inspired by the Che wave.',
     descriptionRu: 'Искажённые рейдж-синты, глитчевые лиды и плотные андеграунд 808 в стиле новой волны Che.',
-    accentHue: '#B9FF38',
+    accentHue: '#e44337',
     aliases: ['che', 'che type', 'che type beat'],
   },
   {
@@ -103,7 +103,7 @@ export const TYPE_BEAT_PRESETS: TypeBeatCollectionPreset[] = [
     title: 'OsamaSon Type Beats',
     descriptionEn: 'Raw underground distortion, abrasive hi-hat rolls, and relentless energy.',
     descriptionRu: 'Сырой андеграундный перегруз, жёсткие хай-хэты и неудержимая энергия.',
-    accentHue: '#B9FF38',
+    accentHue: '#e44337',
     aliases: ['osamason', 'osama son', 'osamason type beat'],
   },
 ];
@@ -346,7 +346,7 @@ export function buildTypeBeatCollections(beats: Beat[]): ComputedTypeBeatCollect
       descriptionRu:
         preset?.descriptionRu ||
         `Оригинальные биты MIRAY в эстетике ${entry.artistName}. Независимый продакшн без официальной аффилиации.`,
-      accentHue: preset?.accentHue || '#B9FF38',
+      accentHue: preset?.accentHue || '#e44337',
       beats: entry.beats,
       beatCount: entry.beats.length,
     });

@@ -40,14 +40,14 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
   };
 
   return (
-    <section id="licenses" className="border-t border-white/[0.08] py-14 sm:py-16">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+    <section id="licenses" className="border-t border-[#312b29] py-14 sm:py-16">
+      <div className="mx-auto w-[min(92%,1420px)] sm:w-[min(88%,1420px)]">
         <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <span className="font-mono-tech text-[11px] tracking-[0.2em] text-[#B9FF38] uppercase">
+            <span className="font-mono-tech text-[11px] tracking-[0.2em] text-[#cab38b] uppercase">
               {t.licensing.eyebrow}
             </span>
-            <h2 className="font-display mt-1 text-2xl sm:text-3xl font-bold text-white">
+            <h2 className="font-poster mt-1 text-3xl sm:text-4xl text-[#f2eade]">
               {t.licensing.title}
             </h2>
           </div>
@@ -55,7 +55,7 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
           <button
             type="button"
             onClick={() => setShowCompare((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#101014] px-4 py-2 text-xs font-semibold text-zinc-200 hover:border-white/25 hover:text-white cursor-pointer"
+            className="btn-night-outline inline-flex items-center gap-1.5 rounded-[4px] px-4 py-2 text-xs font-semibold cursor-pointer"
           >
             <span>{showCompare ? t.licensing.hideCompare : t.licensing.compareToggle}</span>
             {showCompare ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
@@ -71,10 +71,10 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
                 key={tier.key}
                 className={`relative flex flex-col justify-between rounded-3xl border p-6 transition-all ${
                   isSelectedGlobal
-                    ? 'border-[#B9FF38] bg-[#141712]'
+                    ? 'border-[#84352b] bg-[#241312]'
                     : tier.popular
-                    ? 'border-[#B9FF38]/40 bg-[#131418]'
-                    : 'border-white/[0.08] bg-[#101014]'
+                    ? 'border-[#84352b] bg-[#1a1615]'
+                    : 'border-white/[0.08] bg-[#151111]'
                 }`}
               >
                 <div>
@@ -82,7 +82,7 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
                     <span
                       className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
                         isSelectedGlobal || tier.popular
-                          ? 'bg-[#B9FF38] text-[#070709]'
+                          ? 'bg-[#b82721] text-[#fff7e9]'
                           : 'bg-white/[0.06] text-zinc-400'
                       }`}
                     >
@@ -109,7 +109,7 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
                       <li key={idx} className="flex items-start gap-2">
                         <Check
                           className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
-                            tier.popular || isSelectedGlobal ? 'text-[#B9FF38]' : 'text-zinc-400'
+                            tier.popular || isSelectedGlobal ? 'text-[#cab38b]' : 'text-zinc-400'
                           }`}
                         />
                         <span>{feat}</span>
@@ -146,7 +146,7 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
 
         {/* Comparison Table */}
         {showCompare && (
-          <div className="mt-6 overflow-x-auto rounded-2xl border border-white/10 bg-[#101014]">
+          <div className="mt-6 overflow-x-auto rounded-2xl border border-white/10 bg-[#151111]">
             <table className="w-full min-w-[600px] text-left text-xs">
               <thead>
                 <tr className="border-b border-white/10 bg-black/40 text-zinc-400 font-mono-tech uppercase text-[10px]">
@@ -162,7 +162,7 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
                 <tr>
                   <td className="px-4 py-3 font-medium text-zinc-400">{t.licensing.comparePrice}</td>
                   {leaseTiers.map((tier) => (
-                    <td key={tier.key} className="px-4 py-3 font-mono-tech font-bold text-[#B9FF38]">
+                    <td key={tier.key} className="px-4 py-3 font-mono-tech font-bold text-[#cab38b]">
                       {formatMoney(tier.price ?? 0)}
                     </td>
                   ))}
@@ -184,7 +184,7 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
                   {leaseTiers.map((tier) => (
                     <td key={tier.key} className="px-4 py-3">
                       {tier.key === 'stems' || tier.key === 'unlimited' ? (
-                        <span className="text-[#B9FF38]">{t.licensing.included}</span>
+                        <span className="text-[#cab38b]">{t.licensing.included}</span>
                       ) : (
                         <span className="text-zinc-500">—</span>
                       )}
@@ -210,9 +210,9 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
 
         {/* Exclusive 1-of-1 Ownership Banner */}
         {exclusiveTier && (
-          <div className="mt-6 flex flex-col items-start justify-between gap-6 rounded-3xl border border-white/12 bg-[#101014] p-6 sm:flex-row sm:items-center sm:p-8">
+          <div className="mt-6 flex flex-col items-start justify-between gap-6 rounded-3xl border border-white/12 bg-[#151111] p-6 sm:flex-row sm:items-center sm:p-8">
             <div className="space-y-2">
-              <div className="inline-flex items-center gap-2 font-mono-tech text-[11px] font-semibold tracking-[0.2em] text-[#B9FF38] uppercase">
+              <div className="inline-flex items-center gap-2 font-mono-tech text-[11px] font-semibold tracking-[0.2em] text-[#cab38b] uppercase">
                 <Crown className="h-3.5 w-3.5" />
                 <span>{t.licensing.exclusiveEyebrow}</span>
               </div>

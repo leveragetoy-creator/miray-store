@@ -134,12 +134,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           aria-modal="true"
           aria-label={t.nav.myAccount}
           onClick={(e) => e.stopPropagation()}
-          className="relative flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-white/12 bg-[#101014] shadow-2xl"
+          className="relative flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-white/12 bg-[#151111] shadow-2xl"
         >
           {/* Top Bar */}
           <div className="flex items-center justify-between border-b border-white/10 px-5 py-4 shrink-0">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#B9FF38]/25 bg-[#B9FF38]/10 text-[#B9FF38]">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#84352b] bg-[#2c1614] text-[#cab38b]">
                 <UserIcon className="h-5 w-5" />
               </div>
               <div className="min-w-0">
@@ -191,7 +191,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     onClick={() => setSection(item.id)}
                     className={`inline-flex items-center justify-between gap-2 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold transition-all cursor-pointer ${
                       active
-                        ? 'bg-[#B9FF38] text-[#070709]'
+                        ? 'bg-[#b82721] text-[#fff7e9]'
                         : 'text-zinc-400 hover:bg-white/[0.06] hover:text-white'
                     }`}
                   >
@@ -202,7 +202,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     {typeof item.count === 'number' && item.count > 0 && (
                       <span
                         className={`rounded-full px-1.5 py-0.5 font-mono-tech text-[10px] ${
-                          active ? 'bg-black/20 text-[#070709]' : 'bg-white/10 text-zinc-300'
+                          active ? 'bg-black/20 text-[#fff7e9]' : 'bg-white/10 text-zinc-300'
                         }`}
                       >
                         {item.count}
@@ -238,7 +238,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     </div>
                     <div className="rounded-2xl border border-white/10 bg-black/35 p-3.5">
                       <p className="text-[11px] text-zinc-400">{t.account.downloads}</p>
-                      <p className="font-mono-tech mt-1 text-2xl font-bold text-[#B9FF38]">{unlockedOrders.length}</p>
+                      <p className="font-mono-tech mt-1 text-2xl font-bold text-[#cab38b]">{unlockedOrders.length}</p>
                     </div>
                     <div className="rounded-2xl border border-white/10 bg-black/35 p-3.5">
                       <p className="text-[11px] text-zinc-400">{t.account.favorites}</p>
@@ -276,7 +276,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                           <span
                             className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${
                               order.status === 'paid' || order.status === 'delivered'
-                                ? 'border-[#B9FF38]/35 bg-[#B9FF38]/15 text-[#B9FF38]'
+                                ? 'border-[#84352b] bg-[#2c1614] text-[#cab38b]'
                                 : 'border-white/15 bg-white/5 text-zinc-300'
                             }`}
                           >
@@ -295,7 +295,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         </div>
                         <div className="mt-3 flex justify-between border-t border-white/10 pt-2 font-mono-tech font-bold text-white">
                           <span>{t.cart.total}</span>
-                          <span className="text-[#B9FF38]">{formatMoney(order.total)}</span>
+                          <span className="text-[#cab38b]">{formatMoney(order.total)}</span>
                         </div>
                       </div>
                     ))}
@@ -311,9 +311,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   <div className="space-y-3">
                     {unlockedOrders.map((order) => (
                       <div key={order.id} className="rounded-2xl border border-white/10 bg-black/35 p-4 text-xs space-y-2.5">
-                        <span className="font-mono-tech font-bold text-[#B9FF38]">#{order.orderCode}</span>
+                        <span className="font-mono-tech font-bold text-[#cab38b]">#{order.orderCode}</span>
                         {order.items.map((it, idx) => (
-                          <div key={idx} className="rounded-xl border border-white/10 bg-[#141418] p-3">
+                          <div key={idx} className="rounded-xl border border-white/10 bg-[#181413] p-3">
                             <p className="font-semibold text-white">{it.beatTitle}</p>
                             <p className="text-[11px] text-zinc-400">{it.licenseName}</p>
                             <div className="mt-2.5 flex flex-wrap gap-2">
@@ -367,7 +367,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                               type="button"
                               onClick={() => playBeat(beat, list)}
                               aria-label={t.player.play}
-                              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-white hover:bg-[#B9FF38] hover:text-[#070709] cursor-pointer"
+                              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-white hover:bg-[#e44337] hover:text-[#fff7e9] cursor-pointer"
                             >
                               <Play className="h-3.5 w-3.5 fill-current" />
                             </button>
@@ -411,7 +411,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                             href={getOrderContractPdfUrl(order.id, idx, false)}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-[#B9FF38]/35 bg-[#B9FF38]/12 px-3 py-2 text-[11px] font-bold text-[#B9FF38] hover:bg-[#B9FF38]/20"
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-[#84352b] bg-[#2c1614] px-3 py-2 text-[11px] font-bold text-[#cab38b] hover:bg-[#2c1614]"
                           >
                             <FileText className="h-3.5 w-3.5" /> PDF
                           </a>
@@ -453,7 +453,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       required
                       value={artistName}
                       onChange={(e) => setArtistName(e.target.value)}
-                      className="w-full rounded-xl border border-white/10 bg-black/45 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#B9FF38]/45"
+                      className="w-full rounded-xl border border-white/10 bg-black/45 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#cab38b]"
                     />
                   </div>
                   <div>
@@ -490,7 +490,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 text-xs font-semibold text-zinc-200 hover:bg-white/10 cursor-pointer"
                       >
                         {copiedId ? (
-                          <Check className="h-3.5 w-3.5 text-[#B9FF38]" />
+                          <Check className="h-3.5 w-3.5 text-[#cab38b]" />
                         ) : (
                           <Copy className="h-3.5 w-3.5" />
                         )}
@@ -512,7 +512,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       value={socialHandle}
                       onChange={(e) => setSocialHandle(e.target.value)}
                       placeholder="@handle"
-                      className="w-full rounded-xl border border-white/10 bg-black/45 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#B9FF38]/45"
+                      className="w-full rounded-xl border border-white/10 bg-black/45 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#cab38b]"
                     />
                   </div>
 

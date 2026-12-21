@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Heart,
   LayoutGrid,
@@ -106,6 +106,32 @@ export const FilterBar: React.FC<FilterBarProps> = ({
 }) => {
   const { t, lang } = useLanguage();
   const [sheetOpen, setSheetOpen] = useState(false);
+  const desktopSearchRef = useRef<HTMLInputElement | null>(null);
+  const mobileSearchRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey || e.defaultPrevented) return;
+      const target = e.target as HTMLElement | null;
+      const isInput = Boolean(
+        target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable)
+      );
+      const isCtrlK = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k';
+      const isSlash = !e.metaKey && !e.ctrlKey && e.key === '/' && !isInput;
+      if (isCtrlK || isSlash) {
+        e.preventDefault();
+        const input = window.innerWidth >= 768 ? desktopSearchRef.current : mobileSearchRef.current;
+        input?.focus();
+        input?.select();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
   const [draft, setDraft] = useState<MobileFilterDraft>({
     genre: selectedGenre,
     key: selectedKey,
@@ -156,7 +182,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   );
 
   const selectClass =
-    'h-9 rounded-xl border border-white/10 bg-[#141418] px-2.5 text-xs font-medium text-zinc-200 outline-none transition-colors focus:border-[#B9FF38]/40 hover:border-white/20 cursor-pointer';
+    'h-10 rounded-[4px] border border-[#393333] bg-[#121010] px-2.5 text-xs font-medium text-[#f2eade] outline-none transition-colors focus:border-[#cab38b] hover:border-[#554a44] cursor-pointer';
 
   const span = Math.max(1, bpmBounds.max - bpmBounds.min);
   const leftPct = Math.max(0, Math.min(100, ((bpmMin - bpmBounds.min) / span) * 100));
@@ -176,7 +202,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
 
   const renderDualBpmSlider = (compact = false) => (
     <div
-      className={`flex items-center gap-2 rounded-xl border border-white/10 bg-[#141418] px-2.5 ${
+      className={`flex items-center gap-2 rounded-xl border border-white/10 bg-[#181413] px-2.5 ${
         compact ? 'h-9 min-w-[178px]' : 'py-3 flex-col items-stretch gap-2'
       }`}
     >
@@ -184,7 +210,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
         <span className="font-mono-tech text-[10px] text-zinc-400 uppercase">BPM</span>
         <span
           className={`font-mono-tech text-[11px] font-semibold ${
-            isBpmFiltered ? 'text-[#B9FF38]' : 'text-zinc-200'
+            isBpmFiltered ? 'text-[#cab38b]' : 'text-zinc-200'
           }`}
         >
           {bpmMin}–{bpmMax}
@@ -193,7 +219,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
       <div className="relative flex h-5 flex-1 items-center min-w-[82px]">
         <div className="h-1 w-full rounded-full bg-white/10" />
         <div
-          className="absolute h-1 rounded-full bg-[#B9FF38]"
+          className="absolute h-1 rounded-full bg-[#e44337]"
           style={{ left: `${leftPct}%`, right: `${100 - rightPct}%` }}
         />
         <input
@@ -229,14 +255,15 @@ export const FilterBar: React.FC<FilterBarProps> = ({
       {/* Sticky Compact Catalog Filter Bar (sits cleanly below Navbar z-40, never overlaps ModalPortal z-[120]) */}
       <div
         data-sticky-filter-bar="true"
-        className="sticky top-16 z-30 flex flex-col gap-2.5 rounded-2xl border border-white/[0.09] bg-[#101014]/92 p-2.5 sm:p-3 backdrop-blur-xl shadow-lg"
+        className="sticky top-[62px] sm:top-[72px] z-30 flex flex-col gap-2.5 rounded-[4px] border border-[#312b29] bg-[#0e0c0c]/95 p-2.5 sm:p-3 backdrop-blur-xl shadow-lg"
       >
         {/* Mobile compact bar (< md): Search / Filters / Sort / Favorites */}
         <div className="flex flex-col gap-2 md:hidden">
           <div className="flex items-center gap-1.5">
             <div className="relative flex-1 min-w-0">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#afa79d]" />
               <input
+                ref={mobileSearchRef}
                 type="text"
                 value={searchQuery}
                 onChange={(e) => onSearchChange(e.target.value)}
@@ -245,7 +272,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 }}
                 placeholder={t.hero.searchPlaceholder}
                 aria-label={t.hero.searchPlaceholder}
-                className="h-10 w-full rounded-xl border border-white/10 bg-[#141418] pl-8 pr-7 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#B9FF38]/40"
+                className="h-10 w-full rounded-[4px] border border-[#393333] bg-[#121010] pl-8 pr-7 text-xs text-[#f2eade] placeholder-[#8b8279] outline-none focus:border-[#cab38b]"
               />
               {searchQuery && (
                 <button
@@ -265,14 +292,14 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               aria-label={t.catalog.filters}
               className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-all cursor-pointer ${
                 activeFilterCount > 0
-                  ? 'border-[#B9FF38]/40 bg-[#B9FF38]/12 text-[#B9FF38]'
-                  : 'border-white/10 bg-[#141418] text-zinc-200'
+                  ? 'border-[#84352b] bg-[#2c1614] text-[#cab38b]'
+                  : 'border-white/10 bg-[#181413] text-zinc-200'
               }`}
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
               <span>{t.catalog.filters}</span>
               {activeFilterCount > 0 && (
-                <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[#B9FF38] px-1 font-mono-tech text-[10px] font-bold text-[#070709]">
+                <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[#e44337] px-1 font-mono-tech text-[10px] font-bold text-[#fff7e9]">
                   {activeFilterCount}
                 </span>
               )}
@@ -285,7 +312,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 value={sortBy}
                 onChange={(e) => onSortChange(e.target.value as SortBy)}
                 aria-label={t.catalog.sortNewest}
-                className="h-9 max-w-[130px] rounded-xl border border-white/10 bg-[#141418] px-2 text-[11px] font-medium text-zinc-200 outline-none"
+                className="h-9 max-w-[130px] rounded-xl border border-white/10 bg-[#181413] px-2 text-[11px] font-medium text-zinc-200 outline-none"
               >
                 <option value="newest">{t.catalog.sortNewest}</option>
                 <option value="popular">{t.catalog.sortPopular}</option>
@@ -301,7 +328,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 className={`inline-flex h-9 items-center gap-1 rounded-xl border px-2.5 text-xs font-semibold cursor-pointer ${
                   favoritesOnly
                     ? 'border-rose-500/45 bg-rose-500/15 text-rose-300'
-                    : 'border-white/10 bg-[#141418] text-zinc-300'
+                    : 'border-white/10 bg-[#181413] text-zinc-300'
                 }`}
               >
                 <Heart className={`h-3.5 w-3.5 ${favoritesOnly ? 'fill-rose-400 text-rose-400' : ''}`} />
@@ -320,7 +347,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                   aria-label={t.catalog.list}
                   className={`rounded-lg p-1.5 transition-all cursor-pointer ${
                     viewMode === 'list' || viewMode === 'hybrid'
-                      ? 'bg-[#B9FF38] text-[#070709]'
+                      ? 'bg-[#b82721] text-[#fff7e9]'
                       : 'text-zinc-400'
                   }`}
                 >
@@ -331,7 +358,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                   onClick={() => onViewModeChange('cards')}
                   aria-label={t.catalog.cards}
                   className={`rounded-lg p-1.5 transition-all cursor-pointer ${
-                    viewMode === 'cards' ? 'bg-[#B9FF38] text-[#070709]' : 'text-zinc-400'
+                    viewMode === 'cards' ? 'bg-[#b82721] text-[#fff7e9]' : 'text-zinc-400'
                   }`}
                 >
                   <LayoutGrid className="h-3.5 w-3.5" />
@@ -344,9 +371,10 @@ export const FilterBar: React.FC<FilterBarProps> = ({
         {/* Desktop compact sticky bar (md+) */}
         <div className="hidden md:flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
-            <div className="relative w-44 lg:w-52">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+            <div className="relative w-52 lg:w-64">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#b6aca2]" />
               <input
+                ref={desktopSearchRef}
                 type="text"
                 value={searchQuery}
                 onChange={(e) => onSearchChange(e.target.value)}
@@ -355,17 +383,21 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 }}
                 placeholder={t.hero.searchPlaceholder}
                 aria-label={t.hero.searchPlaceholder}
-                className="h-9 w-full rounded-xl border border-white/10 bg-[#141418] pl-8 pr-7 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#B9FF38]/40"
+                className="h-10 w-full rounded-[4px] border border-[#393333] bg-[#121010] pl-8 pr-8 text-xs text-[#f2eade] placeholder-[#9c948e] outline-none focus:border-[#cab38b]"
               />
-              {searchQuery && (
+              {searchQuery ? (
                 <button
                   type="button"
                   onClick={() => onSearchChange('')}
                   aria-label={t.hero.clearSearch}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white cursor-pointer"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[#afa79d] hover:text-[#f2eade] cursor-pointer"
                 >
-                  <X className="h-3 w-3" />
+                  <X className="h-3.5 w-3.5" />
                 </button>
+              ) : (
+                <kbd className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded-[3px] border border-[#4a413d] px-1.5 py-0.5 font-mono-tech text-[11px] text-[#afa79d]">
+                  /
+                </kbd>
               )}
             </div>
 
@@ -460,7 +492,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-all cursor-pointer ${
                 favoritesOnly
                   ? 'border-rose-500/45 bg-rose-500/15 text-rose-300'
-                  : 'border-white/10 bg-[#141418] text-zinc-300 hover:border-white/25 hover:text-white'
+                  : 'border-white/10 bg-[#181413] text-zinc-300 hover:border-white/25 hover:text-white'
               }`}
             >
               <Heart className={`h-3.5 w-3.5 ${favoritesOnly ? 'fill-rose-400 text-rose-400' : ''}`} />
@@ -476,7 +508,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               <button
                 type="button"
                 onClick={onPlayAll}
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#B9FF38]/30 bg-[#B9FF38]/10 px-3 text-xs font-bold text-[#B9FF38] hover:bg-[#B9FF38]/20 cursor-pointer"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#84352b] bg-[#2c1614] px-3 text-xs font-bold text-[#cab38b] hover:bg-[#2c1614] cursor-pointer"
               >
                 <Play className="h-3 w-3 fill-current" />
                 <span>{t.v3.playAllResults}</span>
@@ -495,7 +527,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 aria-label={t.catalog.hybrid}
                 className={`rounded-lg p-1.5 transition-all cursor-pointer ${
                   viewMode === 'hybrid'
-                    ? 'bg-[#B9FF38] text-[#070709]'
+                    ? 'bg-[#b82721] text-[#fff7e9]'
                     : 'text-zinc-400 hover:text-white'
                 }`}
               >
@@ -508,7 +540,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 aria-label={t.catalog.list}
                 className={`rounded-lg p-1.5 transition-all cursor-pointer ${
                   viewMode === 'list'
-                    ? 'bg-[#B9FF38] text-[#070709]'
+                    ? 'bg-[#b82721] text-[#fff7e9]'
                     : 'text-zinc-400 hover:text-white'
                 }`}
               >
@@ -521,7 +553,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 aria-label={t.catalog.cards}
                 className={`rounded-lg p-1.5 transition-all cursor-pointer ${
                   viewMode === 'cards'
-                    ? 'bg-[#B9FF38] text-[#070709]'
+                    ? 'bg-[#b82721] text-[#fff7e9]'
                     : 'text-zinc-400 hover:text-white'
                 }`}
               >
@@ -578,7 +610,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               <button
                 type="button"
                 onClick={() => onTypeBeatChange('All')}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#B9FF38]/30 bg-[#B9FF38]/12 px-2 py-0.5 text-[11px] font-semibold text-[#B9FF38] cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg border border-[#84352b] bg-[#2c1614] px-2 py-0.5 text-[11px] font-semibold text-[#cab38b] cursor-pointer"
               >
                 <span>{selectedTypeBeat} Type</span>
                 <X className="h-3 w-3" />
@@ -610,7 +642,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               <button
                 type="button"
                 onClick={onClearTag}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#B9FF38]/30 bg-[#B9FF38]/12 px-2 py-0.5 text-[11px] font-semibold text-[#B9FF38] cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-lg border border-[#84352b] bg-[#2c1614] px-2 py-0.5 text-[11px] font-semibold text-[#cab38b] cursor-pointer"
               >
                 <span>#{activeTag}</span>
                 <X className="h-3 w-3" />
@@ -649,11 +681,11 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             aria-modal="true"
             aria-label={t.catalog.filters}
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[88dvh] w-full flex-col rounded-t-3xl border-t border-white/15 bg-[#101014] shadow-2xl"
+            className="flex max-h-[88dvh] w-full flex-col rounded-t-3xl border-t border-white/15 bg-[#151111] shadow-2xl"
           >
             <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-5 py-4">
               <div className="flex items-center gap-2">
-                <SlidersHorizontal className="h-4 w-4 text-[#B9FF38]" />
+                <SlidersHorizontal className="h-4 w-4 text-[#cab38b]" />
                 <h3 className="font-display text-base font-bold text-white">{t.catalog.filters}</h3>
               </div>
               <button
@@ -766,10 +798,10 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               </div>
 
               {/* Draft BPM range controls */}
-              <div className="rounded-xl border border-white/10 bg-[#141418] p-3 space-y-2">
+              <div className="rounded-xl border border-white/10 bg-[#181413] p-3 space-y-2">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-mono-tech text-[10px] uppercase text-zinc-400">BPM</span>
-                  <span className="font-mono-tech font-bold text-[#B9FF38]">
+                  <span className="font-mono-tech font-bold text-[#cab38b]">
                     {draft.bpmMin}–{draft.bpmMax}
                   </span>
                 </div>
@@ -800,7 +832,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               </div>
             </div>
 
-            <div className="shrink-0 flex items-center gap-2.5 border-t border-white/10 bg-[#0B0B0F] px-5 pt-3 pb-safe">
+            <div className="shrink-0 flex items-center gap-2.5 border-t border-white/10 bg-[#100d0d] px-5 pt-3 pb-safe">
               {draftHasFilters && (
                 <button
                   type="button"

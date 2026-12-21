@@ -68,8 +68,8 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
     const safePeaks = peaks && peaks.length > 0 ? peaks : [0.4, 0.7, 0.5, 0.8, 0.3];
 
     const grad = ctx.createLinearGradient(0, 0, width, 0);
-    grad.addColorStop(0, '#B9FF38');
-    grad.addColorStop(1, '#D2FF78');
+    grad.addColorStop(0, '#e44337');
+    grad.addColorStop(1, '#f55548');
 
     for (let i = 0; i < barCount; i++) {
       const peakIdx = Math.min(
@@ -88,18 +88,18 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
       if (isPlayed) {
         ctx.fillStyle = grad;
       } else if (isHovered) {
-        ctx.fillStyle = 'rgba(185, 255, 56, 0.45)';
+        ctx.fillStyle = 'rgba(228, 67, 55, 0.5)';
       } else {
-        ctx.fillStyle = isActive ? 'rgba(255, 255, 255, 0.22)' : 'rgba(255, 255, 255, 0.14)';
+        ctx.fillStyle = isActive ? 'rgba(179, 146, 130, 0.52)' : 'rgba(118, 109, 105, 0.55)';
       }
 
-      const radius = Math.min(barWidth / 2, 2);
+      const radius = Math.min(barWidth / 2, 1.5);
       ctx.beginPath();
       ctx.roundRect(x, y, barWidth, barH, radius);
       ctx.fill();
     }
 
-    // Render key markers & signature green drop pin when confirmed
+    // Render key markers & warm gold/cinnabar drop pin when confirmed
     if (duration > 0) {
       const allMarkers: Array<{ time: number; isDrop: boolean }> = [];
       if (typeof dropTime === 'number' && dropTime > 0 && dropTime < duration) {
@@ -116,14 +116,14 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
       for (const mk of allMarkers) {
         const mx = Math.round((mk.time / duration) * width);
         ctx.save();
-        ctx.strokeStyle = mk.isDrop ? '#B9FF38' : 'rgba(255,255,255,0.45)';
+        ctx.strokeStyle = mk.isDrop ? '#cab38b' : 'rgba(242,234,222,0.35)';
         ctx.lineWidth = mk.isDrop ? 2 : 1;
         ctx.beginPath();
         ctx.moveTo(mx, 0);
         ctx.lineTo(mx, height);
         ctx.stroke();
         if (mk.isDrop) {
-          ctx.fillStyle = '#B9FF38';
+          ctx.fillStyle = '#e44337';
           ctx.beginPath();
           ctx.arc(mx, 4, 3, 0, Math.PI * 2);
           ctx.fill();

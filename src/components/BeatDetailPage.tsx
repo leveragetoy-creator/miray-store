@@ -76,7 +76,7 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
   if (!beat) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-24 text-center">
-        <p className="font-mono-tech text-xs text-[#B9FF38] uppercase">404</p>
+        <p className="font-mono-tech text-xs text-[#cab38b] uppercase">404</p>
         <h1 className="font-display mt-2 text-3xl font-bold text-white">{t.beatPage.notFoundTitle}</h1>
         <p className="mt-2 text-sm text-zinc-400">{t.beatPage.notFoundDesc}</p>
         <button
@@ -127,13 +127,13 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-[#101014] px-3 py-1.5 text-xs font-semibold text-zinc-300 hover:border-white/25 hover:text-white cursor-pointer"
+          className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-[#151111] px-3 py-1.5 text-xs font-semibold text-zinc-300 hover:border-white/25 hover:text-white cursor-pointer"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           <span>{t.beatPage.backToCatalog}</span>
         </button>
         {beat.typeBeat && (
-          <span className="rounded-lg border border-[#B9FF38]/25 bg-[#B9FF38]/10 px-2.5 py-1 font-mono-tech text-[10px] font-bold text-[#B9FF38] uppercase">
+          <span className="rounded-lg border border-[#84352b] bg-[#2c1614] px-2.5 py-1 font-mono-tech text-[10px] font-bold text-[#cab38b] uppercase">
             {beat.typeBeat} Type Beat
           </span>
         )}
@@ -143,7 +143,7 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
       <div className="grid grid-cols-1 gap-5 lg:gap-7 lg:grid-cols-12 items-start">
         {/* Left: Compact Cover + Meta (capped height on laptops so right-hand CTA never gets pushed below the fold) */}
         <div className="lg:col-span-4 xl:col-span-5">
-          <div className="mx-auto max-w-[340px] lg:max-w-[330px] xl:max-w-[390px] overflow-hidden rounded-3xl border border-white/10 bg-[#101014]">
+          <div className="mx-auto max-w-[340px] lg:max-w-[330px] xl:max-w-[390px] overflow-hidden rounded-3xl border border-white/10 bg-[#151111]">
             <div
               onClick={() => playBeat(beat, [beat, ...similarBeats])}
               className="relative aspect-square w-full cursor-pointer group"
@@ -156,7 +156,7 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
               <div className="absolute inset-0 flex items-center justify-center bg-black/35">
                 <span
                   className={`flex h-14 w-14 items-center justify-center rounded-full shadow-2xl transition-transform group-hover:scale-105 ${
-                    isThisPlaying ? 'bg-[#B9FF38] text-[#070709]' : 'bg-white text-zinc-950'
+                    isThisPlaying ? 'bg-[#b82721] text-[#fff7e9]' : 'bg-white text-zinc-950'
                   }`}
                 >
                   {isThisPlaying ? (
@@ -197,7 +197,7 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
         <div className="lg:col-span-8 xl:col-span-7 space-y-3.5">
           <div>
             <div className="flex flex-wrap items-center gap-2 font-mono-tech text-[11px] text-zinc-400">
-              <span className="rounded-md bg-[#B9FF38]/12 border border-[#B9FF38]/25 px-2 py-0.5 font-semibold text-[#B9FF38] uppercase">
+              <span className="rounded-md bg-[#2c1614] border border-[#84352b] px-2 py-0.5 font-semibold text-[#cab38b] uppercase">
                 {beat.genre}
               </span>
               <span>•</span>
@@ -234,13 +234,13 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
           </div>
 
           {/* Interactive Waveform Player Box */}
-          <div className="rounded-2xl border border-white/10 bg-[#101014] p-3 sm:p-3.5">
+          <div className="rounded-2xl border border-white/10 bg-[#151111] p-3 sm:p-3.5">
             <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={() => playBeat(beat, [beat, ...similarBeats])}
                 aria-label={isThisPlaying ? t.player.pause : t.player.play}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#B9FF38] text-[#070709] shadow-md hover:scale-105 transition-transform cursor-pointer"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#b82721] text-[#fff7e9] shadow-md hover:scale-105 transition-transform cursor-pointer"
               >
                 {isThisPlaying ? (
                   <Pause className="h-4 w-4 fill-current" />
@@ -273,7 +273,7 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
                   <button
                     type="button"
                     onClick={() => playFromDrop(beat, [beat, ...similarBeats])}
-                    className="inline-flex items-center gap-1 rounded-md border border-[#B9FF38]/35 bg-[#B9FF38]/12 px-2 py-0.5 text-[10px] font-bold text-[#B9FF38] hover:bg-[#B9FF38]/20 cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-md border border-[#84352b] bg-[#2c1614] px-2 py-0.5 text-[10px] font-bold text-[#cab38b] hover:bg-[#2c1614] cursor-pointer"
                   >
                     <Zap className="h-3 w-3" />
                     <span>
@@ -317,12 +317,12 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
                       onClick={() => setSelectedLicense(beat.id, key)}
                       className={`rounded-2xl border p-2.5 text-left transition-all cursor-pointer ${
                         active
-                          ? 'border-[#B9FF38] bg-[#B9FF38]/10'
-                          : 'border-white/10 bg-[#101014] hover:border-white/25'
+                          ? 'border-[#84352b] bg-[#2c1614]'
+                          : 'border-white/10 bg-[#151111] hover:border-white/25'
                       }`}
                     >
                       <p className="font-display text-xs font-bold text-white truncate">{tier.name}</p>
-                      <p className="font-mono-tech mt-0.5 text-sm font-bold text-[#B9FF38]">
+                      <p className="font-mono-tech mt-0.5 text-sm font-bold text-[#cab38b]">
                         {formatMoney(price)}
                       </p>
                       <p className="mt-0.5 text-[10px] text-zinc-400 truncate">{tier.format}</p>
@@ -360,7 +360,7 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenLicenseModal(beat)}
-                className="inline-flex h-11 items-center justify-center rounded-xl border border-white/15 bg-[#101014] px-3.5 text-xs font-semibold text-zinc-200 hover:border-white/30 hover:text-white cursor-pointer"
+                className="inline-flex h-11 items-center justify-center rounded-xl border border-white/15 bg-[#151111] px-3.5 text-xs font-semibold text-zinc-200 hover:border-white/30 hover:text-white cursor-pointer"
               >
                 {t.beatPage.detailsLink}
               </button>
@@ -370,7 +370,7 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenFreeDemo(beat)}
-                className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl border border-[#B9FF38]/30 bg-[#B9FF38]/10 px-3.5 text-xs font-semibold text-[#B9FF38] hover:bg-[#B9FF38]/20 cursor-pointer"
+                className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl border border-[#84352b] bg-[#2c1614] px-3.5 text-xs font-semibold text-[#cab38b] hover:bg-[#2c1614] cursor-pointer"
               >
                 <Download className="h-4 w-4" />
                 <span>{t.beatPage.freeDemoBtn}</span>
@@ -385,7 +385,7 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
               }}
               title={t.v3.addToQueue}
               aria-label={t.v3.addToQueue}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-[#101014] text-zinc-300 hover:border-white/25 hover:text-white cursor-pointer"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-[#151111] text-zinc-300 hover:border-white/25 hover:text-white cursor-pointer"
             >
               <ListPlus className="h-4 w-4" />
             </button>
@@ -405,7 +405,7 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
               className={`inline-flex h-11 w-11 items-center justify-center rounded-xl border transition-colors cursor-pointer ${
                 liked
                   ? 'border-rose-500/40 bg-rose-500/15 text-rose-400'
-                  : 'border-white/10 bg-[#101014] text-zinc-300 hover:border-white/25'
+                  : 'border-white/10 bg-[#151111] text-zinc-300 hover:border-white/25'
               }`}
             >
               <Heart className={`h-4 w-4 ${liked ? 'fill-rose-400' : ''}`} />
@@ -415,14 +415,14 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
               type="button"
               onClick={handleShare}
               aria-label={t.beatPage.share}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-[#101014] text-zinc-300 hover:border-white/25 hover:text-white cursor-pointer"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-[#151111] text-zinc-300 hover:border-white/25 hover:text-white cursor-pointer"
             >
-              {copied ? <Check className="h-4 w-4 text-[#B9FF38]" /> : <Share2 className="h-4 w-4" />}
+              {copied ? <Check className="h-4 w-4 text-[#cab38b]" /> : <Share2 className="h-4 w-4" />}
             </button>
           </div>
 
           {beat.description && (
-            <div className="rounded-2xl border border-white/[0.08] bg-[#101014] p-3.5">
+            <div className="rounded-2xl border border-white/[0.08] bg-[#151111] p-3.5">
               <p className="font-mono-tech text-[10px] text-zinc-500 uppercase">
                 {t.beatPage.description}
               </p>

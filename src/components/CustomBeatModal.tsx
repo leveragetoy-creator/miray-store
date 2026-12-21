@@ -147,7 +147,7 @@ export const CustomBeatModal: React.FC<CustomBeatModalProps> = ({
   };
 
   const inputClass =
-    'w-full rounded-xl border border-white/10 bg-black/45 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#B9FF38]/45';
+    'w-full rounded-xl border border-white/10 bg-black/45 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#cab38b]';
 
   return (
     <ModalPortal isOpen={isOpen} onClose={handleClose} zIndexClass="z-[120]">
@@ -160,16 +160,16 @@ export const CustomBeatModal: React.FC<CustomBeatModalProps> = ({
           aria-modal="true"
           aria-label={t.customModal.title}
           onClick={(e) => e.stopPropagation()}
-          className="relative flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl border border-white/12 bg-[#101014] shadow-2xl"
+          className="relative flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl border border-white/12 bg-[#151111] shadow-2xl"
         >
           {/* Header */}
           <div className="flex items-center justify-between border-b border-white/10 px-5 py-4 shrink-0">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#B9FF38]/25 bg-[#B9FF38]/10 text-[#B9FF38]">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#84352b] bg-[#2c1614] text-[#cab38b]">
                 <Sliders className="h-5 w-5" />
               </div>
               <div>
-                <span className="font-mono-tech text-[10px] tracking-[0.2em] text-[#B9FF38] uppercase">
+                <span className="font-mono-tech text-[10px] tracking-[0.2em] text-[#cab38b] uppercase">
                   {t.customModal.eyebrow}
                 </span>
                 <h3 className="font-display text-lg sm:text-xl font-bold text-white">
@@ -192,9 +192,9 @@ export const CustomBeatModal: React.FC<CustomBeatModalProps> = ({
             <p className="text-xs text-zinc-400 leading-relaxed">{t.customModal.subtitle}</p>
 
             {confirmed ? (
-              <div className="mt-4 space-y-4 rounded-2xl border border-[#B9FF38]/35 bg-[#B9FF38]/[0.05] p-5">
+              <div className="mt-4 space-y-4 rounded-2xl border border-[#84352b] bg-[#2c1614]/60 p-5">
                 <div>
-                  <span className="font-mono-tech text-xs font-semibold text-[#B9FF38]">
+                  <span className="font-mono-tech text-xs font-semibold text-[#cab38b]">
                     {t.customModal.sentBadge} • #{confirmed.orderCode}
                   </span>
                   <h4 className="font-display mt-1 text-lg font-bold text-white">
@@ -243,7 +243,7 @@ export const CustomBeatModal: React.FC<CustomBeatModalProps> = ({
                   >
                     {copied ? (
                       <>
-                        <Check className="h-3.5 w-3.5 text-[#B9FF38]" /> {t.customModal.copiedBrief}
+                        <Check className="h-3.5 w-3.5 text-[#cab38b]" /> {t.customModal.copiedBrief}
                       </>
                     ) : (
                       <>
@@ -431,7 +431,7 @@ export const CustomBeatModal: React.FC<CustomBeatModalProps> = ({
           </div>
 
           {!confirmed && (
-            <div className="shrink-0 border-t border-white/10 bg-[#0D0D11] px-5 py-3.5 pb-safe">
+            <div className="shrink-0 border-t border-white/10 bg-[#151111] px-5 py-3.5 pb-safe">
               <button
                 type="submit"
                 form="custom-beat-form"

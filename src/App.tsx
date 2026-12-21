@@ -698,7 +698,7 @@ const BeatStoreApp: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#070709]">
+      <div className="min-h-screen bg-[#0b0a0a]">
         <CatalogSkeleton />
       </div>
     );
@@ -706,12 +706,12 @@ const BeatStoreApp: React.FC = () => {
 
   if (error || !store) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#070709] px-4 text-center">
-        <h2 className="font-display text-2xl font-bold text-white">Store Server Unavailable</h2>
-        <p className="mt-2 max-w-md text-sm text-zinc-400">{error || 'Unable to load beats.'}</p>
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#0b0a0a] px-4 text-center">
+        <h2 className="font-poster text-2xl text-[#f2eade]">Store Server Unavailable</h2>
+        <p className="mt-2 max-w-md text-sm text-[#afa79d]">{error || 'Unable to load beats.'}</p>
         <button
           onClick={loadStore}
-          className="btn-accent mt-6 inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold cursor-pointer"
+          className="btn-accent mt-6 inline-flex items-center gap-2 rounded-[4px] px-5 py-2.5 text-sm font-bold cursor-pointer"
         >
           <RotateCcw className="h-4 w-4" /> Retry Connection
         </button>
@@ -721,7 +721,7 @@ const BeatStoreApp: React.FC = () => {
 
   return (
     <div
-      className="min-h-screen bg-[#070709] text-zinc-100"
+      className="min-h-screen bg-[#0b0a0a] text-[#f2eade]"
       style={{
         paddingBottom: currentBeat
           ? 'calc(var(--sticky-player-height, 76px) + 1rem + env(safe-area-inset-bottom, 0px))'
@@ -736,6 +736,19 @@ const BeatStoreApp: React.FC = () => {
         licenses={store.licenses}
         hasPacks={publishedPacks.length > 0}
         isAdminRoute={route.type === 'admin'}
+        favoritesOnly={favoritesOnly}
+        onToggleFavorites={() => {
+          if (route.type !== 'home') {
+            setFavoritesOnly(true);
+            navigate('/');
+            setTimeout(() => {
+              document.getElementById('full-catalog-list')?.scrollIntoView({ behavior: 'smooth' });
+            }, 90);
+          } else {
+            setFavoritesOnly((v) => !v);
+            document.getElementById('full-catalog-list')?.scrollIntoView({ behavior: 'smooth' });
+          }
+        }}
         onNavigate={(to) => navigate(to)}
         onOpenAccount={() => setAccountModalOpen(true)}
         onOpenCustomBeat={() => setCustomBeatOpen(true)}
@@ -841,70 +854,52 @@ const BeatStoreApp: React.FC = () => {
             onOpenBeatPage={handleOpenBeatPage}
           />
 
-          <main id="catalog" className="mx-auto max-w-7xl px-4 py-8 sm:py-10 sm:px-6 lg:px-8">
-            {/* Spotlight Selection */}
-            {viewMode === 'hybrid' && !hasActiveFilters && spotlightBeats.length > 0 && (
-              <section className="mb-8 sm:mb-10">
-                <div className="mb-3.5 flex items-end justify-between">
-                  <div>
-                    <span className="font-mono-tech text-[10px] tracking-[0.2em] text-[#B9FF38] uppercase">
-                      {t.catalog.spotlightSub}
-                    </span>
-                    <h2 className="font-display text-xl sm:text-2xl font-bold text-white">
-                      {t.catalog.spotlightTitle}
-                    </h2>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      document.getElementById('full-catalog-list')?.scrollIntoView({ behavior: 'smooth' })
-                    }
-                    className="sm:hidden font-mono-tech text-[11px] font-semibold text-[#B9FF38]"
-                  >
-                    {t.catalog.browseBeats} →
-                  </button>
-                </div>
-
-                <div className="flex gap-3.5 overflow-x-auto pb-2 snap-x snap-mandatory no-scrollbar sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:overflow-visible sm:pb-0">
-                  {spotlightBeats.map((beat) => (
-                    <div
-                      key={beat.id}
-                      className="min-w-[235px] max-w-[255px] snap-start sm:min-w-0 sm:max-w-none"
-                    >
-                      <BeatCard
-                        beat={beat}
-                        queue={visibleBeats}
-                        onSelectTag={handleSelectTag}
-                        onOpenLicenseModal={(b) => openLicenseModal(b)}
-                        onOpenBeatPage={handleOpenBeatPage}
-                        onOpenFreeDemo={(b) => setFreeDemoBeat(b)}
-                        onLikesChanged={handleLikesChanged}
-                      />
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {/* Full Catalog Header + Active Global License Indicator + Sticky FilterBar */}
+          <main id="catalog" className="mx-auto w-[min(92%,1420px)] sm:w-[min(88%,1420px)] py-8 sm:py-10">
+            {/* Full Catalog Header (Theatrical Poster Bar + Quick Genre Pills + Active Global License) */}
             <div id="full-catalog-list" className="mb-4">
-              <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
-                <div>
-                  <span className="font-mono-tech text-[10px] tracking-[0.2em] text-zinc-400 uppercase">
-                    {t.catalog.fullCatalog}
-                  </span>
-                  <h2 className="font-display text-xl sm:text-2xl font-bold text-white">
-                    {t.catalog.browseBeats}
-                  </h2>
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-4 sm:gap-6">
+                  <div className="flex items-start gap-2">
+                    <h2 className="font-poster text-[28px] sm:text-[36px] lg:text-[42px] leading-[1.05] text-[#f2eade]">
+                      {lang === 'ru' ? 'КАТАЛОГ' : 'BEATS'}
+                    </h2>
+                    <sup className="font-mono-tech text-[13px] sm:text-[14px] text-[#cab38b] pt-1">
+                      {String(filteredBeats.length).padStart(2, '0')}
+                    </sup>
+                  </div>
+
+                  {/* Quick Genre Pills directly alongside poster title */}
+                  {genres.length > 2 && (
+                    <div className="flex flex-wrap items-center gap-1" role="group" aria-label={t.catalog.genreLabel}>
+                      {genres.slice(0, 6).map((g) => {
+                        const active = selectedGenre === g;
+                        return (
+                          <button
+                            key={g}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => setSelectedGenre(g)}
+                            className={`h-[32px] sm:h-[34px] rounded-[3px] border px-2.5 sm:px-3.5 text-[13px] sm:text-[14px] whitespace-nowrap transition-colors cursor-pointer ${
+                              active
+                                ? 'border-[#84352b] bg-[#461c19] text-[#ffece7]'
+                                : 'border-transparent text-[#afa79d] hover:text-[#f2eade]'
+                            }`}
+                          >
+                            {g === 'All' ? t.hero.allGenres : g}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 {/* Visible Active Global License Tier Indicator + Reset */}
                 {activeGlobalLicenseTier && (
                   <div
                     data-testid="active-license-indicator"
-                    className="inline-flex items-center gap-2 rounded-xl border border-[#B9FF38]/40 bg-[#B9FF38]/12 px-3 py-1.5 text-xs font-semibold text-[#B9FF38]"
+                    className="inline-flex items-center gap-2 rounded-[4px] border border-[#84352b] bg-[#2c1614] px-3 py-1.5 text-xs font-semibold text-[#ffece7]"
                   >
-                    <Tag className="h-3.5 w-3.5" />
+                    <Tag className="h-3.5 w-3.5 text-[#cab38b]" />
                     <span>
                       {t.catalog.selectedLicenseBanner}: {activeGlobalLicenseTier.name}
                       {activeGlobalLicenseTier.price
@@ -915,7 +910,7 @@ const BeatStoreApp: React.FC = () => {
                       type="button"
                       onClick={clearGlobalLicense}
                       aria-label={t.catalog.resetLicenseTier}
-                      className="ml-1 inline-flex items-center gap-0.5 rounded-lg bg-black/30 px-1.5 py-0.5 text-[10px] text-zinc-200 hover:bg-black/60 cursor-pointer"
+                      className="ml-1 inline-flex items-center gap-0.5 rounded-[3px] bg-black/35 px-1.5 py-0.5 text-[10px] text-[#cab38b] hover:bg-black/60 hover:text-[#f2eade] cursor-pointer"
                     >
                       <X className="h-3 w-3" /> {t.catalog.resetLicenseTier}
                     </button>
@@ -973,7 +968,7 @@ const BeatStoreApp: React.FC = () => {
             {isEmptyFavoritesView ? (
               <div
                 data-testid="empty-favorites-state"
-                className="mt-6 rounded-3xl border border-white/10 bg-[#101014] p-10 text-center"
+                className="mt-6 rounded-3xl border border-white/10 bg-[#151111] p-10 text-center"
               >
                 <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-rose-500/25 bg-rose-500/10 text-rose-400">
                   <Heart className="h-6 w-6" />
@@ -994,7 +989,7 @@ const BeatStoreApp: React.FC = () => {
               </div>
             ) : filteredBeats.length === 0 ? (
               <div className="mt-6 space-y-6">
-                <div className="rounded-3xl border border-white/10 bg-[#101014] p-8 sm:p-10 text-center">
+                <div className="rounded-3xl border border-white/10 bg-[#151111] p-8 sm:p-10 text-center">
                   <SearchX className="mx-auto h-9 w-9 text-zinc-500" />
                   <h3 className="font-display mt-3 text-lg font-bold text-white">
                     {similarFallbackBeats.length > 0
@@ -1018,10 +1013,10 @@ const BeatStoreApp: React.FC = () => {
                 {similarFallbackBeats.length > 0 && (
                   <section
                     data-testid="similar-search-results"
-                    className="rounded-3xl border border-[#B9FF38]/20 bg-[#0D0E12] p-5"
+                    className="rounded-3xl border border-[#84352b] bg-[#151111] p-5"
                   >
                     <div className="mb-4 flex items-center gap-2">
-                      <Sparkles className="h-4 w-4 text-[#B9FF38]" />
+                      <Sparkles className="h-4 w-4 text-[#cab38b]" />
                       <h4 className="font-display text-sm font-bold text-white uppercase tracking-wider">
                         {t.v3.similarResultsLabel} ({similarFallbackBeats.length})
                       </h4>
@@ -1061,17 +1056,7 @@ const BeatStoreApp: React.FC = () => {
                     ))}
                   </div>
                 ) : (
-                  <div className="mt-4 space-y-2">
-                    <div className="hidden md:grid grid-cols-[44px_minmax(190px,1.4fr)_minmax(180px,1.8fr)_72px_76px_64px_228px] gap-3 px-3 pb-1 font-mono-tech text-[10px] tracking-wider text-zinc-500 uppercase">
-                      <span>{t.catalog.colTrack}</span>
-                      <span>{t.catalog.colTitle}</span>
-                      <span className="px-2">{t.catalog.colWaveform}</span>
-                      <span className="text-center">{t.catalog.colBpm}</span>
-                      <span className="text-center">{t.catalog.colKey}</span>
-                      <span className="text-center">{t.catalog.colTime}</span>
-                      <span className="text-right">{t.catalog.colLicense}</span>
-                    </div>
-
+                  <div className="mt-3">
                     {paginatedBeats.map((beat, index) => (
                       <BeatRow
                         key={beat.id}
@@ -1092,7 +1077,7 @@ const BeatStoreApp: React.FC = () => {
                 {loadingMore && (
                   <div className="mt-3 space-y-2">
                     {[0, 1, 2].map((n) => (
-                      <div key={n} className="skeleton-block h-16 w-full rounded-2xl" />
+                      <div key={n} className="skeleton-block h-16 w-full rounded-[4px]" />
                     ))}
                   </div>
                 )}
@@ -1101,11 +1086,11 @@ const BeatStoreApp: React.FC = () => {
                 {filteredBeats.length > CATALOG_PAGE_SIZE && (
                   <div
                     data-testid="catalog-pagination"
-                    className="mt-6 flex flex-col items-center gap-3 rounded-2xl border border-white/[0.08] bg-[#101014] px-4 py-4"
+                    className="mt-6 flex flex-col items-center gap-3 rounded-[4px] border border-[#312b29] bg-[#121010] px-4 py-4"
                   >
                     <p
                       data-testid="catalog-pagination-status"
-                      className="font-mono-tech text-xs text-zinc-400"
+                      className="font-mono-tech text-xs text-[#afa79d]"
                     >
                       {hasMoreBeats
                         ? t.v3.showingOf
@@ -1114,9 +1099,9 @@ const BeatStoreApp: React.FC = () => {
                         : t.v3.allLoaded.replace('{total}', String(filteredBeats.length))}
                     </p>
 
-                    <div className="h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-white/10">
+                    <div className="h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-[#312b29]">
                       <div
-                        className="h-full rounded-full bg-[#B9FF38] transition-[width] duration-300"
+                        className="h-full rounded-full bg-[#e44337] transition-[width] duration-300"
                         style={{ width: `${loadedProgressPct}%` }}
                       />
                     </div>
@@ -1128,7 +1113,7 @@ const BeatStoreApp: React.FC = () => {
                           data-testid="catalog-load-more"
                           disabled={loadingMore}
                           onClick={handleLoadMore}
-                          className="btn-accent inline-flex h-11 items-center gap-2 rounded-xl px-6 text-xs font-bold cursor-pointer disabled:opacity-50"
+                          className="btn-accent inline-flex h-11 items-center gap-2 rounded-[4px] px-6 text-xs font-bold cursor-pointer disabled:opacity-50"
                         >
                           <ChevronDown className="h-4 w-4" />
                           <span>
@@ -1150,7 +1135,7 @@ const BeatStoreApp: React.FC = () => {
                               .getElementById('full-catalog-list')
                               ?.scrollIntoView({ behavior: 'smooth' })
                           }
-                          className="inline-flex h-11 items-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.04] px-4 text-xs font-semibold text-zinc-300 hover:border-white/25 hover:text-white cursor-pointer"
+                          className="btn-night-outline inline-flex h-11 items-center gap-1.5 rounded-[4px] px-4 text-xs font-semibold cursor-pointer"
                         >
                           <ArrowUp className="h-3.5 w-3.5" />
                           <span>{t.v3.backToTop}</span>
@@ -1162,9 +1147,44 @@ const BeatStoreApp: React.FC = () => {
               </>
             )}
 
+            {/* Spotlight Selection (preserved admin-curated shelf below primary catalog) */}
+            {viewMode === 'hybrid' && !hasActiveFilters && spotlightBeats.length > 0 && (
+              <section className="mt-12 border-t border-[#312b29] pt-10">
+                <div className="mb-4 flex items-end justify-between">
+                  <div>
+                    <span className="font-mono-tech text-[10px] tracking-[0.2em] text-[#cab38b] uppercase">
+                      {t.catalog.spotlightSub}
+                    </span>
+                    <h2 className="font-poster mt-1 text-2xl sm:text-3xl text-[#f2eade]">
+                      {t.catalog.spotlightTitle}
+                    </h2>
+                  </div>
+                </div>
+
+                <div className="flex gap-3.5 overflow-x-auto pb-2 snap-x snap-mandatory no-scrollbar sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:overflow-visible sm:pb-0">
+                  {spotlightBeats.map((beat) => (
+                    <div
+                      key={beat.id}
+                      className="min-w-[235px] max-w-[255px] snap-start sm:min-w-0 sm:max-w-none"
+                    >
+                      <BeatCard
+                        beat={beat}
+                        queue={visibleBeats}
+                        onSelectTag={handleSelectTag}
+                        onOpenLicenseModal={(b) => openLicenseModal(b)}
+                        onOpenBeatPage={handleOpenBeatPage}
+                        onOpenFreeDemo={(b) => setFreeDemoBeat(b)}
+                        onLikesChanged={handleLikesChanged}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
             {/* Type Beat Collections & Browse by Mood */}
             {!hasActiveFilters && (
-              <div className="mt-12 border-t border-white/[0.08] pt-10">
+              <div className="mt-12 border-t border-[#312b29] pt-10">
                 <CollectionsSection
                   beats={visibleBeats}
                   onOpenCollection={(slug) => navigate(`/type-beats/${slug}`)}

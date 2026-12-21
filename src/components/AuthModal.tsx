@@ -189,7 +189,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ authProviders }) => {
   };
 
   const inputClass =
-    'w-full rounded-xl border border-white/10 bg-black/50 px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-[#B9FF38]/50';
+    'w-full rounded-xl border border-white/10 bg-black/50 px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-[#cab38b]';
 
   return (
     <ModalPortal isOpen={authModalOpen} onClose={closeAuthModal} zIndexClass="z-[120]">
@@ -202,7 +202,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ authProviders }) => {
           aria-modal="true"
           aria-label={mode === 'login' ? t.auth.signInTitle : t.auth.signUpTitle}
           onClick={(e) => e.stopPropagation()}
-          className="relative max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-3xl border border-white/12 bg-[#101014] p-6 pb-safe shadow-2xl"
+          className="relative max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-3xl border border-white/12 bg-[#151111] p-6 pb-safe shadow-2xl"
         >
           <button
             type="button"
@@ -213,7 +213,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ authProviders }) => {
             <X className="h-4 w-4" />
           </button>
 
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[#B9FF38]/25 bg-[#B9FF38]/10 text-[#B9FF38]">
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[#84352b] bg-[#2c1614] text-[#cab38b]">
             {step === 'otp' ? (
               <ShieldCheck className="h-5 w-5" />
             ) : mode === 'login' ? (
@@ -239,7 +239,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ authProviders }) => {
           </p>
 
           {authReason && step === 'form' && (
-            <p className="mt-3 rounded-xl border border-[#B9FF38]/25 bg-[#B9FF38]/[0.06] px-3 py-2 text-xs text-zinc-200">
+            <p className="mt-3 rounded-xl border border-[#84352b] bg-[#2c1614]/60 px-3 py-2 text-xs text-zinc-200">
               {authReason}
             </p>
           )}
@@ -259,7 +259,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ authProviders }) => {
                   onClick={handleTelegramLogin}
                   className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] px-4 text-xs font-semibold text-white transition-all hover:border-white/30 hover:bg-white/10 disabled:opacity-50 cursor-pointer"
                 >
-                  <Send className="h-3.5 w-3.5 text-[#B9FF38]" />
+                  <Send className="h-3.5 w-3.5 text-[#cab38b]" />
                   {submitting ? t.auth.processing : t.auth.continueTelegram}
                 </button>
               </div>
@@ -276,7 +276,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ authProviders }) => {
                   onClick={() => resetToMode('login')}
                   className={`h-9 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                     mode === 'login'
-                      ? 'bg-[#B9FF38] text-[#070709]'
+                      ? 'bg-[#b82721] text-[#fff7e9]'
                       : 'text-zinc-400 hover:text-white'
                   }`}
                 >
@@ -287,7 +287,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ authProviders }) => {
                   onClick={() => resetToMode('register')}
                   className={`h-9 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                     mode === 'register'
-                      ? 'bg-[#B9FF38] text-[#070709]'
+                      ? 'bg-[#b82721] text-[#fff7e9]'
                       : 'text-zinc-400 hover:text-white'
                   }`}
                 >
@@ -360,7 +360,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ authProviders }) => {
           ) : (
             <form onSubmit={handleVerifyEmailCode} className="mt-5 space-y-4">
               {deliveryMode === 'local_preview' && devCodePreview && (
-                <div className="rounded-xl border border-[#B9FF38]/35 bg-[#B9FF38]/10 px-3 py-2 font-mono-tech text-xs text-[#B9FF38]">
+                <div className="rounded-xl border border-[#84352b] bg-[#2c1614] px-3 py-2 font-mono-tech text-xs text-[#cab38b]">
                   DEV CODE: {devCodePreview}
                 </div>
               )}
@@ -378,7 +378,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ authProviders }) => {
                     value={digit}
                     onChange={(e) => handleOtpChange(idx, e.target.value)}
                     onKeyDown={(e) => handleOtpKeyDown(idx, e)}
-                    className="h-12 w-12 rounded-xl border border-white/15 bg-black/50 text-center font-mono-tech text-lg font-bold text-white outline-none focus:border-[#B9FF38]"
+                    className="h-12 w-12 rounded-xl border border-white/15 bg-black/50 text-center font-mono-tech text-lg font-bold text-white outline-none focus:border-[#cab38b]"
                   />
                 ))}
               </div>
@@ -403,7 +403,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ authProviders }) => {
                   type="button"
                   disabled={resendCooldown > 0 || submitting}
                   onClick={() => handleEmailRequestCode()}
-                  className="hover:text-[#B9FF38] disabled:opacity-40 cursor-pointer"
+                  className="hover:text-[#f35b4f] disabled:opacity-40 cursor-pointer"
                 >
                   {resendCooldown > 0
                     ? `${t.auth.resendIn} ${resendCooldown}s`

@@ -160,7 +160,7 @@ export const DiscoverPage: React.FC<DiscoverPageProps> = ({
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#101014] px-3 py-1.5 text-xs font-semibold text-zinc-300 hover:text-white cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#151111] px-3 py-1.5 text-xs font-semibold text-zinc-300 hover:text-white cursor-pointer"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           <span>{t.beatPage.backToCatalog}</span>
@@ -175,7 +175,7 @@ export const DiscoverPage: React.FC<DiscoverPageProps> = ({
             type="button"
             onClick={() => goTo(index - 1)}
             aria-label={t.v3.discoverPrev}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-[#101014] text-zinc-300 hover:border-white/25 hover:text-white cursor-pointer"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-[#151111] text-zinc-300 hover:border-white/25 hover:text-white cursor-pointer"
           >
             <ChevronUp className="h-4 w-4" />
           </button>
@@ -183,7 +183,7 @@ export const DiscoverPage: React.FC<DiscoverPageProps> = ({
             type="button"
             onClick={() => goTo(index + 1)}
             aria-label={t.v3.discoverNext}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-[#101014] text-zinc-300 hover:border-white/25 hover:text-white cursor-pointer"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-[#151111] text-zinc-300 hover:border-white/25 hover:text-white cursor-pointer"
           >
             <ChevronDown className="h-4 w-4" />
           </button>
@@ -191,7 +191,7 @@ export const DiscoverPage: React.FC<DiscoverPageProps> = ({
       </div>
 
       {/* Main Vertical Discovery Card */}
-      <div className="relative flex flex-1 flex-col justify-between overflow-hidden rounded-3xl border border-white/12 bg-[#101014] p-4 shadow-2xl">
+      <div className="relative flex flex-1 flex-col justify-between overflow-hidden rounded-3xl border border-white/12 bg-[#151111] p-4 shadow-2xl">
         {/* Large Cover (Tap to Play, Double-Tap to Favorite) */}
         <div
           onClick={handleCoverTap}
@@ -205,7 +205,7 @@ export const DiscoverPage: React.FC<DiscoverPageProps> = ({
           <div className="absolute inset-0 flex items-center justify-center bg-black/30">
             <span
               className={`flex h-16 w-16 items-center justify-center rounded-full shadow-2xl transition-transform ${
-                isThisPlaying ? 'bg-[#B9FF38] text-[#070709]' : 'bg-white/95 text-zinc-950'
+                isThisPlaying ? 'bg-[#b82721] text-[#fff7e9]' : 'bg-white/95 text-zinc-950'
               }`}
             >
               {isThisPlaying ? (
@@ -220,7 +220,7 @@ export const DiscoverPage: React.FC<DiscoverPageProps> = ({
               <Heart className="h-20 w-20 fill-rose-500 text-rose-500 animate-ping opacity-80" />
             </div>
           )}
-          <div className="absolute left-3 top-3 rounded-lg bg-black/75 px-2.5 py-1 font-mono-tech text-[10px] font-bold text-[#B9FF38] backdrop-blur-md">
+          <div className="absolute left-3 top-3 rounded-lg bg-black/75 px-2.5 py-1 font-mono-tech text-[10px] font-bold text-[#cab38b] backdrop-blur-md">
             {beat.genre}
           </div>
           <div className="absolute right-3 top-3 rounded-lg bg-black/75 px-2.5 py-1 font-mono-tech text-[10px] text-zinc-200 backdrop-blur-md">
@@ -235,7 +235,7 @@ export const DiscoverPage: React.FC<DiscoverPageProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenBeatPage(beat)}
-                className="font-display truncate text-xl font-bold text-white hover:text-[#B9FF38] transition-colors cursor-pointer text-left"
+                className="font-display truncate text-xl font-bold text-white hover:text-[#f35b4f] transition-colors cursor-pointer text-left"
               >
                 {beat.title}
               </button>
@@ -258,7 +258,7 @@ export const DiscoverPage: React.FC<DiscoverPageProps> = ({
                   setHasInteracted(true);
                   playFromDrop(beat, activeBeats);
                 }}
-                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#B9FF38]/35 bg-[#B9FF38]/12 px-2.5 py-1.5 font-mono-tech text-[10px] font-bold text-[#B9FF38] cursor-pointer"
+                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#84352b] bg-[#2c1614] px-2.5 py-1.5 font-mono-tech text-[10px] font-bold text-[#cab38b] cursor-pointer"
               >
                 <Zap className="h-3 w-3" />
                 <span>{t.v3.skipToDrop}</span>
@@ -323,7 +323,7 @@ export const DiscoverPage: React.FC<DiscoverPageProps> = ({
               aria-label={t.beatPage.share}
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-zinc-300 hover:text-white cursor-pointer"
             >
-              {copied ? <Check className="h-4 w-4 text-[#B9FF38]" /> : <Share2 className="h-4 w-4" />}
+              {copied ? <Check className="h-4 w-4 text-[#cab38b]" /> : <Share2 className="h-4 w-4" />}
             </button>
 
             <button

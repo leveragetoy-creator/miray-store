@@ -66,7 +66,7 @@ export const CollectionsSection: React.FC<CollectionsSectionProps> = ({
         <section aria-label={t.v3.browseByArtist}>
           <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
             <div>
-              <span className="font-mono-tech text-[10px] tracking-[0.2em] text-[#B9FF38] uppercase">
+              <span className="font-mono-tech text-[10px] tracking-[0.2em] text-[#cab38b] uppercase">
                 TYPE BEAT COLLECTIONS
               </span>
               <h2 className="font-display mt-0.5 text-xl sm:text-2xl font-bold text-white">
@@ -80,7 +80,7 @@ export const CollectionsSection: React.FC<CollectionsSectionProps> = ({
             {collections.map((col) => (
               <div
                 key={col.slug}
-                className="group relative min-w-[270px] sm:min-w-0 snap-start overflow-hidden rounded-2xl border border-white/[0.09] bg-[#101014] p-4 transition-all hover:border-[#B9FF38]/40"
+                className="group relative min-w-[270px] sm:min-w-0 snap-start overflow-hidden rounded-2xl border border-white/[0.09] bg-[#151111] p-4 transition-all hover:border-[#cab38b]"
               >
                 {/* Original abstract typographic mini-cover */}
                 <div className="relative mb-3.5 flex h-28 items-end justify-between overflow-hidden rounded-xl border border-white/10 bg-[#09090C] p-3.5">
@@ -92,7 +92,7 @@ export const CollectionsSection: React.FC<CollectionsSectionProps> = ({
                     {col.artistName}
                   </div>
                   <div className="relative z-10">
-                    <span className="inline-flex items-center gap-1 rounded-md border border-[#B9FF38]/30 bg-[#B9FF38]/10 px-2 py-0.5 font-mono-tech text-[10px] font-bold text-[#B9FF38]">
+                    <span className="inline-flex items-center gap-1 rounded-md border border-[#84352b] bg-[#2c1614] px-2 py-0.5 font-mono-tech text-[10px] font-bold text-[#cab38b]">
                       <Sparkles className="h-2.5 w-2.5" />
                       {formatBeatsCount(col.beatCount, lang)}
                     </span>
@@ -104,7 +104,7 @@ export const CollectionsSection: React.FC<CollectionsSectionProps> = ({
                     type="button"
                     onClick={() => playAll(col.beats)}
                     aria-label={`${t.v3.playCollection}: ${col.title}`}
-                    className="relative z-10 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#B9FF38] text-[#070709] shadow-lg transition-transform hover:scale-105 cursor-pointer"
+                    className="relative z-10 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#b82721] text-[#fff7e9] shadow-lg transition-transform hover:scale-105 cursor-pointer"
                   >
                     <Play className="h-4 w-4 fill-current translate-x-0.5" />
                   </button>
@@ -117,7 +117,7 @@ export const CollectionsSection: React.FC<CollectionsSectionProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenCollection(col.slug)}
-                  className="mt-3.5 inline-flex items-center gap-1.5 text-xs font-bold text-zinc-200 hover:text-[#B9FF38] transition-colors cursor-pointer"
+                  className="mt-3.5 inline-flex items-center gap-1.5 text-xs font-bold text-zinc-200 hover:text-[#f35b4f] transition-colors cursor-pointer"
                 >
                   <span>{t.v3.viewCollection}</span>
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -132,7 +132,7 @@ export const CollectionsSection: React.FC<CollectionsSectionProps> = ({
       {moodCards.length > 0 && (
         <section aria-label={t.v3.browseByMood}>
           <div className="mb-4">
-            <span className="font-mono-tech text-[10px] tracking-[0.2em] text-[#B9FF38] uppercase">
+            <span className="font-mono-tech text-[10px] tracking-[0.2em] text-[#cab38b] uppercase">
               VIBE & ATMOSPHERE
             </span>
             <h2 className="font-display mt-0.5 text-xl sm:text-2xl font-bold text-white">
@@ -149,10 +149,10 @@ export const CollectionsSection: React.FC<CollectionsSectionProps> = ({
                 <div
                   key={mood}
                   onClick={() => onSelectMood(mood)}
-                  className={`group relative flex min-w-[185px] sm:min-w-[205px] shrink-0 snap-start flex-col justify-between overflow-hidden rounded-2xl border border-white/[0.09] bg-gradient-to-br ${grad} p-4 cursor-pointer transition-all hover:border-[#B9FF38]/40`}
+                  className={`group relative flex min-w-[185px] sm:min-w-[205px] shrink-0 snap-start flex-col justify-between overflow-hidden rounded-2xl border border-white/[0.09] bg-gradient-to-br ${grad} p-4 cursor-pointer transition-all hover:border-[#cab38b]`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-white/[0.05] text-[#B9FF38]">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-white/[0.05] text-[#cab38b]">
                       <Icon className="h-4 w-4" />
                     </span>
                     <button
@@ -162,13 +162,13 @@ export const CollectionsSection: React.FC<CollectionsSectionProps> = ({
                         playAll(moodBeats);
                       }}
                       aria-label={`${t.v3.playCollection}: ${mood}`}
-                      className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-black/50 text-white hover:bg-[#B9FF38] hover:text-[#070709] hover:border-[#B9FF38] transition-colors cursor-pointer"
+                      className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-black/50 text-white hover:bg-[#e44337] hover:text-[#fff7e9] hover:border-[#cab38b] transition-colors cursor-pointer"
                     >
                       <Play className="h-3.5 w-3.5 fill-current translate-x-0.5" />
                     </button>
                   </div>
                   <div className="mt-5">
-                    <p className="font-display text-base font-bold text-white group-hover:text-[#B9FF38] transition-colors">
+                    <p className="font-display text-base font-bold text-white group-hover:text-[#f35b4f] transition-colors">
                       {localizeMood(mood, lang)}
                     </p>
                     <p className="font-mono-tech text-[11px] text-zinc-400">

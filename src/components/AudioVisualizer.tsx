@@ -109,16 +109,16 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
       if (mode === 'minimal') {
         const lineY = ch / 2;
         const amp = Math.max(2, bassEnergy * ch * 0.42);
-        ctx.strokeStyle = 'rgba(185,255,56,0.22)';
+        ctx.strokeStyle = 'rgba(228, 67, 55,0.22)';
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(0, lineY);
         ctx.lineTo(cw, lineY);
         ctx.stroke();
 
-        ctx.shadowColor = 'rgba(185,255,56,0.55)';
+        ctx.shadowColor = 'rgba(228, 67, 55,0.55)';
         ctx.shadowBlur = 10 + bassEnergy * 14;
-        ctx.strokeStyle = '#B9FF38';
+        ctx.strokeStyle = '#e44337';
         ctx.lineWidth = 2.2;
         ctx.beginPath();
         for (let x = 0; x <= cw; x += 6) {
@@ -135,9 +135,9 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
         const cy = ch / 2;
         const baseR = Math.min(cw, ch) * 0.26 + bassEnergy * 7;
 
-        ctx.shadowColor = 'rgba(185,255,56,0.45)';
+        ctx.shadowColor = 'rgba(228, 67, 55,0.45)';
         ctx.shadowBlur = 12 + bassEnergy * 16;
-        ctx.strokeStyle = 'rgba(185,255,56,0.35)';
+        ctx.strokeStyle = 'rgba(228, 67, 55,0.35)';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.arc(cx, cy, baseR, 0, Math.PI * 2);
@@ -152,7 +152,7 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
           const y1 = cy + Math.sin(angle) * (baseR + 3);
           const x2 = cx + Math.cos(angle) * (baseR + 3 + len);
           const y2 = cy + Math.sin(angle) * (baseR + 3 + len);
-          ctx.strokeStyle = i % 3 === 0 ? '#B9FF38' : 'rgba(255,255,255,0.65)';
+          ctx.strokeStyle = i % 3 === 0 ? '#e44337' : 'rgba(255,255,255,0.65)';
           ctx.lineWidth = 2.2;
           ctx.lineCap = 'round';
           ctx.beginPath();
@@ -163,9 +163,9 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
       } else if (mode === 'waveform') {
         if (analyser && timeData && isPlaying && hasLiveSignal && !prefersReduced) {
           analyser.getByteTimeDomainData(timeData);
-          ctx.shadowColor = 'rgba(185,255,56,0.45)';
+          ctx.shadowColor = 'rgba(228, 67, 55,0.45)';
           ctx.shadowBlur = 10;
-          ctx.strokeStyle = '#B9FF38';
+          ctx.strokeStyle = '#e44337';
           ctx.lineWidth = 2;
           ctx.beginPath();
           const slice = cw / timeData.length;
@@ -189,19 +189,19 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
             const boost = isPlaying ? 1 + (bars[i % bars.length] || 0) * 0.28 : 1;
             const bh = Math.max(4, Math.min(ch - 6, peak * ch * 0.82 * boost));
             const played = i / count <= progress;
-            ctx.fillStyle = played ? '#B9FF38' : 'rgba(255,255,255,0.22)';
+            ctx.fillStyle = played ? '#e44337' : 'rgba(255,255,255,0.22)';
             ctx.beginPath();
             ctx.roundRect(i * step, (ch - bh) / 2, barW, bh, 2);
             ctx.fill();
           }
         }
       } else {
-        // Spectrum mode (default) — bass reactive #B9FF38 frequency bars with soft glow
+        // Spectrum mode (default) — bass reactive #e44337 frequency bars with soft glow
         const count = Math.min(48, Math.max(20, Math.floor(cw / 7)));
         const step = cw / count;
         const barW = Math.max(2.5, step - 2.5);
 
-        ctx.shadowColor = 'rgba(185,255,56,0.45)';
+        ctx.shadowColor = 'rgba(228, 67, 55,0.45)';
         ctx.shadowBlur = 8 + bassEnergy * 12;
 
         for (let i = 0; i < count; i++) {
@@ -210,8 +210,8 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
           const x = i * step + 1;
           const y = ch - bh - 2;
           const grad = ctx.createLinearGradient(0, y, 0, ch);
-          grad.addColorStop(0, '#B9FF38');
-          grad.addColorStop(1, 'rgba(185,255,56,0.22)');
+          grad.addColorStop(0, '#e44337');
+          grad.addColorStop(1, 'rgba(228, 67, 55,0.22)');
           ctx.fillStyle = grad;
           ctx.beginPath();
           ctx.roundRect(x, y, barW, bh, 2);

@@ -45,12 +45,12 @@ export const ContractPreviewModal: React.FC<ContractPreviewModalProps> = ({
           aria-modal="true"
           aria-label={t.contract.titleFallback}
           onClick={(e) => e.stopPropagation()}
-          className="relative flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-white/12 bg-[#101014] shadow-2xl"
+          className="relative flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-white/12 bg-[#151111] shadow-2xl"
         >
           {/* Header */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-5 py-4 shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
-              <FileText className="h-5 w-5 text-[#B9FF38] shrink-0" />
+              <FileText className="h-5 w-5 text-[#cab38b] shrink-0" />
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <h3 className="font-display truncate text-sm sm:text-base font-bold text-white">
@@ -77,7 +77,7 @@ export const ContractPreviewModal: React.FC<ContractPreviewModalProps> = ({
                   type="button"
                   onClick={() => setDocLang('en')}
                   className={`rounded-lg px-2 py-1 cursor-pointer ${
-                    docLang === 'en' ? 'bg-[#B9FF38] text-[#070709]' : 'text-zinc-400 hover:text-white'
+                    docLang === 'en' ? 'bg-[#b82721] text-[#fff7e9]' : 'text-zinc-400 hover:text-white'
                   }`}
                 >
                   EN ({lang === 'ru' ? 'офиц.' : 'official'})
@@ -86,7 +86,7 @@ export const ContractPreviewModal: React.FC<ContractPreviewModalProps> = ({
                   type="button"
                   onClick={() => setDocLang('ru')}
                   className={`rounded-lg px-2 py-1 cursor-pointer ${
-                    docLang === 'ru' ? 'bg-[#B9FF38] text-[#070709]' : 'text-zinc-400 hover:text-white'
+                    docLang === 'ru' ? 'bg-[#b82721] text-[#fff7e9]' : 'text-zinc-400 hover:text-white'
                   }`}
                 >
                   RU

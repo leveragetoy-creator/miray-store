@@ -6,7 +6,7 @@ interface HeroBackgroundCanvasProps {
 
 /**
  * Subtle dark underground animated Hero Canvas (slow drifting smoke blobs, abstract sound waves,
- * faint #B9FF38 light particles). Automatically falls back to static on reduced-motion or low-end
+ * faint #e44337 light particles). Automatically falls back to static on reduced-motion or low-end
  * mobile devices and pauses completely when tab is hidden.
  */
 export const HeroBackgroundCanvas: React.FC<HeroBackgroundCanvasProps> = ({ enabled = true }) => {
@@ -60,7 +60,7 @@ export const HeroBackgroundCanvas: React.FC<HeroBackgroundCanvasProps> = ({ enab
       const s1x = cw * (0.22 + Math.sin(t * 0.00018) * 0.06);
       const s1y = ch * (0.35 + Math.cos(t * 0.00014) * 0.08);
       const g1 = ctx.createRadialGradient(s1x, s1y, 10, s1x, s1y, cw * 0.42);
-      g1.addColorStop(0, 'rgba(185, 255, 56, 0.048)');
+      g1.addColorStop(0, 'rgba(228, 67, 55, 0.048)');
       g1.addColorStop(0.55, 'rgba(24, 28, 22, 0.08)');
       g1.addColorStop(1, 'rgba(7, 7, 9, 0)');
       ctx.fillStyle = g1;
@@ -79,7 +79,7 @@ export const HeroBackgroundCanvas: React.FC<HeroBackgroundCanvasProps> = ({ enab
       for (let wIdx = 0; wIdx < waveCount; wIdx++) {
         ctx.beginPath();
         ctx.strokeStyle =
-          wIdx === 1 ? 'rgba(185, 255, 56, 0.075)' : 'rgba(255, 255, 255, 0.045)';
+          wIdx === 1 ? 'rgba(228, 67, 55, 0.075)' : 'rgba(255, 255, 255, 0.045)';
         ctx.lineWidth = 1;
         const baseY = ch * (0.32 + wIdx * 0.22);
         for (let x = 0; x <= cw; x += 18) {
@@ -99,7 +99,7 @@ export const HeroBackgroundCanvas: React.FC<HeroBackgroundCanvasProps> = ({ enab
           p.x = (p.x + p.vx + 1) % 1;
           p.y = (p.y + p.vy + 1) % 1;
         }
-        ctx.fillStyle = p.lime ? 'rgba(185, 255, 56, 0.38)' : 'rgba(255, 255, 255, 0.22)';
+        ctx.fillStyle = p.lime ? 'rgba(228, 67, 55, 0.38)' : 'rgba(255, 255, 255, 0.22)';
         ctx.beginPath();
         ctx.arc(p.x * cw, p.y * ch, p.r, 0, Math.PI * 2);
         ctx.fill();

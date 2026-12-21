@@ -58,8 +58,8 @@ export const BeatCard: React.FC<BeatCardProps> = ({
     <div
       className={`group flex flex-col overflow-hidden rounded-2xl border transition-all duration-200 ${
         isCurrent
-          ? 'border-[#B9FF38]/45 bg-[#131418]'
-          : 'border-white/[0.08] bg-[#101014] hover:border-white/20 hover:bg-[#141419]'
+          ? 'border-[#84352b] bg-[#1a1615]'
+          : 'border-white/[0.08] bg-[#151111] hover:border-white/20 hover:bg-[#1a1514]'
       }`}
     >
       {/* Artwork */}
@@ -81,7 +81,7 @@ export const BeatCard: React.FC<BeatCardProps> = ({
         >
           <div
             className={`flex h-12 w-12 items-center justify-center rounded-full shadow-xl transition-transform group-hover:scale-105 ${
-              isThisPlaying ? 'bg-[#B9FF38] text-[#070709]' : 'bg-white text-zinc-950'
+              isThisPlaying ? 'bg-[#b82721] text-[#fff7e9]' : 'bg-white text-zinc-950'
             }`}
           >
             {isThisPlaying ? (
@@ -99,7 +99,7 @@ export const BeatCard: React.FC<BeatCardProps> = ({
               {t.catalog.sold}
             </span>
           ) : beat.featured ? (
-            <span className="rounded-md bg-[#B9FF38] px-2 py-0.5 text-[10px] font-bold tracking-wider text-[#070709] uppercase">
+            <span className="rounded-md bg-[#e44337] px-2 py-0.5 text-[10px] font-bold tracking-wider text-[#fff7e9] uppercase">
               FEATURED
             </span>
           ) : null}
@@ -122,7 +122,7 @@ export const BeatCard: React.FC<BeatCardProps> = ({
                   onOpenBeatPage(beat);
                 }
               }}
-              className="font-display truncate text-sm font-bold text-white hover:text-[#B9FF38] transition-colors"
+              className="font-display truncate text-sm font-bold text-white hover:text-[#f35b4f] transition-colors"
             >
               {beat.title}
             </a>
@@ -170,7 +170,7 @@ export const BeatCard: React.FC<BeatCardProps> = ({
                   playFromDrop(beat, queue);
                 }}
                 title={t.v3.skipToDrop}
-                className="inline-flex items-center gap-0.5 rounded-md border border-[#B9FF38]/30 bg-[#B9FF38]/10 px-1.5 py-0.5 font-mono-tech text-[10px] font-bold text-[#B9FF38] hover:bg-[#B9FF38]/20 cursor-pointer"
+                className="inline-flex items-center gap-0.5 rounded-md border border-[#84352b] bg-[#2c1614] px-1.5 py-0.5 font-mono-tech text-[10px] font-bold text-[#cab38b] hover:bg-[#2c1614] cursor-pointer"
               >
                 <Zap className="h-2.5 w-2.5" />
                 <span>{t.v3.dropMarker}</span>
@@ -215,7 +215,7 @@ export const BeatCard: React.FC<BeatCardProps> = ({
               isSold
                 ? 'cursor-not-allowed bg-white/5 text-zinc-500'
                 : cartEntry
-                ? 'bg-[#B9FF38]/15 text-[#B9FF38] border border-[#B9FF38]/35 hover:bg-[#B9FF38]/25 cursor-pointer'
+                ? 'bg-[#2c1614] text-[#cab38b] border border-[#84352b] hover:bg-[#2c1614] cursor-pointer'
                 : 'btn-accent cursor-pointer'
             }`}
           >
