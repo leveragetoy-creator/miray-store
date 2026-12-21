@@ -50,7 +50,7 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
         return q;
       }
     }
-    return 'velvet';
+    return 'spotlight';
   }, [settings.heroAnimationEnabled]);
 
   const handleListenClick = () => {

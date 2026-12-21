@@ -383,12 +383,18 @@
   animation: miray-rec-breathe 2.6s ease-in-out infinite;
 }
 
-/* Preset 3: Spotlight Curtain — slow gilded warm light sweep across portrait */
+/* Preset 3 (default): Spotlight Curtain — slow gilded warm light sweep across velvet frame + subtle portrait breath */
 .miray-stage[data-stage-motion="spotlight"] .miray-spotlight-sweep {
   animation: miray-spotlight-drift 14s ease-in-out infinite;
 }
 .miray-stage[data-stage-motion="spotlight"] .miray-stage-bg {
-  animation: miray-stage-breathe 30s ease-in-out infinite;
+  animation: miray-stage-breathe 28s ease-in-out infinite;
+}
+.miray-stage[data-stage-motion="spotlight"] .miray-rec-dot {
+  animation: miray-rec-breathe 3.4s ease-in-out infinite;
+}
+.miray-stage[data-stage-motion="spotlight"] .miray-bill {
+  animation: miray-bill-enter 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Preset 4: Still Poster — zero ambient movement */
