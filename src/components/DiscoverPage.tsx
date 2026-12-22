@@ -16,7 +16,7 @@ import { useCart } from '../context/CartContext';
 import { useLanguage } from '../context/LanguageContext';
 import { getBeatDropTime, usePlayer } from '../context/PlayerContext';
 import { useToast } from '../context/ToastContext';
-import type { Beat } from '../types/store';
+import type { Beat, LicenseKey } from '../types/store';
 import { formatDuration } from '../utils/audioPeaks';
 import { formatMoney } from '../utils/cartDeals';
 import { getDisplayBeatTags } from '../utils/taxonomy';
@@ -26,7 +26,7 @@ import { WaveformCanvas } from './WaveformCanvas';
 interface DiscoverPageProps {
   beats: Beat[];
   onBack: () => void;
-  onOpenLicenseModal: (beat: Beat) => void;
+  onOpenLicenseModal: (beat: Beat, initialLicenseKey?: LicenseKey) => void;
   onOpenBeatPage: (beat: Beat) => void;
   onLikesChanged?: (beatId: string, likesCount: number) => void;
 }
@@ -308,7 +308,7 @@ export const DiscoverPage: React.FC<DiscoverPageProps> = ({
 
             <button
               type="button"
-              onClick={() => onOpenLicenseModal(beat)}
+              onClick={() => onOpenLicenseModal(beat, displayPrice.licenseKey)}
               className="btn-accent flex h-11 flex-1 items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold cursor-pointer"
             >
               <ShoppingBag className="h-4 w-4" />

@@ -22,7 +22,7 @@ interface StorefrontSectionsProps {
   beats: Beat[];
   settings: StoreSettings;
   onSelectTag: (tag: string) => void;
-  onOpenLicenseModal: (beat: Beat) => void;
+  onOpenLicenseModal: (beat: Beat, initialLicenseKey?: LicenseKey) => void;
   onOpenBeatPage: (beat: Beat) => void;
   onOpenFreeDemo: (beat: Beat) => void;
   onOpenCustomBeat: () => void;

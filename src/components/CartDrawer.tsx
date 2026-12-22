@@ -610,7 +610,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   {summary.pricedItems.map(({ item, unitPrice, isFreeBogo, finalPrice }) => (
                     <div
                       key={item.beat.id}
-                      className="cart-line p-3"
+                      className="cart-line p-3 space-y-2.5"
                       data-free={isFreeBogo}
                     >
                       <div className="flex items-start gap-3">
@@ -620,7 +620,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                           className="cart-cover shrink-0 object-cover"
                         />
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <p className="font-poster truncate text-xl">
                                 {item.beat.title}
@@ -642,46 +642,47 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
                           </div>
+                        </div>
+                      </div>
 
-                          <div className="mt-2.5 flex flex-col gap-2">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-medium text-[var(--low)]">
-                                {lang === 'ru' ? 'Тариф' : 'License'}
-                              </span>
-                              <div className="shrink-0 text-right font-mono-tech" data-testid={`cart-item-price-${item.beat.id}`}>
-                                {isFreeBogo ? (
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="text-[11px] text-[var(--low)] line-through">
-                                      {formatMoney(unitPrice)}
-                                    </span>
-                                    <span className="rounded bg-[var(--red)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-ink)]">
-                                      {t.cart.freeBadge}
-                                    </span>
-                                  </div>
-                                ) : (
-                                  <span className="text-sm font-bold text-[var(--gold)] whitespace-nowrap">
-                                    {formatMoney(finalPrice)}
-                                  </span>
-                                )}
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-[var(--low)]">
+                            {lang === 'ru' ? 'Тариф' : 'License'}
+                          </span>
+                          <div className="shrink-0 text-right font-mono-tech" data-testid={`cart-item-price-${item.beat.id}`}>
+                            {isFreeBogo ? (
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-[11px] text-[var(--low)] line-through">
+                                  {formatMoney(unitPrice)}
+                                </span>
+                                <span className="rounded bg-[var(--red)] px-1.5 py-0.5 text-[10px] font-extrabold text-[var(--accent-ink)]">
+                                  {t.cart.freeBadge}
+                                </span>
                               </div>
-                            </div>
-
-                            <select
-                              aria-label={`${item.beat.title} ${lang === 'ru' ? 'лицензия' : 'license'}`}
-                              value={item.licenseKey}
-                              onChange={(e) =>
-                                updateLicense(item.beat.id, e.target.value as LeaseLicenseKey)
-                              }
-                              className="commerce-field w-full min-w-0 px-2.5 py-2 text-xs font-medium cursor-pointer"
-                            >
-                              {leaseTiers.map((tier) => (
-                                <option key={tier.key} value={tier.key}>
-                                  {tier.name}
-                                </option>
-                              ))}
-                            </select>
+                            ) : (
+                              <span className="text-sm font-bold text-[var(--gold)] whitespace-nowrap">
+                                {formatMoney(finalPrice)}
+                              </span>
+                            )}
                           </div>
                         </div>
+
+                        <select
+                          data-testid={`cart-tier-select-${item.beat.id}`}
+                          aria-label={`${item.beat.title} — ${lang === 'ru' ? 'тариф лицензии' : 'license tier'}`}
+                          value={item.licenseKey}
+                          onChange={(e) =>
+                            updateLicense(item.beat.id, e.target.value as LeaseLicenseKey)
+                          }
+                          className="commerce-field cart-tier-select w-full min-w-0 cursor-pointer"
+                        >
+                          {leaseTiers.map((tier) => (
+                            <option key={tier.key} value={tier.key}>
+                              {tier.name}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                     </div>
                   ))}

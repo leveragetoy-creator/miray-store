@@ -18,10 +18,11 @@ import {
 } from 'lucide-react';
 import { fetchMyOrders, getOrderContractPdfUrl } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useCart } from '../context/CartContext';
 import { useLanguage } from '../context/LanguageContext';
 import { usePlayer } from '../context/PlayerContext';
 import { useToast } from '../context/ToastContext';
-import type { Beat, Order } from '../types/store';
+import type { Beat, LicenseKey, Order } from '../types/store';
 import { formatMoney } from '../utils/cartDeals';
 import { ModalPortal } from './ModalPortal';
 
@@ -30,7 +31,7 @@ interface AccountModalProps {
   beats?: Beat[];
   onClose: () => void;
   onSignOut: () => void;
-  onOpenLicenseModal?: (beat: Beat) => void;
+  onOpenLicenseModal?: (beat: Beat, initialLicenseKey?: LicenseKey) => void;
   onOpenStudio?: () => void;
 }
 
@@ -53,6 +54,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   onOpenStudio,
 }) => {
   const { user, favoriteBeatIds, updateProfile } = useAuth();
+  const { getDisplayPrice } = useCart();
   const { recentlyPlayedIds, playBeat } = usePlayer();
   const { t, language } = useLanguage();
   const { showToast } = useToast();
@@ -373,18 +375,27 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                             >
                               <Play className="h-3.5 w-3.5 fill-current" />
                             </button>
-                            {onOpenLicenseModal && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onClose();
-                                  onOpenLicenseModal(beat);
-                                }}
-                                className="btn-accent rounded-xl px-3 py-2 text-[11px] font-bold cursor-pointer"
-                              >
-                                {formatMoney(beat.prices.mp3)}
-                              </button>
-                            )}
+                            {onOpenLicenseModal && (() => {
+                              const offer = getDisplayPrice(beat);
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onClose();
+                                    onOpenLicenseModal(beat, offer.licenseKey);
+                                  }}
+                                  className="btn-accent rounded-xl px-3 py-2 text-[11px] font-bold cursor-pointer"
+                                >
+                                  {offer.isUnavailable
+                                    ? language === 'ru'
+                                      ? 'Недоступен'
+                                      : 'Unavailable'
+                                    : offer.isExclusive
+                                    ? t.catalog.makeOfferShort
+                                    : formatMoney(offer.price!)}
+                                </button>
+                              );
+                            })()}
                           </div>
                         </div>
                       ))}

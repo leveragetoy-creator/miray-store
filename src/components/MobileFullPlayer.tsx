@@ -14,8 +14,9 @@ import { useCart } from '../context/CartContext';
 import { useLanguage } from '../context/LanguageContext';
 import { getBeatDropTime, usePlayer, type VisualizerMode } from '../context/PlayerContext';
 import { useToast } from '../context/ToastContext';
-import type { Beat } from '../types/store';
+import type { Beat, LicenseKey } from '../types/store';
 import { formatDuration } from '../utils/audioPeaks';
+import { getValidTierPrice, shortLicenseTag } from '../utils/beatPricing';
 import { formatMoney } from '../utils/cartDeals';
 import { AudioVisualizer } from './AudioVisualizer';
 import { ModalPortal } from './ModalPortal';
@@ -24,7 +25,7 @@ import { WaveformCanvas } from './WaveformCanvas';
 import { DeckQueue, DeckTransport, RecordSleeve } from './StickyPlayer';
 
 interface MobileFullPlayerProps {
-  onOpenLicenseModal: (beat: Beat) => void;
+  onOpenLicenseModal: (beat: Beat, initialLicenseKey?: LicenseKey) => void;
   onLikesChanged?: (beatId: string, likesCount: number) => void;
 }
 
@@ -33,7 +34,7 @@ export const MobileFullPlayer: React.FC<MobileFullPlayerProps> = ({
   onLikesChanged,
 }) => {
   const { isFavorite, toggleFavorite } = useAuth();
-  const { getDisplayPrice } = useCart();
+  const { getDisplayPrice, isInCart } = useCart();
   const { t, lang } = useLanguage();
   const { showToast } = useToast();
   const {
@@ -72,6 +73,13 @@ export const MobileFullPlayer: React.FC<MobileFullPlayerProps> = ({
 
   const progress = duration > 0 ? Math.min(1, currentTime / duration) : 0;
   const displayPrice = getDisplayPrice(currentBeat);
+  const cartEntry = isInCart(currentBeat.id);
+  const cartTierPrice = cartEntry ? getValidTierPrice(currentBeat, cartEntry.licenseKey) : null;
+  const useCartOffer = Boolean(cartEntry && cartTierPrice !== null);
+  const targetLicenseKey: LicenseKey = useCartOffer ? cartEntry!.licenseKey : displayPrice.licenseKey;
+  const targetPrice = useCartOffer ? cartTierPrice : displayPrice.price;
+  const targetIsExclusive = !useCartOffer && displayPrice.isExclusive;
+  const targetIsUnavailable = !useCartOffer && displayPrice.isUnavailable;
   const liked = isFavorite(currentBeat.id);
   const dropTime = getBeatDropTime(currentBeat);
 
@@ -190,16 +198,29 @@ export const MobileFullPlayer: React.FC<MobileFullPlayerProps> = ({
                     {quickPreviewActive ? t.v3.quickPreviewActive + ' · ' + quickPreviewRemaining + (lang === 'ru' ? ' с' : 's') : t.v3.quickPreview}
                   </button>
                 </div>
-                <button type="button" className="deck-buy" disabled={currentBeat.status === 'sold'}
-                  onClick={() => { close(); onOpenLicenseModal(currentBeat); }}>
-                  <ShoppingBag size={18} />
+                <button
+                  type="button"
+                  className="deck-buy"
+                  data-offer-tier={targetLicenseKey}
+                  data-in-cart={useCartOffer}
+                  disabled={currentBeat.status === 'sold'}
+                  onClick={() => {
+                    close();
+                    onOpenLicenseModal(currentBeat, targetLicenseKey);
+                  }}
+                >
+                  {useCartOffer ? <Check size={18} /> : <ShoppingBag size={18} />}
                   {currentBeat.status === 'sold'
                     ? t.catalog.sold
-                    : displayPrice.isUnavailable
-                    ? (lang === 'ru' ? 'Тариф недоступен' : 'Tier unavailable')
-                    : displayPrice.isExclusive
+                    : targetIsUnavailable
+                    ? lang === 'ru'
+                      ? 'Тариф недоступен'
+                      : 'Tier unavailable'
+                    : targetIsExclusive
                     ? t.licensing.makeOffer
-                    : `${t.beatPage.buyLicense} — ${formatMoney(displayPrice.price!)}`}
+                    : useCartOffer
+                    ? `${t.catalog.inCart} (${shortLicenseTag(targetLicenseKey, lang)}) — ${formatMoney(targetPrice!)}`
+                    : `${t.beatPage.buyLicense} (${shortLicenseTag(targetLicenseKey, lang)}) — ${formatMoney(targetPrice!)}`}
                 </button>
               </div>
             </div>

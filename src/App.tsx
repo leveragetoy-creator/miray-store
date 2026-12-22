@@ -34,7 +34,7 @@ import { CartProvider, useCart } from './context/CartContext';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { PlayerProvider, usePlayer } from './context/PlayerContext';
 import { ToastProvider } from './context/ToastContext';
-import type { Beat, StoreData } from './types/store';
+import type { Beat, LicenseKey, StoreData } from './types/store';
 import { compareBeatsByOfferPriceAsc, offerMatchesMaxPrice } from './utils/beatPricing';
 import { searchBeatsStructured } from './utils/beatSearch';
 import { formatMoney } from './utils/cartDeals';
@@ -186,6 +186,7 @@ const BeatStoreApp: React.FC = () => {
   // Modals
   const [licenseModalBeat, setLicenseModalBeat] = useState<Beat | null>(null);
   const [licenseModalTab, setLicenseModalTab] = useState<'lease' | 'exclusive'>('lease');
+  const [licenseModalInitialKey, setLicenseModalInitialKey] = useState<LicenseKey | null>(null);
   const [freeDemoBeat, setFreeDemoBeat] = useState<Beat | null>(null);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [customBeatOpen, setCustomBeatOpen] = useState(false);
@@ -656,9 +657,11 @@ const BeatStoreApp: React.FC = () => {
     setVisibleCount(CATALOG_PAGE_SIZE);
   };
 
-  const openLicenseModal = (beat: Beat, tab?: 'lease' | 'exclusive') => {
+  const openLicenseModal = (beat: Beat, initialLicenseKey?: LicenseKey | null) => {
+    const resolvedKey = initialLicenseKey ?? (globalLicense === 'exclusive' ? 'exclusive' : null);
     setLicenseModalBeat(beat);
-    setLicenseModalTab(tab || (globalLicense === 'exclusive' ? 'exclusive' : 'lease'));
+    setLicenseModalInitialKey(resolvedKey);
+    setLicenseModalTab(resolvedKey === 'exclusive' ? 'exclusive' : 'lease');
   };
 
   const handleOpenBeatPage = (beat: Beat) => {
@@ -812,7 +815,7 @@ const BeatStoreApp: React.FC = () => {
           <DiscoverPage
             beats={visibleBeats}
             onBack={() => navigate('/', { restoreScroll: true })}
-            onOpenLicenseModal={(b) => openLicenseModal(b)}
+            onOpenLicenseModal={(b, lk) => openLicenseModal(b, lk)}
             onOpenBeatPage={handleOpenBeatPage}
             onLikesChanged={handleLikesChanged}
           />
@@ -837,7 +840,7 @@ const BeatStoreApp: React.FC = () => {
             onBack={() => navigate('/', { restoreScroll: true })}
             onSelectBeat={handleOpenBeatPage}
             onSelectTag={handleSelectTag}
-            onOpenLicenseModal={(b) => openLicenseModal(b)}
+            onOpenLicenseModal={(b, lk) => openLicenseModal(b, lk)}
             onOpenFreeDemo={(b) => setFreeDemoBeat(b)}
             onLikesChanged={handleLikesChanged}
           />
@@ -869,7 +872,7 @@ const BeatStoreApp: React.FC = () => {
           onBack={() => navigate('/', { restoreScroll: true })}
           onSelectBeat={handleOpenBeatPage}
           onSelectTag={handleSelectTag}
-          onOpenLicenseModal={(beat) => openLicenseModal(beat)}
+          onOpenLicenseModal={(beat, lk) => openLicenseModal(beat, lk)}
           onOpenFreeDemo={(beat) => setFreeDemoBeat(beat)}
           onLikesChanged={handleLikesChanged}
         />
@@ -1083,7 +1086,7 @@ const BeatStoreApp: React.FC = () => {
                           beat={beat}
                           queue={similarFallbackBeats}
                           onSelectTag={handleSelectTag}
-                          onOpenLicenseModal={(b) => openLicenseModal(b)}
+                          onOpenLicenseModal={(b, lk) => openLicenseModal(b, lk)}
                           onOpenBeatPage={handleOpenBeatPage}
                           onOpenFreeDemo={(b) => setFreeDemoBeat(b)}
                           onLikesChanged={handleLikesChanged}
@@ -1103,7 +1106,7 @@ const BeatStoreApp: React.FC = () => {
                         beat={beat}
                         queue={filteredBeats}
                         onSelectTag={handleSelectTag}
-                        onOpenLicenseModal={(b) => openLicenseModal(b)}
+                        onOpenLicenseModal={(b, lk) => openLicenseModal(b, lk)}
                         onOpenBeatPage={handleOpenBeatPage}
                         onOpenFreeDemo={(b) => setFreeDemoBeat(b)}
                         onLikesChanged={handleLikesChanged}
@@ -1119,7 +1122,7 @@ const BeatStoreApp: React.FC = () => {
                         index={index}
                         queue={filteredBeats}
                         onSelectTag={handleSelectTag}
-                        onOpenLicenseModal={(b) => openLicenseModal(b)}
+                        onOpenLicenseModal={(b, lk) => openLicenseModal(b, lk)}
                         onOpenBeatPage={handleOpenBeatPage}
                         onOpenFreeDemo={(b) => setFreeDemoBeat(b)}
                         onLikesChanged={handleLikesChanged}
@@ -1226,7 +1229,7 @@ const BeatStoreApp: React.FC = () => {
                         beat={beat}
                         queue={visibleBeats}
                         onSelectTag={handleSelectTag}
-                        onOpenLicenseModal={(b) => openLicenseModal(b)}
+                        onOpenLicenseModal={(b, lk) => openLicenseModal(b, lk)}
                         onOpenBeatPage={handleOpenBeatPage}
                         onOpenFreeDemo={(b) => setFreeDemoBeat(b)}
                         onLikesChanged={handleLikesChanged}
@@ -1267,7 +1270,7 @@ const BeatStoreApp: React.FC = () => {
             beats={visibleBeats}
             settings={store.settings}
             onSelectTag={handleSelectTag}
-            onOpenLicenseModal={(b) => openLicenseModal(b)}
+            onOpenLicenseModal={(b, lk) => openLicenseModal(b, lk)}
             onOpenBeatPage={handleOpenBeatPage}
             onOpenFreeDemo={(b) => setFreeDemoBeat(b)}
             onOpenCustomBeat={() => setCustomBeatOpen(true)}
@@ -1283,7 +1286,11 @@ const BeatStoreApp: React.FC = () => {
         settings={store.settings}
         exchangePayments={store.exchangePayments}
         initialTab={licenseModalTab}
-        onClose={() => setLicenseModalBeat(null)}
+        initialLicenseKey={licenseModalInitialKey}
+        onClose={() => {
+          setLicenseModalBeat(null);
+          setLicenseModalInitialKey(null);
+        }}
         onNavigate={(to) => navigate(to)}
       />
 
@@ -1310,18 +1317,18 @@ const BeatStoreApp: React.FC = () => {
         beats={visibleBeats}
         onClose={() => setAccountModalOpen(false)}
         onSignOut={logout}
-        onOpenLicenseModal={(b) => openLicenseModal(b)}
+        onOpenLicenseModal={(b, lk) => openLicenseModal(b, lk)}
         onOpenStudio={() => navigate('/admin')}
       />
 
       <StickyPlayer
-        onOpenLicenseModal={(b) => openLicenseModal(b)}
+        onOpenLicenseModal={(b, lk) => openLicenseModal(b, lk)}
         onOpenBeatPage={handleOpenBeatPage}
         onLikesChanged={handleLikesChanged}
       />
 
       <MobileFullPlayer
-        onOpenLicenseModal={(b) => openLicenseModal(b)}
+        onOpenLicenseModal={(b, lk) => openLicenseModal(b, lk)}
         onLikesChanged={handleLikesChanged}
       />
     </div>

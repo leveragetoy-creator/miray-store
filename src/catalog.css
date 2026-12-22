@@ -144,11 +144,18 @@
   background-color: var(--mr-tint);
 }
 .mr-actions button[aria-pressed=true], .mr-toolbar .mr-saved[aria-pressed=true] { color: var(--red); }
-.mr-price {
+.mr-price-slot {
   grid-area: price;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.mr-price {
   display: flex;
   align-items: center;
   justify-content: center;
+  width: 100%;
   gap: 8px;
   min-height: 43px;
   padding: 4px 6px;
@@ -160,6 +167,29 @@
   letter-spacing: -.025em;
   overflow-wrap: anywhere;
 }
+.mr-cart-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  gap: 4px;
+  min-height: 28px;
+  padding: 4px 5px;
+  border: 1px solid var(--gold);
+  border-radius: var(--radius-control);
+  background-color: var(--mr-tint);
+  color: var(--gold);
+  font: 600 10px/1.2 var(--font-mono);
+  letter-spacing: -.01em;
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.mr-cart-pill:hover {
+  background-color: color-mix(in srgb, var(--gold) 18%, var(--bg-surface));
+  color: var(--fg);
+}
+.mr-cart-pill svg { flex: none; }
 .mr-price small { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; }
 .mr-price[data-in-cart=true] { background-color: var(--mr-tint); border-color: var(--gold); color: var(--gold); }
 .mr-price:not(:disabled):hover { background-color: var(--accent-hover); color: var(--accent-ink); }
@@ -224,10 +254,11 @@
 }
 @container record (max-width: 390px) {
   .miray-track-row .mr-record-body {
-    grid-template-columns: 52px minmax(0,1fr) 88px;
+    grid-template-columns: 52px minmax(0,1fr) 98px;
     grid-template-areas: "cover info price" "cover spec price" "tags tags tags" "actions actions actions";
   }
   .miray-track-row .mr-price { font-size: 13px; gap: 4px; padding: 3px; }
+  .miray-track-row .mr-cart-pill { font-size: 9.5px; padding: 3px 4px; }
   .miray-track-row .mr-title { font-size: 18px; }
   .miray-track-row .mr-spec { padding: 0; font-size: 11px; }
   .miray-track-row .mr-tags { padding-right: 0; font-size: 12px; }

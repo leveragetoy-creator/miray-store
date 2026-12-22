@@ -27,8 +27,9 @@ import { useCart } from '../context/CartContext';
 import { useLanguage } from '../context/LanguageContext';
 import { getBeatDropTime, usePlayer, type QuickPreviewSeconds } from '../context/PlayerContext';
 import { useToast } from '../context/ToastContext';
-import type { Beat } from '../types/store';
+import type { Beat, LicenseKey } from '../types/store';
 import { formatDuration } from '../utils/audioPeaks';
+import { getValidTierPrice, shortLicenseTag } from '../utils/beatPricing';
 import { formatMoney } from '../utils/cartDeals';
 import { WaveformCanvas } from './WaveformCanvas';
 
@@ -111,7 +112,7 @@ export function DeckQueue({ onSelect, onClose }: { onSelect?: () => void; onClos
 }
 
 interface StickyPlayerProps {
-  onOpenLicenseModal: (beat: Beat) => void;
+  onOpenLicenseModal: (beat: Beat, initialLicenseKey?: LicenseKey) => void;
   onOpenBeatPage?: (beat: Beat) => void;
   onLikesChanged?: (beatId: string, likesCount: number) => void;
 }
@@ -122,7 +123,7 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
   onLikesChanged,
 }) => {
   const { isFavorite, toggleFavorite } = useAuth();
-  const { getDisplayPrice } = useCart();
+  const { getDisplayPrice, isInCart } = useCart();
   const { t, lang } = useLanguage();
   const { showToast } = useToast();
   const {
@@ -185,6 +186,28 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
 
   const progress = duration > 0 ? Math.min(1, currentTime / duration) : 0;
   const displayPrice = getDisplayPrice(currentBeat);
+  const cartEntry = isInCart(currentBeat.id);
+  const cartTierPrice = cartEntry ? getValidTierPrice(currentBeat, cartEntry.licenseKey) : null;
+  const useCartOffer = Boolean(cartEntry && cartTierPrice !== null);
+  const targetLicenseKey: LicenseKey = useCartOffer ? cartEntry!.licenseKey : displayPrice.licenseKey;
+  const targetPrice = useCartOffer ? cartTierPrice : displayPrice.price;
+  const targetIsExclusive = !useCartOffer && displayPrice.isExclusive;
+  const targetIsUnavailable = !useCartOffer && displayPrice.isUnavailable;
+  const playerPriceText =
+    currentBeat.status === 'sold'
+      ? t.catalog.sold
+      : targetIsUnavailable
+      ? lang === 'ru'
+        ? 'Недоступен'
+        : 'Unavailable'
+      : targetIsExclusive
+      ? t.catalog.makeOfferShort
+      : formatMoney(targetPrice!);
+  const playerTierShort = shortLicenseTag(targetLicenseKey, lang);
+  const playerBuyAriaLabel =
+    currentBeat.status === 'sold'
+      ? `${t.catalog.sold} · ${currentBeat.title}`
+      : `${useCartOffer ? `${t.catalog.inCart} · ` : ''}${playerTierShort} · ${currentBeat.title} · ${playerPriceText}`;
   const liked = isFavorite(currentBeat.id);
   const effectiveVolume = isMuted ? 0 : volume;
   const volumePercent = Math.round(effectiveVolume * 100);
@@ -295,19 +318,27 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
             <span data-testid="player-volume-percent">{volumePercent}%</span>
           </div>
         </div>
-        <button type="button" className="deck-buy" disabled={currentBeat.status === 'sold'} onClick={() => {
-          setQueueOpen(false);
-          setPreviewMenuOpen(false);
-          onOpenLicenseModal(currentBeat);
-        }}>
-          <ShoppingBag size={16} />
-          {currentBeat.status === 'sold'
-            ? t.catalog.sold
-            : displayPrice.isUnavailable
-            ? (lang === 'ru' ? 'Недоступен' : 'Unavailable')
-            : displayPrice.isExclusive
-            ? t.catalog.makeOfferShort
-            : formatMoney(displayPrice.price!)}
+        <button
+          type="button"
+          className="deck-buy"
+          data-testid="sticky-player-buy-btn"
+          data-offer-tier={targetLicenseKey}
+          data-in-cart={useCartOffer}
+          aria-label={playerBuyAriaLabel}
+          disabled={currentBeat.status === 'sold'}
+          onClick={() => {
+            setQueueOpen(false);
+            setPreviewMenuOpen(false);
+            onOpenLicenseModal(currentBeat, targetLicenseKey);
+          }}
+        >
+          {useCartOffer ? <Check size={15} /> : <ShoppingBag size={16} />}
+          <span>
+            {playerPriceText}
+            {currentBeat.status !== 'sold' && !targetIsUnavailable && (useCartOffer || targetLicenseKey !== 'mp3') && (
+              <small className="ml-1 opacity-85 text-[10px] uppercase">{playerTierShort}</small>
+            )}
+          </span>
         </button>
       </div>
     </div>

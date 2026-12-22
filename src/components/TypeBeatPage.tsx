@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { ArrowLeft, Play } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { usePlayer } from '../context/PlayerContext';
-import type { Beat } from '../types/store';
+import type { Beat, LicenseKey } from '../types/store';
 import { buildTypeBeatCollections } from '../utils/taxonomy';
 import { BeatCard } from './BeatCard';
 import { formatBeatsCount } from '../utils/pluralize';
@@ -13,7 +13,7 @@ interface TypeBeatPageProps {
   onBack: () => void;
   onSelectBeat: (beat: Beat) => void;
   onSelectTag: (tag: string) => void;
-  onOpenLicenseModal: (beat: Beat) => void;
+  onOpenLicenseModal: (beat: Beat, initialLicenseKey?: LicenseKey) => void;
   onOpenFreeDemo: (beat: Beat) => void;
   onLikesChanged?: (beatId: string, likesCount: number) => void;
 }

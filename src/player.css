@@ -31,8 +31,17 @@
 .deck-play .lucide-play { margin-left: 2px; }
 .deck-buy {
   flex: none; display: inline-flex; align-items: center; justify-content: center;
-  gap: 8px; padding: 0 16px; height: 40px;
+  gap: 7px; padding: 0 14px; height: 40px;
   font-size: 13px; font-weight: 750; border-radius: var(--radius-control);
+}
+.deck-buy[data-in-cart=true] {
+  background: var(--deck-wine);
+  border: 1px solid var(--gold);
+  color: var(--gold);
+}
+.deck-buy[data-in-cart=true]:hover:enabled {
+  background: var(--accent-hover);
+  color: var(--accent-ink);
 }
 .deck-line, .deck-strip, .deck-ident, .deck-tools, .deck-volume, .deck-transport, .deck-seek, .deck-track {
   display: flex; align-items: center;

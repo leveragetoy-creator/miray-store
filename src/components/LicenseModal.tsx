@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -23,7 +23,7 @@ import type {
   PublicExchangePaymentsSummary,
   StoreSettings,
 } from '../types/store';
-import { getValidTierPrice } from '../utils/beatPricing';
+import { BASE_LEASE_ORDER, getValidTierPrice, shortLicenseTag } from '../utils/beatPricing';
 import { buildChannelLinks, buildOrderSummaryText, formatMoney } from '../utils/cartDeals';
 import { localizeLicenseTier } from '../utils/licenseI18n';
 import { ContractPreviewModal } from './ContractPreviewModal';
@@ -35,6 +35,7 @@ interface LicenseModalProps {
   settings: StoreSettings;
   exchangePayments?: PublicExchangePaymentsSummary;
   initialTab?: 'lease' | 'exclusive';
+  initialLicenseKey?: LicenseKey | null;
   onClose: () => void;
   onNavigate?: (path: string) => void;
 }
@@ -45,14 +46,15 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
   settings,
   exchangePayments,
   initialTab = 'lease',
+  initialLicenseKey = null,
   onClose,
   onNavigate,
 }) => {
   const { user } = useAuth();
-  const { addItem, setIsOpen, isInCart, globalLicense, getSelectedLicense, setSelectedLicense } =
-    useCart();
+  const { addItem, setIsOpen, isInCart, globalLicense, getSelectedLicense } = useCart();
   const { t, lang } = useLanguage();
   const { showToast } = useToast();
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
 
   const [tab, setTab] = useState<'lease' | 'exclusive'>(initialTab);
   const [selectedKey, setSelectedKey] = useState<LeaseLicenseKey>('mp3');
@@ -74,15 +76,29 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
   const [leaseOfferSubmitting, setLeaseOfferSubmitting] = useState(false);
   const [leaseOfferError, setLeaseOfferError] = useState<string | null>(null);
 
+  const resolveFirstValidLease = (b: Beat): LeaseLicenseKey => {
+    for (const k of BASE_LEASE_ORDER) {
+      if (getValidTierPrice(b, k) !== null) return k;
+    }
+    return 'mp3';
+  };
+
   useEffect(() => {
     if (!beat) return;
     const inCart = isInCart(beat.id);
-    if (inCart) {
-      setSelectedKey(inCart.licenseKey);
-      setTab(initialTab);
-    } else if (initialTab === 'exclusive' || globalLicense === 'exclusive') {
+    if (initialLicenseKey === 'exclusive') {
       setTab('exclusive');
-      setSelectedKey(getSelectedLicense(beat.id));
+      setSelectedKey(inCart ? inCart.licenseKey : resolveFirstValidLease(beat));
+    } else if (initialLicenseKey) {
+      // Strictly honour the explicit tier shown on the clicked button (never silently jump to cart tier!)
+      setTab('lease');
+      setSelectedKey(initialLicenseKey);
+    } else if (initialTab === 'exclusive' || (!inCart && globalLicense === 'exclusive')) {
+      setTab('exclusive');
+      setSelectedKey(inCart ? inCart.licenseKey : getSelectedLicense(beat.id));
+    } else if (inCart) {
+      setTab('lease');
+      setSelectedKey(inCart.licenseKey);
     } else {
       setTab('lease');
       setSelectedKey(getSelectedLicense(beat.id));
@@ -93,7 +109,21 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
     setLeaseOfferError(null);
     setShowCompare(false);
     setHoneypot('');
-  }, [beat, initialTab, globalLicense, isInCart, getSelectedLicense]);
+  }, [beat, initialTab, initialLicenseKey, globalLicense, isInCart, getSelectedLicense]);
+
+  // On narrow/short viewports (320-360px), scroll the initially selected card into view so the buyer sees why the footer shows its price
+  useEffect(() => {
+    if (!beat || tab !== 'lease') return;
+    const raf = requestAnimationFrame(() => {
+      const container = scrollBodyRef.current;
+      if (!container) return;
+      const selectedEl = container.querySelector<HTMLElement>(
+        `[data-license-choice="${selectedKey}"]`
+      );
+      selectedEl?.scrollIntoView({ block: 'nearest', behavior: 'auto' });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [beat, tab, selectedKey]);
 
   useEffect(() => {
     if (user) {
@@ -113,14 +143,24 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
   const getTierPrice = (key: LeaseLicenseKey): number | null => getValidTierPrice(beat, key);
   const selectedPrice = getTierPrice(selectedKey);
   const isSelectedUnavailable = !isSold && selectedPrice === null;
+  const selectedTierObj = leaseTiers.find((l) => l.key === selectedKey);
+  const selectedTierLabel = selectedTierObj?.name || shortLicenseTag(selectedKey, lang);
+  const cartTierObj = cartEntry ? leaseTiers.find((l) => l.key === cartEntry.licenseKey) : null;
+  const cartTierLabel = cartEntry
+    ? cartTierObj?.name || shortLicenseTag(cartEntry.licenseKey, lang)
+    : null;
+  const cartTierPrice = cartEntry ? getTierPrice(cartEntry.licenseKey) : null;
+  const isReplacingCartTier = Boolean(
+    cartEntry && cartEntry.licenseKey !== selectedKey && !isSelectedUnavailable
+  );
 
   const handleSelectTier = (key: LeaseLicenseKey) => {
     if (getTierPrice(key) === null) {
       showToast(t.catalog.licenseUnavailable, 'error');
       return;
     }
+    // Keep selection local inside the modal until explicit confirmation (Escape/Close never mutates cart or catalog!)
     setSelectedKey(key);
-    setSelectedLicense(beat.id, key);
   };
 
   const handleAddToCart = () => {
@@ -305,7 +345,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
             </div>
 
             {/* Scrollable Body */}
-            <div className="commerce-scroll flex-1 overflow-y-auto px-5 py-4 space-y-4">
+            <div ref={scrollBodyRef} className="commerce-scroll flex-1 overflow-y-auto px-5 py-4 space-y-4">
               {isSold && (
                 <div role="alert" className="commerce-error">
                   {t.catalog.licenseUnavailable}
@@ -323,6 +363,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                       return (
                         <div
                           key={key}
+                          data-license-choice={key}
                           className={`license-choice ${unavailable ? 'opacity-50' : ''}`}
                           data-selected={isSelected}
                         >
@@ -662,9 +703,40 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
 
               {tab === 'lease' ? (
                 <div className="flex flex-col gap-2">
+                  {!isSold && !isSelectedUnavailable && (
+                    isReplacingCartTier && cartEntry && cartTierPrice !== null ? (
+                      <div
+                        data-testid="license-replace-notice"
+                        className="rounded-[var(--radius-control)] border border-[var(--gold)]/45 bg-[var(--bg-surface)] px-3 py-2 text-[11px] leading-snug text-[var(--fg)]"
+                      >
+                        {lang === 'ru'
+                          ? `В корзине: ${cartTierLabel} (${formatMoney(cartTierPrice)}) → заменится на ${selectedTierLabel} (${formatMoney(selectedPrice!)})`
+                          : `In cart: ${cartTierLabel} (${formatMoney(cartTierPrice)}) → replaces with ${selectedTierLabel} (${formatMoney(selectedPrice!)})`}
+                      </div>
+                    ) : (
+                      <div
+                        data-testid="license-selected-summary"
+                        className="flex items-center justify-between gap-2 text-[11px] font-medium text-[var(--low)]"
+                      >
+                        <span className="truncate">
+                          {cartEntry
+                            ? lang === 'ru'
+                              ? `В корзине: ${selectedTierLabel}`
+                              : `In cart: ${selectedTierLabel}`
+                            : lang === 'ru'
+                            ? `Выбран тариф: ${selectedTierLabel}`
+                            : `Selected: ${selectedTierLabel}`}
+                        </span>
+                        <span className="font-mono-tech font-bold text-[var(--gold)] shrink-0">
+                          {formatMoney(selectedPrice!)}
+                        </span>
+                      </div>
+                    )
+                  )}
                   <button
                     type="button"
                     data-testid="license-add-to-cart-btn"
+                    data-selected-tier={selectedKey}
                     disabled={isSold || isSelectedUnavailable}
                     onClick={handleAddToCart}
                     className="btn-accent inline-flex h-12 w-full items-center justify-center gap-2 rounded-[var(--radius-control)] text-sm font-bold disabled:opacity-40 cursor-pointer"
@@ -675,6 +747,8 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                         ? lang === 'ru'
                           ? 'Тариф недоступен для этого бита'
                           : 'Tier unavailable for this beat'
+                        : isReplacingCartTier
+                        ? `${lang === 'ru' ? 'Заменить на' : 'Replace with'} ${shortLicenseTag(selectedKey, lang)} • ${formatMoney(selectedPrice!)}`
                         : cartEntry
                         ? `${t.licensing.updateCart} • ${formatMoney(selectedPrice!)}`
                         : `${t.licensing.addToCart} • ${formatMoney(selectedPrice!)}`}

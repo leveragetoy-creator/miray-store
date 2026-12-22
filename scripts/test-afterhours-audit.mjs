@@ -839,10 +839,11 @@ async function runTests() {
     await page.keyboard.press('Escape');
     await page.getByTestId('select-license-tier-mp3').click();
     await page.goto(`${baseUrl}/?q=150+bpm&key=A+Min&maxPrice=30`, { waitUntil: 'networkidle' });
-    const xgBtn = page.locator('.miray-track-row', { hasText: 'XG' }).locator('.mr-price');
+    const xgRow = page.locator('.miray-track-row', { hasText: 'XG' });
+    const xgBtn = xgRow.locator('.mr-price');
     const xgText = await xgBtn.innerText();
     assert.ok(xgText.includes('$29.99'), `Catalog row shows matching MP3 offer price ($29.99), got: ${xgText}`);
-    const badge = xgBtn.getByTestId('in-cart-tier-badge-beat-xg');
+    const badge = xgRow.getByTestId('in-cart-tier-badge-beat-xg');
     await badge.waitFor({ state: 'visible' });
     assert.ok((await badge.innerText()).toLowerCase().includes('stems'), 'In-cart Stems tier badge shown separately');
     // Cart still has Stems ($99.99), untouched!

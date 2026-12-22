@@ -179,11 +179,16 @@ export function applyExchangePaymentsMigration(store) {
           )
         : lic.features;
       const nextFeaturesRu = Array.isArray(lic.featuresRu)
-        ? lic.featuresRu.map((f) =>
-            /мгновенн\S*\s+договор|instant\s+lease\s+contract\s+pdf|instant\s+pdf/i.test(String(f || ''))
-              ? cleanRu
-              : f
-          )
+        ? lic.featuresRu.map((f) => {
+            const str = String(f || '');
+            if (/мгновенн\S*\s+договор|instant\s+lease\s+contract\s+pdf|instant\s+pdf/i.test(str)) {
+              return cleanRu;
+            }
+            if (/неэксклюзивная\s+коммерческая\s+очистка\s+прав/i.test(str)) {
+              return 'Неэксклюзивные коммерческие права';
+            }
+            return f;
+          })
         : lic.featuresRu;
       return {
         ...lic,

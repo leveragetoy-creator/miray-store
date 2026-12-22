@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -16,9 +16,9 @@ import { useCart, type LeaseLicenseKey } from '../context/CartContext';
 import { useLanguage } from '../context/LanguageContext';
 import { getBeatDropTime, usePlayer } from '../context/PlayerContext';
 import { useToast } from '../context/ToastContext';
-import type { Beat, LicenseTier, StoreSettings } from '../types/store';
+import type { Beat, LicenseKey, LicenseTier, StoreSettings } from '../types/store';
 import { formatDuration } from '../utils/audioPeaks';
-import { getValidTierPrice } from '../utils/beatPricing';
+import { BASE_LEASE_ORDER, getValidTierPrice, shortLicenseTag } from '../utils/beatPricing';
 import { findSimilarBeatsClient } from '../utils/beatSearch';
 import { formatMoney } from '../utils/cartDeals';
 import { localizeLicenseTier, localizeMood } from '../utils/licenseI18n';
@@ -34,7 +34,7 @@ interface BeatDetailPageProps {
   onBack: () => void;
   onSelectBeat: (beat: Beat) => void;
   onSelectTag: (tag: string) => void;
-  onOpenLicenseModal: (beat: Beat) => void;
+  onOpenLicenseModal: (beat: Beat, initialLicenseKey?: LicenseKey) => void;
   onOpenFreeDemo: (beat: Beat) => void;
   onLikesChanged?: (beatId: string, likesCount: number) => void;
 }
@@ -64,10 +64,27 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
     addToQueue,
     seekTo,
   } = usePlayer();
-  const { addItem, isInCart, getSelectedLicense, setSelectedLicense, setIsOpen } = useCart();
+  const { addItem, isInCart, getSelectedLicense, globalLicense, setIsOpen } = useCart();
   const { t, lang } = useLanguage();
   const { showToast } = useToast();
   const [copied, setCopied] = useState(false);
+
+  const resolveInitialDetailKey = (): LeaseLicenseKey => {
+    if (!beat) return 'mp3';
+    const inCart = isInCart(beat.id);
+    if (inCart) return inCart.licenseKey;
+    const pref = getSelectedLicense(beat.id);
+    if (getValidTierPrice(beat, pref) !== null) return pref;
+    for (const k of BASE_LEASE_ORDER) {
+      if (getValidTierPrice(beat, k) !== null) return k;
+    }
+    return 'mp3';
+  };
+  const [selectedKey, setSelectedKey] = useState<LeaseLicenseKey>(resolveInitialDetailKey);
+
+  useEffect(() => {
+    setSelectedKey(resolveInitialDetailKey());
+  }, [beat?.id, globalLicense, isInCart, getSelectedLicense]);
 
   const similarBeats = useMemo(
     () => (beat ? findSimilarBeatsClient(beat, allBeats, 4, new Set(), recentlyPlayedIds) : []),
@@ -100,7 +117,6 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
   const leaseTiers = licenses
     .filter((l) => l.key !== 'exclusive')
     .map((tier) => localizeLicenseTier(tier, lang));
-  const selectedKey = getSelectedLicense(beat.id);
   const cartEntry = isInCart(beat.id);
   const dropTime = getBeatDropTime(beat);
   const displayTags = getDisplayBeatTags(beat);
@@ -109,6 +125,10 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
   const getPriceForTier = (key: LeaseLicenseKey) => getValidTierPrice(beat, key);
   const selectedPrice = getPriceForTier(selectedKey);
   const isSelectedUnavailable = !isSold && selectedPrice === null;
+  const cartTierPrice = cartEntry ? getPriceForTier(cartEntry.licenseKey) : null;
+  const isReplacingCartTier = Boolean(
+    cartEntry && cartEntry.licenseKey !== selectedKey && !isSelectedUnavailable
+  );
 
   const handleShare = async () => {
     const url = `${window.location.origin}/beats/${beat.slug || beat.id}`;
@@ -303,7 +323,7 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
                       key={key}
                       type="button"
                       disabled={unavailable}
-                      onClick={() => !unavailable && setSelectedLicense(beat.id, key)}
+                      onClick={() => !unavailable && setSelectedKey(key)}
                       aria-pressed={active}
                       className={unavailable ? 'opacity-45 cursor-not-allowed' : undefined}
                     >
@@ -324,10 +344,21 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
           )}
 
           {/* Primary Actions — ALWAYS positioned cleanly above StickyPlayer on 1280×720+ */}
+          {!isSold && isReplacingCartTier && cartEntry && cartTierPrice !== null && (
+            <p
+              data-testid="beat-detail-replace-notice"
+              className="rounded-lg border border-[var(--gold)]/45 bg-[var(--bg-surface)] px-3 py-1.5 text-[11px] text-[var(--fg)]"
+            >
+              {lang === 'ru'
+                ? `В корзине: ${shortLicenseTag(cartEntry.licenseKey, lang)} (${formatMoney(cartTierPrice)}) → заменится на ${shortLicenseTag(selectedKey, lang)} (${formatMoney(selectedPrice!)})`
+                : `In cart: ${shortLicenseTag(cartEntry.licenseKey, lang)} (${formatMoney(cartTierPrice)}) → replaces with ${shortLicenseTag(selectedKey, lang)} (${formatMoney(selectedPrice!)})`}
+            </p>
+          )}
           <div className="mr-purchase flex flex-wrap items-center gap-2 pt-1">
             <button
               type="button"
               data-testid="beat-detail-add-to-cart"
+              data-selected-tier={selectedKey}
               disabled={isSold || isSelectedUnavailable}
               onClick={() => {
                 if (isSelectedUnavailable) {
@@ -348,6 +379,8 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
                   ? lang === 'ru'
                     ? 'Тариф недоступен'
                     : 'Tier unavailable'
+                  : isReplacingCartTier
+                  ? `${lang === 'ru' ? 'Заменить на' : 'Replace with'} ${shortLicenseTag(selectedKey, lang)} • ${formatMoney(selectedPrice!)}`
                   : cartEntry
                   ? `${t.licensing.updateCart} • ${formatMoney(selectedPrice!)}`
                   : `${t.licensing.addToCart} • ${formatMoney(selectedPrice!)}`}
@@ -357,7 +390,7 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
             {!isSold && (
               <button
                 type="button"
-                onClick={() => onOpenLicenseModal(beat)}
+                onClick={() => onOpenLicenseModal(beat, selectedKey)}
                 className="inline-flex h-11 items-center justify-center rounded-xl border border-white/15 bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-zinc-200 hover:border-white/30 hover:text-white cursor-pointer"
               >
                 {t.beatPage.detailsLink}
