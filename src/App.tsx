@@ -35,6 +35,7 @@ import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { PlayerProvider, usePlayer } from './context/PlayerContext';
 import { ToastProvider } from './context/ToastContext';
 import type { Beat, StoreData } from './types/store';
+import { compareBeatsByOfferPriceAsc, offerMatchesMaxPrice } from './utils/beatPricing';
 import { searchBeatsStructured } from './utils/beatSearch';
 import { formatMoney } from './utils/cartDeals';
 import { localizeLicenseTier } from './utils/licenseI18n';
@@ -148,7 +149,7 @@ function readInitialFilters() {
 const BeatStoreApp: React.FC = () => {
   const { user, favoriteBeatIds, logout } = useAuth();
   const { currentBeat, playAll } = usePlayer();
-  const { globalLicense, clearGlobalLicense } = useCart();
+  const { globalLicense, clearGlobalLicense, getDisplayPrice } = useCart();
   const { t, lang } = useLanguage();
 
   const [store, setStore] = useState<StoreData | null>(null);
@@ -354,17 +355,6 @@ const BeatStoreApp: React.FC = () => {
     favoritesOnly,
   ]);
 
-  // Reset pagination to first 20 whenever filter/search/sort changes (preserves on viewMode switch!)
-  const filterSignature = `${debouncedQuery}|${selectedGenre}|${selectedKey}|${selectedMood}|${selectedTypeBeat}|${activeTag || ''}|${sortBy}|${maxPrice}|${effectiveBpmMin}|${effectiveBpmMax}|${favoritesOnly}`;
-  const prevFilterSigRef = useRef(filterSignature);
-  useEffect(() => {
-    if (prevFilterSigRef.current !== filterSignature) {
-      prevFilterSigRef.current = filterSignature;
-      setVisibleCount(CATALOG_PAGE_SIZE);
-      savedVisibleCountRef.current = CATALOG_PAGE_SIZE;
-    }
-  }, [filterSignature]);
-
   const genres = useMemo(() => {
     const map = new Map<string, string>();
     for (const b of visibleBeats) {
@@ -451,7 +441,9 @@ const BeatStoreApp: React.FC = () => {
           const artists = getBeatTypeBeatArtists(beat).map((a) => a.toLowerCase());
           if (!artists.includes(draft.typeBeat.toLowerCase())) return false;
         }
-        if (draft.maxPrice > 0 && (beat.prices.mp3 ?? 0) > draft.maxPrice) return false;
+        if (draft.maxPrice > 0 && !offerMatchesMaxPrice(getDisplayPrice(beat), draft.maxPrice)) {
+          return false;
+        }
         if (beat.bpm < draft.bpmMin || beat.bpm > draft.bpmMax) return false;
         if (activeTag && !beatMatchesTag(beat, activeTag)) return false;
         if (favoritesOnly && !favoriteBeatIds.includes(beat.id)) return false;
@@ -460,7 +452,7 @@ const BeatStoreApp: React.FC = () => {
       if (!debouncedQuery.trim()) return base.length;
       return searchBeatsStructured(base, debouncedQuery).exactMatches.length;
     },
-    [visibleBeats, activeTag, favoritesOnly, favoriteBeatIds, debouncedQuery]
+    [visibleBeats, activeTag, favoritesOnly, favoriteBeatIds, debouncedQuery, getDisplayPrice]
   );
 
   const handleApplyMobileFilters = useCallback(
@@ -478,16 +470,28 @@ const BeatStoreApp: React.FC = () => {
 
   // Structured filtering & exact vs separate similar results
   const { filteredBeats, similarFallbackBeats } = useMemo(() => {
+    const offerById = new Map<string, ReturnType<typeof getDisplayPrice>>();
+    const getOffer = (beat: Beat) => {
+      let cached = offerById.get(beat.id);
+      if (!cached) {
+        cached = getDisplayPrice(beat);
+        offerById.set(beat.id, cached);
+      }
+      return cached;
+    };
+
     const baseFiltered = visibleBeats.filter((beat) => {
       if (!beatMatchesGenre(beat, selectedGenre)) return false;
-      if (selectedKey !== 'All' && beat.musicalKey !== selectedKey) return false;
+      if (selectedKey !== 'All' && beat.musicalKey.toLowerCase() !== selectedKey.toLowerCase()) {
+        return false;
+      }
       if (selectedMood !== 'All' && beat.mood.toLowerCase() !== selectedMood.toLowerCase())
         return false;
       if (selectedTypeBeat !== 'All') {
         const artists = getBeatTypeBeatArtists(beat).map((a) => a.toLowerCase());
         if (!artists.includes(selectedTypeBeat.toLowerCase())) return false;
       }
-      if (maxPrice > 0 && (beat.prices.mp3 ?? 0) > maxPrice) return false;
+      if (maxPrice > 0 && !offerMatchesMaxPrice(getOffer(beat), maxPrice)) return false;
       if (beat.bpm < effectiveBpmMin || beat.bpm > effectiveBpmMax) return false;
       if (activeTag && !beatMatchesTag(beat, activeTag)) return false;
       if (favoritesOnly && !favoriteBeatIds.includes(beat.id)) return false;
@@ -497,7 +501,9 @@ const BeatStoreApp: React.FC = () => {
     const sorter = (a: Beat, b: Beat) => {
       if (sortBy === 'popular') return b.plays - a.plays;
       if (sortBy === 'bpm_asc') return a.bpm - b.bpm;
-      if (sortBy === 'price_asc') return a.prices.mp3 - b.prices.mp3;
+      if (sortBy === 'price_asc') {
+        return compareBeatsByOfferPriceAsc(a, getOffer(a), b, getOffer(b));
+      }
       return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     };
 
@@ -511,7 +517,8 @@ const BeatStoreApp: React.FC = () => {
     const res = searchBeatsStructured(baseFiltered, debouncedQuery, 8);
     return {
       filteredBeats: [...res.exactMatches].sort(sorter),
-      similarFallbackBeats: res.similarMatches,
+      // Never mask a price-cap empty state with similar matches
+      similarFallbackBeats: maxPrice > 0 ? [] : res.similarMatches,
     };
   }, [
     visibleBeats,
@@ -527,7 +534,27 @@ const BeatStoreApp: React.FC = () => {
     favoriteBeatIds,
     debouncedQuery,
     sortBy,
+    getDisplayPrice,
   ]);
+
+  // Reset pagination to first 20 ONLY when the resulting ordered beat set actually changes
+  const orderedResultIds = useMemo(
+    () => filteredBeats.map((b) => b.id).join(','),
+    [filteredBeats]
+  );
+  const prevOrderedIdsRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (loading) return;
+    if (prevOrderedIdsRef.current === null) {
+      prevOrderedIdsRef.current = orderedResultIds;
+      return;
+    }
+    if (prevOrderedIdsRef.current !== orderedResultIds) {
+      prevOrderedIdsRef.current = orderedResultIds;
+      setVisibleCount(CATALOG_PAGE_SIZE);
+      savedVisibleCountRef.current = CATALOG_PAGE_SIZE;
+    }
+  }, [orderedResultIds, loading]);
 
   const commitSearch = useCallback(
     (term: string) => {
@@ -689,6 +716,16 @@ const BeatStoreApp: React.FC = () => {
       document.title = `Beat Packs | ${brandShort}`;
     } else if (route.type === 'discover') {
       document.title = `Discover Beats | ${brandShort}`;
+    } else if (route.type === 'my_orders') {
+      document.title =
+        lang === 'ru'
+          ? `Мои заказы и загрузки — ${store.settings.storeName}`
+          : `My Orders & Downloads — ${store.settings.storeName}`;
+    } else if (route.type === 'order') {
+      document.title =
+        lang === 'ru'
+          ? `Заказ ${route.orderCode} — ${store.settings.storeName}`
+          : `Order ${route.orderCode} — ${store.settings.storeName}`;
     } else if (route.type === 'admin') {
       document.title = `Studio Admin — ${store.settings.storeName}`;
     } else if (route.type === 'not_found') {
@@ -696,7 +733,7 @@ const BeatStoreApp: React.FC = () => {
     } else {
       document.title = `${store.settings.storeName} — Dark Trap & Rage Beats`;
     }
-  }, [route, activeDetailBeat, store]);
+  }, [route, activeDetailBeat, store, lang]);
 
   const motion = useMotion(store?.settings.heroAnimationEnabled !== false);
   useEntrance(motion.active, route.type, Boolean(store && !loading));
@@ -996,14 +1033,35 @@ const BeatStoreApp: React.FC = () => {
                   <p className="mt-1 text-xs text-zinc-400">
                     {similarFallbackBeats.length > 0
                       ? t.v3.noExactMatchesDesc
+                      : maxPrice > 0 && activeGlobalLicenseTier
+                      ? lang === 'ru'
+                        ? `Для тарифа «${activeGlobalLicenseTier.name}» нет битов в пределах лимита ${formatMoney(maxPrice)}.`
+                        : `No beats match "${activeGlobalLicenseTier.name}" within the ${formatMoney(maxPrice)} price cap.`
                       : t.catalog.noResultsDesc}
                   </p>
-                  <button
-                    onClick={resetAllFilters}
-                    className="btn-accent mt-5 rounded-xl px-5 py-2.5 text-xs font-bold cursor-pointer"
-                  >
-                    {t.catalog.resetAll}
-                  </button>
+                  <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                    {maxPrice > 0 && (
+                      <button
+                        type="button"
+                        data-testid="remove-price-limit-btn"
+                        onClick={() => setMaxPrice(0)}
+                        className="btn-accent rounded-xl px-5 py-2.5 text-xs font-bold cursor-pointer"
+                      >
+                        {lang === 'ru' ? 'Убрать лимит цены' : 'Remove price limit'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={resetAllFilters}
+                      className={
+                        maxPrice > 0
+                          ? 'btn-night-outline rounded-xl px-5 py-2.5 text-xs font-semibold cursor-pointer'
+                          : 'btn-accent rounded-xl px-5 py-2.5 text-xs font-bold cursor-pointer'
+                      }
+                    >
+                      {t.catalog.resetAll}
+                    </button>
+                  </div>
                 </div>
 
                 {/* Explicitly separated Similar Results (NEVER mixed with exact results!) */}

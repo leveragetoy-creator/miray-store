@@ -193,8 +193,13 @@ export const MobileFullPlayer: React.FC<MobileFullPlayerProps> = ({
                 <button type="button" className="deck-buy" disabled={currentBeat.status === 'sold'}
                   onClick={() => { close(); onOpenLicenseModal(currentBeat); }}>
                   <ShoppingBag size={18} />
-                  {currentBeat.status === 'sold' ? t.catalog.sold : displayPrice.isExclusive
-                    ? t.licensing.makeOffer : `${t.beatPage.buyLicense} — ${formatMoney(displayPrice.price ?? 29.99)}`}
+                  {currentBeat.status === 'sold'
+                    ? t.catalog.sold
+                    : displayPrice.isUnavailable
+                    ? (lang === 'ru' ? 'Тариф недоступен' : 'Tier unavailable')
+                    : displayPrice.isExclusive
+                    ? t.licensing.makeOffer
+                    : `${t.beatPage.buyLicense} — ${formatMoney(displayPrice.price!)}`}
                 </button>
               </div>
             </div>

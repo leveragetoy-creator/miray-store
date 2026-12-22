@@ -116,11 +116,72 @@ export function getActiveExclusiveReserve(store, beatId, nowMs = Date.now()) {
 }
 
 /**
+ * Pure-Node PKZIP Central Directory entry name reader (no external dependencies).
+ * Safely inspects a ZIP buffer to verify whether MIDI files (.mid / .midi) are present.
+ */
+export function inspectZipEntryNames(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 22) return [];
+  // Locate End of Central Directory record (signature 0x06054b50) near end of buffer
+  const maxBack = Math.min(buffer.length, 65557);
+  let eocdOffset = -1;
+  for (let i = buffer.length - 22; i >= buffer.length - maxBack; i--) {
+    if (buffer.readUInt32LE(i) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset < 0) return [];
+  const totalEntries = buffer.readUInt16LE(eocdOffset + 10);
+  const cdSize = buffer.readUInt32LE(eocdOffset + 12);
+  const cdOffset = buffer.readUInt32LE(eocdOffset + 16);
+  if (cdOffset + cdSize > buffer.length) return [];
+
+  const names = [];
+  let cursor = cdOffset;
+  for (let idx = 0; idx < totalEntries && cursor + 46 <= buffer.length; idx++) {
+    if (buffer.readUInt32LE(cursor) !== 0x02014b50) break;
+    const nameLen = buffer.readUInt16LE(cursor + 28);
+    const extraLen = buffer.readUInt16LE(cursor + 30);
+    const commentLen = buffer.readUInt16LE(cursor + 32);
+    if (cursor + 46 + nameLen > buffer.length) break;
+    const name = buffer.subarray(cursor + 46, cursor + 46 + nameLen).toString('utf8');
+    names.push(name);
+    cursor += 46 + nameLen + extraLen + commentLen;
+  }
+  return names;
+}
+
+function zipEntriesContainMidi(names) {
+  return (names || []).some((entry) => {
+    const clean = String(entry || '').trim();
+    if (!clean || clean.endsWith('/') || clean.startsWith('__MACOSX/')) return false;
+    return /\.midi?$/i.test(clean);
+  });
+}
+
+async function readLocalOrPrivateFileBuffer(fileVer) {
+  if (!fileVer || !fileVer.ref) return null;
+  const ref = String(fileVer.ref);
+  if (fileVer.isPrivateKey) {
+    return readPrivateObject(ref);
+  }
+  if (ref.startsWith('/uploads/')) {
+    const rel = ref.replace('/uploads/', '');
+    const full = path.join(UPLOADS_DIR, rel);
+    if (full.startsWith(UPLOADS_DIR) && fs.existsSync(full)) {
+      return fs.readFileSync(full);
+    }
+  }
+  return null;
+}
+
+/**
  * Resolves immutable private/clean deliverable file references for a beat + license tier.
  * Never returns a public tagged demoAudioUrl as a paid master!
  */
 export function snapshotItemFileVersions(beat, licenseKey) {
-  const expectedFiles = expectedFilesForLicenseKey(licenseKey);
+  const baseExpected = expectedFilesForLicenseKey(licenseKey);
+  const expectedFiles = [...baseExpected];
   const versions = {};
   if (!beat) return { expectedFiles, fileVersions: versions, missingFiles: expectedFiles };
 
@@ -135,6 +196,7 @@ export function snapshotItemFileVersions(beat, licenseKey) {
     (beat.audioUrl && beat.audioUrl !== beat.demoAudioUrl ? beat.audioUrl : '');
   const cleanWav = pm.wav || dl.wavUrl || '';
   const cleanStems = pm.stems || dl.stemsUrl || '';
+  const cleanMidi = pm.midi || dl.midiUrl || '';
 
   if (expectedFiles.includes('mp3') && cleanMp3) {
     versions.mp3 = {
@@ -157,9 +219,94 @@ export function snapshotItemFileVersions(beat, licenseKey) {
       isPrivateKey: Boolean(pm.stems),
     };
   }
+  if (licenseKey === 'exclusive' && cleanMidi) {
+    if (!expectedFiles.includes('midi')) expectedFiles.push('midi');
+    versions.midi = {
+      ref: cleanMidi,
+      version: `${beat.id}-midi-${assetVer}`,
+      isPrivateKey: Boolean(pm.midi),
+    };
+  }
 
   const missingFiles = expectedFiles.filter((f) => !versions[f]?.ref);
   return { expectedFiles, fileVersions: versions, missingFiles };
+}
+
+/**
+ * Inspects whether a beat satisfies ALL deliverables promised in the Exclusive Rights contract
+ * (server/contracts.js Clause 4: 24-bit WAV, Trackout Stems, MP3, and Original MIDI Files).
+ * MIDI is verified via either:
+ *   1. Separate MIDI asset (privateMasters.midi or deliveryLinks.midiUrl)
+ *   2. Real .mid/.midi entry inside the local/private Stems ZIP (PKZIP Central Directory check)
+ *   3. Owner-verified stemsMetadata.hasMidi === true for external URLs
+ */
+export async function inspectExclusiveKitReadiness(beat) {
+  if (!beat) {
+    return {
+      beatId: null,
+      beatTitle: '',
+      ready: false,
+      hasMidi: false,
+      midiSource: null,
+      missingFiles: ['mp3', 'wav', 'stems', 'midi'],
+      ownerWarning: 'Бит не найден.',
+    };
+  }
+
+  const snap = snapshotItemFileVersions(beat, 'exclusive');
+  const missingFiles = [];
+  for (const kind of ['mp3', 'wav', 'stems']) {
+    const ver = snap.fileVersions[kind];
+    if (!ver || !(await verifyFileVersionExists(ver))) {
+      missingFiles.push(kind);
+    }
+  }
+
+  let hasMidi = false;
+  let midiSource = null;
+
+  // 1. Separate MIDI file
+  if (snap.fileVersions.midi && (await verifyFileVersionExists(snap.fileVersions.midi))) {
+    hasMidi = true;
+    midiSource = 'separate';
+  }
+
+  // 2. Real .mid/.midi entry inside Stems ZIP
+  if (!hasMidi && snap.fileVersions.stems) {
+    const zipBuf = await readLocalOrPrivateFileBuffer(snap.fileVersions.stems);
+    if (zipBuf) {
+      const entries = inspectZipEntryNames(zipBuf);
+      if (zipEntriesContainMidi(entries)) {
+        hasMidi = true;
+        midiSource = 'stems_zip';
+      }
+    }
+  }
+
+  // 3. Explicit owner-verified flag for external stems URLs
+  if (!hasMidi && beat.stemsMetadata?.hasMidi === true && snap.fileVersions.stems) {
+    hasMidi = true;
+    midiSource = 'verified_metadata';
+  }
+
+  if (!hasMidi) {
+    missingFiles.push('midi');
+  }
+
+  const ready = missingFiles.length === 0;
+  const ownerWarning = ready
+    ? null
+    : `Эксклюзивный договор обещает Original MIDI Files + MP3/WAV/Stems, но у «${beat.title}» не хватает: ${missingFiles.join(', ')}. Загрузите отдельный MIDI-файл или добавьте .mid в архив Stems.`;
+
+  return {
+    beatId: beat.id,
+    beatTitle: beat.title,
+    ready,
+    hasMidi,
+    midiSource,
+    missingFiles,
+    ownerWarning,
+  };
 }
 
 /**
@@ -212,6 +359,7 @@ export async function createExchangeOrder({
   idempotencyKey = '',
   siteUrl = '',
   requireCompleteAssets = false,
+  validateExclusiveKit = false,
 }) {
   const storeSnap = readStore();
   const cleanIdem = clampText(idempotencyKey, 80);
@@ -289,12 +437,18 @@ export async function createExchangeOrder({
       return { ok: false, status: 400, error: 'Укажите корректную сумму Exclusive.' };
     }
     const snap = snapshotItemFileVersions(beat, 'exclusive');
-    if (requireCompleteAssets && snap.missingFiles.length > 0) {
-      return {
-        ok: false,
-        status: 400,
-        error: `Для "${beat.title}" (Exclusive) не хватает файлов: ${snap.missingFiles.join(', ')}.`,
-      };
+    if (requireCompleteAssets || validateExclusiveKit) {
+      const kit = await inspectExclusiveKitReadiness(beat);
+      if (!kit.ready) {
+        return {
+          ok: false,
+          status: 400,
+          code: 'EXCLUSIVE_KIT_INCOMPLETE',
+          missingFiles: kit.missingFiles,
+          ownerWarning: kit.ownerWarning,
+          error: `Эксклюзивная продажа "${beat.title}" заблокирована до загрузки полного комплекта из договора (не хватает: ${kit.missingFiles.join(', ')}). Лизинг MP3/WAV/Stems остаётся доступным.`,
+        };
+      }
     }
 
     normalizedItems = [
@@ -1126,6 +1280,7 @@ export async function confirmOrderPaymentByOwner({
   corrections = null, // { payerEmail?, paidAt?, payerName? }
   autoRunDelivery = true,
   siteUrl = '',
+  validateExclusiveKit = false,
 }) {
   if (!['owner_admin', 'owner_telegram'].includes(channel)) {
     return { ok: false, status: 403, error: 'Недопустимый канал подтверждения.' };
@@ -1142,6 +1297,32 @@ export async function confirmOrderPaymentByOwner({
       status: 400,
       error: 'Укажите проверенный ID транзакции или уникальный номер индивидуальной операции обменника.',
     };
+  }
+
+  // Optional strict Exclusive kit readiness gate (verifies MP3/WAV/Stems + Original MIDI before confirming)
+  const preSnap = readStore();
+  const preOrder = (preSnap.orders || []).find((o) => o.id === orderId);
+  if (
+    preOrder &&
+    preOrder.paymentState !== 'paid' &&
+    (validateExclusiveKit || preOrder.requireExclusiveMidiCheck)
+  ) {
+    for (const item of preOrder.items || []) {
+      if (item.licenseKey === 'exclusive') {
+        const beat = (preSnap.beats || []).find((b) => b.id === item.beatId);
+        const kit = await inspectExclusiveKitReadiness(beat);
+        if (!kit.ready) {
+          return {
+            ok: false,
+            status: 409,
+            code: 'EXCLUSIVE_KIT_INCOMPLETE',
+            missingFiles: kit.missingFiles,
+            ownerWarning: kit.ownerWarning,
+            error: `Нельзя подтвердить Exclusive по "${item.beatTitle}": не хватает файлов из договора (${kit.missingFiles.join(', ')}).`,
+          };
+        }
+      }
+    }
   }
 
   let result = null;
@@ -1916,7 +2097,13 @@ export async function dispatchDeliveryEmail(
       });
       const absUrl = `${resolvedOrigin}${signedPath}`;
       const label =
-        fileKind === 'mp3' ? 'Untagged MP3' : fileKind === 'wav' ? '24-Bit WAV' : 'Trackout Stems';
+        fileKind === 'mp3'
+          ? 'Untagged MP3'
+          : fileKind === 'wav'
+          ? '24-Bit WAV'
+          : fileKind === 'midi'
+          ? 'Original MIDI'
+          : 'Trackout Stems';
       links.push(
         `<a href="${escapeHtml(absUrl)}" style="display:inline-block;margin:4px 8px 4px 0;padding:8px 14px;background:#B9FF38;color:#09090B;text-decoration:none;border-radius:8px;font-weight:700;font-size:12px;">Скачать ${label}</a>`
       );

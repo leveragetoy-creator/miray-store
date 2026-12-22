@@ -7,6 +7,7 @@ import { getBeatDropTime, usePlayer } from '../context/PlayerContext';
 import { useToast } from '../context/ToastContext';
 import type { Beat } from '../types/store';
 import { formatDuration } from '../utils/audioPeaks';
+import { shortLicenseTag } from '../utils/beatPricing';
 import { formatMoney } from '../utils/cartDeals';
 import { getDisplayBeatTags } from '../utils/taxonomy';
 import { localizeMood } from '../utils/licenseI18n';
@@ -58,9 +59,23 @@ export const BeatItem = ({
   const path = `/beats/${beat.slug || beat.id}`;
   const playLabel = isThisPlaying ? t.player.pause : t.player.play;
   const PlayIcon = isThisPlaying ? Pause : Play;
-  const amount = displayPrice.isExclusive ? null : displayPrice.price;
-  const price = isSold ? t.catalog.sold : amount === null ? t.catalog.makeOfferShort : formatMoney(amount);
-  const showLicense = !isSold && amount !== null && (cartEntry || displayPrice.licenseKey !== 'mp3');
+  const isUnavailable = !isSold && displayPrice.isUnavailable;
+  const amount = displayPrice.isExclusive || displayPrice.isUnavailable ? null : displayPrice.price;
+  const price = isSold
+    ? t.catalog.sold
+    : isUnavailable
+    ? lang === 'ru'
+      ? 'Недоступен'
+      : 'Unavailable'
+    : displayPrice.isExclusive
+    ? t.catalog.makeOfferShort
+    : formatMoney(amount!);
+  const hasDifferentTierInCart = Boolean(cartEntry && cartEntry.licenseKey !== displayPrice.licenseKey);
+  const hasSameTierInCart = Boolean(cartEntry && cartEntry.licenseKey === displayPrice.licenseKey);
+  const showLicense =
+    !isSold &&
+    !isUnavailable &&
+    (displayPrice.isExclusive || displayPrice.licenseKey !== 'mp3' || Boolean(cartEntry));
 
   const handleShare = async () => {
     try {
@@ -154,13 +169,25 @@ export const BeatItem = ({
           </button>
         </div>
         <button type="button" className="mr-price" disabled={isSold} data-in-cart={Boolean(cartEntry)}
-          aria-label={`${cartEntry ? t.catalog.inCart : t.catalog.colLicense} · ${beat.title} · ${price}`}
+          data-unavailable={isUnavailable || undefined}
+          data-offer-tier={displayPrice.licenseKey}
+          aria-label={`${cartEntry ? t.catalog.inCart : t.catalog.colLicense} · ${beat.title} · ${price}${hasDifferentTierInCart ? ` (${lang === 'ru' ? 'в корзине' : 'in cart'}: ${shortLicenseTag(cartEntry!.licenseKey, lang)})` : ''}`}
           onClick={() => onOpenLicenseModal(beat)}>
-          {!isSold && (cartEntry ? <Check size={17} /> : <ShoppingBag size={16} />)}
+          {!isSold && (hasSameTierInCart ? <Check size={17} /> : <ShoppingBag size={16} />)}
           <span>
             {!isSold && <span className="sr-only">{cartEntry ? t.catalog.inCart : t.catalog.colLicense} </span>}
             {price}
-            {showLicense && <small>{displayPrice.licenseKey}</small>}
+            {showLicense && <small>{shortLicenseTag(displayPrice.licenseKey, lang)}</small>}
+            {hasDifferentTierInCart && (
+              <small
+                className="mr-in-cart-note"
+                data-testid={`in-cart-tier-badge-${beat.id}`}
+              >
+                {lang === 'ru'
+                  ? `в корз.: ${shortLicenseTag(cartEntry!.licenseKey, lang)}`
+                  : `in cart: ${shortLicenseTag(cartEntry!.licenseKey, lang)}`}
+              </small>
+            )}
           </span>
         </button>
       </div>

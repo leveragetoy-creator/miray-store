@@ -29,6 +29,7 @@ import {
   confirmOrderPaymentByOwner,
   createExchangeOrder,
   dispatchDeliveryEmail,
+  inspectExclusiveKitReadiness,
   processDeliveryJob,
   requestGuestOrderAccessRecovery,
   revokePaymentLink,
@@ -137,10 +138,19 @@ export function createExchangeRouter({
       idempotencyKey: body.idempotencyKey || '',
       siteUrl: getRequestOrigin(req),
       requireCompleteAssets: Boolean(body.requireCompleteAssets),
+      validateExclusiveKit:
+        body.type === 'exclusive_offer'
+          ? body.validateExclusiveKit !== false
+          : Boolean(body.validateExclusiveKit),
     });
 
     if (!result.ok) {
-      return res.status(result.status || 400).json({ error: result.error });
+      return res.status(result.status || 400).json({
+        error: result.error,
+        code: result.code || undefined,
+        missingFiles: result.missingFiles || undefined,
+        ownerWarning: result.ownerWarning || undefined,
+      });
     }
 
     const freshStore = readStore();
@@ -1017,6 +1027,22 @@ export function createExchangeRouter({
     if (!result.ok) return res.status(result.status || 400).json({ error: result.error });
     const { accessTokenHash: _omit, ...safeOffer } = result.offer;
     return res.json({ ok: true, offer: safeOffer });
+  });
+
+  router.get('/admin/exchange/exclusive-readiness', requireAdmin, async (_req, res) => {
+    const store = readStore();
+    const activeBeats = (store.beats || []).filter((b) => b.status === 'active');
+    const items = [];
+    for (const beat of activeBeats) {
+      items.push(await inspectExclusiveKitReadiness(beat));
+    }
+    const incompleteCount = items.filter((x) => !x.ready).length;
+    return res.json({
+      totalActive: activeBeats.length,
+      readyCount: items.length - incompleteCount,
+      incompleteCount,
+      items,
+    });
   });
 
   router.get('/admin/exchange/funnel', requireAdmin, (req, res) => {

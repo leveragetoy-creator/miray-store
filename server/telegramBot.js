@@ -110,6 +110,8 @@ export function formatOrderCardHtml(order, store) {
       ? 'PayPal'
       : order.paymentMethod === 'stripe'
       ? 'Stripe (карта / кошельки)'
+      : order.paymentMethod === 'manual_request'
+      ? 'Запрос платёжной ссылки (Stripe / PayPal)'
       : escapeHtml(order.paymentMethod || 'Manual');
 
   const itemsText = (order.items || [])
@@ -680,236 +682,266 @@ export async function handleTelegramWebhookUpdate(update, { siteUrl = '' } = {})
       return { ok: false, unauthorized: true };
     }
     inFlightUpdateIds.add(updateId);
-    await markUpdateProcessed(updateId);
     try {
+      const text = String(msg.text || '').trim();
+      const cmdNormalized = text.replace(/^(\/[a-zA-Z0-9_]+)@[a-zA-Z0-9_]+(?=\s|$)/, '$1');
 
-    const text = String(msg.text || '').trim();
-
-    if (text === '/start' || text === '/help') {
-      await callTelegramApi(cfg.botToken, 'sendMessage', {
-        chat_id: cfg.ownerChatId,
-        text: [
-          '🎛 <b>MIRAY STORE — Личный бот владельца</b>',
-          '',
-          'Команды:',
-          '• /orders — заказы, требующие проверки или ссылки',
-          '• /order MR-1042 — открыть карточку конкретного заказа',
-          '',
-          'Доступ разрешён только владельцу в этом личном чате.',
-        ].join('\n'),
-        parse_mode: 'HTML',
-      });
-      return { ok: true, command: 'start' };
-    }
-
-    if (text === '/orders') {
-      const pending = (store.orders || []).filter((o) =>
-        ['awaiting_link', 'under_review', 'on_hold', 'conflict'].includes(o.paymentState)
-      );
-      if (pending.length === 0) {
+      if (cmdNormalized === '/start' || cmdNormalized === '/help') {
         await callTelegramApi(cfg.botToken, 'sendMessage', {
           chat_id: cfg.ownerChatId,
-          text: '✅ Нет заказов, ожидающих проверки или ссылки.',
-        });
-        return { ok: true, command: 'orders', count: 0 };
-      }
-      for (const ord of pending.slice(0, 5)) {
-        await notifyOwnerTelegram('manual_list', ord, {}, siteUrl);
-      }
-      return { ok: true, command: 'orders', count: pending.length };
-    }
-
-    const orderCmdMatch = /^\/order\s+([A-Za-z0-9-]+)$/i.exec(text);
-    if (orderCmdMatch) {
-      const code = orderCmdMatch[1].toUpperCase();
-      const found = (store.orders || []).find((o) => String(o.orderCode || '').toUpperCase() === code);
-      if (!found) {
-        await callTelegramApi(cfg.botToken, 'sendMessage', {
-          chat_id: cfg.ownerChatId,
-          text: `Заказ ${escapeHtml(code)} не найден.`,
+          text: [
+            '🎛 <b>MIRAY STORE — Личный бот владельца</b>',
+            '',
+            'Команды:',
+            '• /orders — заказы, требующие проверки или ссылки',
+            '• /order MR-1042 — открыть карточку конкретного заказа',
+            '',
+            'Доступ разрешён только владельцу в этом личном чате.',
+          ].join('\n'),
           parse_mode: 'HTML',
         });
-        return { ok: true, command: 'order', found: false };
+        await markUpdateProcessed(updateId);
+        return { ok: true, command: 'start' };
       }
-      await notifyOwnerTelegram('manual_lookup', found, {}, siteUrl);
-      return { ok: true, command: 'order', found: true };
-    }
 
-    // Match owner reply to the EXACT prompt message ID (prevents mixing parallel dialogs!)
-    const replyToId = msg.reply_to_message?.message_id ? String(msg.reply_to_message.message_id) : null;
-    const prompts = store.telegramState?.pendingPrompts || {};
-    let prompt = replyToId ? prompts[replyToId] : null;
+      if (cmdNormalized === '/orders') {
+        const pending = (store.orders || []).filter((o) =>
+          ['awaiting_link', 'under_review', 'on_hold', 'conflict'].includes(o.paymentState)
+        );
+        if (pending.length === 0) {
+          await callTelegramApi(cfg.botToken, 'sendMessage', {
+            chat_id: cfg.ownerChatId,
+            text: '✅ Нет заказов, ожидающих проверки или ссылки.',
+          });
+          await markUpdateProcessed(updateId);
+          return { ok: true, command: 'orders', count: 0 };
+        }
+        let deliveredAny = 0;
+        for (const ord of pending.slice(0, 5)) {
+          const sent = await notifyOwnerTelegram('manual_list', ord, {}, siteUrl);
+          if (!sent?.ok) {
+            return { ok: false, retryable: true, action: 'orders_send_failed', deliveredAny };
+          }
+          deliveredAny += 1;
+        }
+        await markUpdateProcessed(updateId);
+        return { ok: true, command: 'orders', count: pending.length };
+      }
 
-    if (!prompt) {
-      const activePrompts = Object.values(prompts).filter((p) => Date.now() - p.createdAt < 3600_000);
-      if (activePrompts.length === 1) {
-        prompt = activePrompts[0];
-      } else if (activePrompts.length > 1) {
+      const orderCmdMatch = /^\/order\s+([A-Za-z0-9-]+)$/i.exec(cmdNormalized);
+      if (orderCmdMatch) {
+        const code = orderCmdMatch[1].toUpperCase();
+        const found = (store.orders || []).find((o) => String(o.orderCode || '').toUpperCase() === code);
+        if (!found) {
+          await callTelegramApi(cfg.botToken, 'sendMessage', {
+            chat_id: cfg.ownerChatId,
+            text: `Заказ ${escapeHtml(code)} не найден.`,
+            parse_mode: 'HTML',
+          });
+          await markUpdateProcessed(updateId);
+          return { ok: true, command: 'order', found: false };
+        }
+        const sent = await notifyOwnerTelegram('manual_lookup', found, {}, siteUrl);
+        if (!sent?.ok) {
+          return { ok: false, retryable: true, action: 'order_lookup_send_failed' };
+        }
+        await markUpdateProcessed(updateId);
+        return { ok: true, command: 'order', found: true };
+      }
+
+      // Match owner reply to the EXACT prompt message ID (prevents mixing parallel dialogs!)
+      const replyToId = msg.reply_to_message?.message_id ? String(msg.reply_to_message.message_id) : null;
+      const prompts = store.telegramState?.pendingPrompts || {};
+      let prompt = replyToId ? prompts[replyToId] : null;
+
+      if (!prompt) {
+        const activePrompts = Object.values(prompts).filter((p) => Date.now() - p.createdAt < 3600_000);
+        if (activePrompts.length === 1) {
+          prompt = activePrompts[0];
+        } else if (activePrompts.length > 1) {
+          await callTelegramApi(cfg.botToken, 'sendMessage', {
+            chat_id: cfg.ownerChatId,
+            text: '⚠️ Открыто несколько запросов по разным заказам. Пожалуйста, используйте «Ответить» (Reply) именно на нужное сообщение с номером заказа.',
+          });
+          await markUpdateProcessed(updateId);
+          return { ok: true, ambiguousPrompt: true };
+        }
+      }
+
+      if (!prompt) {
+        await markUpdateProcessed(updateId);
+        return { ok: true, ignored: true };
+      }
+
+      const freshOrder = readStore().orders.find((o) => o.id === prompt.orderId);
+      if (!freshOrder) {
+        await mutateStore((s) => {
+          if (s.telegramState?.pendingPrompts) {
+            delete s.telegramState.pendingPrompts[String(prompt.promptMessageId)];
+          }
+          return s;
+        });
         await callTelegramApi(cfg.botToken, 'sendMessage', {
           chat_id: cfg.ownerChatId,
-          text: '⚠️ Открыто несколько запросов по разным заказам. Пожалуйста, используйте «Ответить» (Reply) именно на нужное сообщение с номером заказа.',
+          text: 'Заказ не найден.',
         });
-        return { ok: true, ambiguousPrompt: true };
-      }
-    }
-
-    if (!prompt) {
-      return { ok: true, ignored: true };
-    }
-
-    // Consume prompt cleanly
-    await mutateStore((s) => {
-      if (s.telegramState?.pendingPrompts) {
-        delete s.telegramState.pendingPrompts[String(prompt.promptMessageId)];
-      }
-      return s;
-    });
-
-    const freshOrder = readStore().orders.find((o) => o.id === prompt.orderId);
-    if (!freshOrder) {
-      await callTelegramApi(cfg.botToken, 'sendMessage', {
-        chat_id: cfg.ownerChatId,
-        text: 'Заказ не найден.',
-      });
-      return { ok: false, reason: 'order_not_found' };
-    }
-
-    if (prompt.mode === 'prompt_link') {
-      const res = await assignOrderPaymentLink({
-        orderId: freshOrder.id,
-        methodId: freshOrder.paymentMethod,
-        rawUrl: text,
-        amountMode: 'fixed',
-        actor: `tg:${cfg.ownerId}`,
-        channel: 'owner_telegram',
-        siteUrl,
-      });
-      await callTelegramApi(cfg.botToken, 'sendMessage', {
-        chat_id: cfg.ownerChatId,
-        text: res.ok
-          ? `✅ Ссылка для заказа <b>${escapeHtml(freshOrder.orderCode)}</b> сохранена, покупатель уведомлён.`
-          : `⚠️ Ошибка проверки ссылки: ${escapeHtml(res.error || 'Некорректный URL')}`,
-        parse_mode: 'HTML',
-      });
-      if (res.ok) await refreshCardMessage(cfg, res.order, siteUrl, prompt.cardMessageId);
-      return { ok: res.ok, mode: 'prompt_link' };
-    }
-
-    if (prompt.mode === 'prompt_info') {
-      const res = await transitionOrderByOwner({
-        orderId: freshOrder.id,
-        action: 'request_info',
-        expectedVersion: freshOrder.version,
-        reason: text,
-        actor: `tg:${cfg.ownerId}`,
-        channel: 'owner_telegram',
-      });
-      await callTelegramApi(cfg.botToken, 'sendMessage', {
-        chat_id: cfg.ownerChatId,
-        text: res.ok
-          ? `📨 Запрос уточнения отправлен покупателю по заказу <b>${escapeHtml(freshOrder.orderCode)}</b>.`
-          : `⚠️ ${escapeHtml(res.error || 'Ошибка')}`,
-        parse_mode: 'HTML',
-      });
-      if (res.ok) await refreshCardMessage(cfg, res.order, siteUrl, prompt.cardMessageId);
-      return { ok: res.ok, mode: 'prompt_info' };
-    }
-
-    if (prompt.mode === 'prompt_reject') {
-      const res = await transitionOrderByOwner({
-        orderId: freshOrder.id,
-        action: 'reject',
-        expectedVersion: freshOrder.version,
-        reason: text,
-        actor: `tg:${cfg.ownerId}`,
-        channel: 'owner_telegram',
-      });
-      await callTelegramApi(cfg.botToken, 'sendMessage', {
-        chat_id: cfg.ownerChatId,
-        text: res.ok
-          ? `❌ Заказ <b>${escapeHtml(freshOrder.orderCode)}</b> отклонён.`
-          : `⚠️ ${escapeHtml(res.error || 'Ошибка')}`,
-        parse_mode: 'HTML',
-      });
-      if (res.ok) await refreshCardMessage(cfg, res.order, siteUrl, prompt.cardMessageId);
-      return { ok: res.ok, mode: 'prompt_reject' };
-    }
-
-    if (prompt.mode === 'prompt_confirm') {
-      const verifiedPaymentId = text.replace(/\s+/g, '').slice(0, 120);
-      if (verifiedPaymentId.length < 3) {
-        await callTelegramApi(cfg.botToken, 'sendMessage', {
-          chat_id: cfg.ownerChatId,
-          text: '⚠️ Слишком короткий ID операции. Нажмите «Подтвердить оплату» ещё раз и введите реальный уникальный ID платежа.',
-        });
-        return { ok: false, mode: 'prompt_confirm', reason: 'short_id' };
+        await markUpdateProcessed(updateId);
+        return { ok: false, reason: 'order_not_found' };
       }
 
-      const source = normalizePaymentSource(freshOrder.paymentMethod);
-      const summaryLines = [
-        `🧾 <b>Финальная сверка перед выдачей — ${escapeHtml(freshOrder.orderCode)}</b>`,
-        '',
-        `• Покупатель: ${escapeHtml(freshOrder.artistName)} (<code>${escapeHtml(freshOrder.email)}</code>)`,
-        `• Сумма до комиссии: <b>${escapeHtml(formatMoneyCents(freshOrder.totalCents, freshOrder.currency))}</b>`,
-        `• Источник: <b>${escapeHtml(source)}</b>`,
-        `• Проверенный ID операции: <code>${escapeHtml(verifiedPaymentId)}</code>`,
-        '',
-        '<b>Состав покупки:</b>',
-        ...(freshOrder.items || []).map(
-          (it) => `  - ${escapeHtml(it.beatTitle)} [${escapeHtml(it.licenseName)}]`
-        ),
-        '',
-        'Проверьте фактическое поступление в ExchangerBotAli. После нажатия сервер автоматически выдаст файлы и PDF-лицензии.',
-      ];
-
-      let confirmKey = '';
-      let backKey = '';
+      // Consume prompt cleanly right before applying state mutation
       await mutateStore((s) => {
-        const ord = s.orders.find((o) => o.id === freshOrder.id) || freshOrder;
-        confirmKey = registerTelegramAction(s, {
-          ownerId: cfg.ownerId,
-          chatId: cfg.ownerChatId,
-          orderId: ord.id,
-          orderVersion: ord.version,
-          action: 'final_confirm_deliver',
-          payload: {
-            source,
-            verifiedPaymentId,
-            grossCents: ord.totalCents,
-            currency: ord.currency,
-          },
-          ttlMs: 30 * 60 * 1000, // 30 minutes
-        });
-        backKey = registerTelegramAction(s, {
-          ownerId: cfg.ownerId,
-          chatId: cfg.ownerChatId,
-          orderId: ord.id,
-          orderVersion: ord.version,
-          action: 'back_to_card',
-          ttlMs: 30 * 60 * 1000,
-        });
+        if (s.telegramState?.pendingPrompts) {
+          delete s.telegramState.pendingPrompts[String(prompt.promptMessageId)];
+        }
         return s;
       });
 
-      const sentSummary = await callTelegramApi(cfg.botToken, 'sendMessage', {
-        chat_id: cfg.ownerChatId,
-        text: summaryLines.join('\n'),
-        parse_mode: 'HTML',
-        disable_web_page_preview: true,
-        reply_markup: {
-          inline_keyboard: [
-            [{ text: '✅ Подтвердить и выдать', callback_data: confirmKey }],
-            [{ text: '⬅️ Назад (без выдачи)', callback_data: backKey }],
-          ],
-        },
-      });
-      return {
-        ok: true,
-        mode: 'prompt_confirm',
-        confirmCallbackData: confirmKey,
-        summaryMessageId: sentSummary?.message_id || null,
-      };
-    }
+      if (prompt.mode === 'prompt_link') {
+        const res = await assignOrderPaymentLink({
+          orderId: freshOrder.id,
+          methodId: freshOrder.paymentMethod,
+          rawUrl: text,
+          amountMode: 'fixed',
+          actor: `tg:${cfg.ownerId}`,
+          channel: 'owner_telegram',
+          siteUrl,
+        });
+        await markUpdateProcessed(updateId);
+        await callTelegramApi(cfg.botToken, 'sendMessage', {
+          chat_id: cfg.ownerChatId,
+          text: res.ok
+            ? `✅ Ссылка для заказа <b>${escapeHtml(freshOrder.orderCode)}</b> сохранена, покупатель уведомлён.`
+            : `⚠️ Ошибка проверки ссылки: ${escapeHtml(res.error || 'Некорректный URL')}`,
+          parse_mode: 'HTML',
+        }).catch(() => {});
+        if (res.ok) await refreshCardMessage(cfg, res.order, siteUrl, prompt.cardMessageId);
+        return { ok: res.ok, mode: 'prompt_link' };
+      }
+
+      if (prompt.mode === 'prompt_info') {
+        const res = await transitionOrderByOwner({
+          orderId: freshOrder.id,
+          action: 'request_info',
+          expectedVersion: freshOrder.version,
+          reason: text,
+          actor: `tg:${cfg.ownerId}`,
+          channel: 'owner_telegram',
+        });
+        await markUpdateProcessed(updateId);
+        await callTelegramApi(cfg.botToken, 'sendMessage', {
+          chat_id: cfg.ownerChatId,
+          text: res.ok
+            ? `📨 Запрос уточнения отправлен покупателю по заказу <b>${escapeHtml(freshOrder.orderCode)}</b>.`
+            : `⚠️ ${escapeHtml(res.error || 'Ошибка')}`,
+          parse_mode: 'HTML',
+        }).catch(() => {});
+        if (res.ok) await refreshCardMessage(cfg, res.order, siteUrl, prompt.cardMessageId);
+        return { ok: res.ok, mode: 'prompt_info' };
+      }
+
+      if (prompt.mode === 'prompt_reject') {
+        const res = await transitionOrderByOwner({
+          orderId: freshOrder.id,
+          action: 'reject',
+          expectedVersion: freshOrder.version,
+          reason: text,
+          actor: `tg:${cfg.ownerId}`,
+          channel: 'owner_telegram',
+        });
+        await markUpdateProcessed(updateId);
+        await callTelegramApi(cfg.botToken, 'sendMessage', {
+          chat_id: cfg.ownerChatId,
+          text: res.ok
+            ? `❌ Заказ <b>${escapeHtml(freshOrder.orderCode)}</b> отклонён.`
+            : `⚠️ ${escapeHtml(res.error || 'Ошибка')}`,
+          parse_mode: 'HTML',
+        }).catch(() => {});
+        if (res.ok) await refreshCardMessage(cfg, res.order, siteUrl, prompt.cardMessageId);
+        return { ok: res.ok, mode: 'prompt_reject' };
+      }
+
+      if (prompt.mode === 'prompt_confirm') {
+        const verifiedPaymentId = text.replace(/\s+/g, '').slice(0, 120);
+        if (verifiedPaymentId.length < 3) {
+          await callTelegramApi(cfg.botToken, 'sendMessage', {
+            chat_id: cfg.ownerChatId,
+            text: '⚠️ Слишком короткий ID операции. Нажмите «Подтвердить оплату» ещё раз и введите реальный уникальный ID платежа.',
+          });
+          await markUpdateProcessed(updateId);
+          return { ok: false, mode: 'prompt_confirm', reason: 'short_id' };
+        }
+
+        const source = normalizePaymentSource(freshOrder.paymentMethod);
+        const summaryLines = [
+          `🧾 <b>Финальная сверка перед выдачей — ${escapeHtml(freshOrder.orderCode)}</b>`,
+          '',
+          `• Покупатель: ${escapeHtml(freshOrder.artistName)} (<code>${escapeHtml(freshOrder.email)}</code>)`,
+          `• Сумма до комиссии: <b>${escapeHtml(formatMoneyCents(freshOrder.totalCents, freshOrder.currency))}</b>`,
+          `• Источник: <b>${escapeHtml(source)}</b>`,
+          `• Проверенный ID операции: <code>${escapeHtml(verifiedPaymentId)}</code>`,
+          '',
+          '<b>Состав покупки:</b>',
+          ...(freshOrder.items || []).map(
+            (it) => `  - ${escapeHtml(it.beatTitle)} [${escapeHtml(it.licenseName)}]`
+          ),
+          '',
+          'Проверьте фактическое поступление в ExchangerBotAli. После нажатия сервер автоматически выдаст файлы и PDF-лицензии.',
+        ];
+
+        let confirmKey = '';
+        let backKey = '';
+        await mutateStore((s) => {
+          const ord = s.orders.find((o) => o.id === freshOrder.id) || freshOrder;
+          confirmKey = registerTelegramAction(s, {
+            ownerId: cfg.ownerId,
+            chatId: cfg.ownerChatId,
+            orderId: ord.id,
+            orderVersion: ord.version,
+            action: 'final_confirm_deliver',
+            payload: {
+              source,
+              verifiedPaymentId,
+              grossCents: ord.totalCents,
+              currency: ord.currency,
+            },
+            ttlMs: 30 * 60 * 1000, // 30 minutes
+          });
+          backKey = registerTelegramAction(s, {
+            ownerId: cfg.ownerId,
+            chatId: cfg.ownerChatId,
+            orderId: ord.id,
+            orderVersion: ord.version,
+            action: 'back_to_card',
+            ttlMs: 30 * 60 * 1000,
+          });
+          return s;
+        });
+
+        const sentSummary = await callTelegramApi(cfg.botToken, 'sendMessage', {
+          chat_id: cfg.ownerChatId,
+          text: summaryLines.join('\n'),
+          parse_mode: 'HTML',
+          disable_web_page_preview: true,
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: '✅ Подтвердить и выдать', callback_data: confirmKey }],
+              [{ text: '⬅️ Назад (без выдачи)', callback_data: backKey }],
+            ],
+          },
+        });
+        await markUpdateProcessed(updateId);
+        return {
+          ok: true,
+          mode: 'prompt_confirm',
+          confirmCallbackData: confirmKey,
+          summaryMessageId: sentSummary?.message_id || null,
+        };
+      }
+      await markUpdateProcessed(updateId);
+    } catch {
+      // Transient Telegram/API failure before completion: do NOT mark updateId processed so Telegram retries!
+      return { ok: false, retryable: true, action: 'message_send_failed' };
     } finally {
       inFlightUpdateIds.delete(updateId);
     }

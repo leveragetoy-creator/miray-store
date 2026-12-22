@@ -313,9 +313,13 @@ export const DiscoverPage: React.FC<DiscoverPageProps> = ({
             >
               <ShoppingBag className="h-4 w-4" />
               <span>
-                {displayPrice.isExclusive
+                {displayPrice.isUnavailable
+                  ? lang === 'ru'
+                    ? 'Тариф недоступен'
+                    : 'Tier unavailable'
+                  : displayPrice.isExclusive
                   ? t.catalog.makeOfferShort
-                  : `${t.licensing.addToCart} • ${formatMoney(displayPrice.price ?? 29.99)}`}
+                  : `${t.licensing.addToCart} • ${formatMoney(displayPrice.price!)}`}
               </span>
             </button>
           </div>

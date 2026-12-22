@@ -23,6 +23,7 @@ import type {
   PublicExchangePaymentsSummary,
   StoreSettings,
 } from '../types/store';
+import { getValidTierPrice } from '../utils/beatPricing';
 import { buildChannelLinks, buildOrderSummaryText, formatMoney } from '../utils/cartDeals';
 import { localizeLicenseTier } from '../utils/licenseI18n';
 import { ContractPreviewModal } from './ContractPreviewModal';
@@ -109,19 +110,21 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
   const cartEntry = isInCart(beat.id);
   const isSold = beat.status === 'sold';
 
-  const getTierPrice = (key: LeaseLicenseKey) => {
-    const fromBeat = beat.prices?.[key];
-    const fromTier = licenses.find((l) => l.key === key)?.price;
-    return Number(fromBeat ?? fromTier ?? 29.99);
-  };
+  const getTierPrice = (key: LeaseLicenseKey): number | null => getValidTierPrice(beat, key);
+  const selectedPrice = getTierPrice(selectedKey);
+  const isSelectedUnavailable = !isSold && selectedPrice === null;
 
   const handleSelectTier = (key: LeaseLicenseKey) => {
+    if (getTierPrice(key) === null) {
+      showToast(t.catalog.licenseUnavailable, 'error');
+      return;
+    }
     setSelectedKey(key);
     setSelectedLicense(beat.id, key);
   };
 
   const handleAddToCart = () => {
-    if (isSold) {
+    if (isSold || isSelectedUnavailable) {
       showToast(t.catalog.licenseUnavailable, 'error');
       return;
     }
@@ -315,23 +318,35 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                     {leaseTiers.map((tier) => {
                       const key = tier.key as LeaseLicenseKey;
                       const price = getTierPrice(key);
+                      const unavailable = price === null;
                       const isSelected = selectedKey === key;
                       return (
-                        <div key={key} className="license-choice" data-selected={isSelected}>
+                        <div
+                          key={key}
+                          className={`license-choice ${unavailable ? 'opacity-50' : ''}`}
+                          data-selected={isSelected}
+                        >
                           <button
                             type="button"
+                            disabled={unavailable}
                             aria-pressed={isSelected}
                             onClick={() => handleSelectTier(key)}
-                            className="license-pick"
+                            className="license-pick disabled:cursor-not-allowed"
                           >
                             <span className="flex items-center justify-between gap-2">
                               <span className="ticket-stamp">
                                 <span className="choice-mark" aria-hidden="true">
-                                  {isSelected && <Check size={12} strokeWidth={3} />}
+                                  {isSelected && !unavailable && <Check size={12} strokeWidth={3} />}
                                 </span>
                                 {tier.badge}
                               </span>
-                              <span className="choice-price">{formatMoney(price)}</span>
+                              <span className="choice-price">
+                                {unavailable
+                                  ? lang === 'ru'
+                                    ? 'Недоступен'
+                                    : 'Unavailable'
+                                  : formatMoney(price)}
+                              </span>
                             </span>
                             <span className="font-poster mt-1 block text-xl">{tier.name}</span>
                             <span className="ticket-format font-mono-tech">{tier.format}</span>
@@ -389,14 +404,17 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                         <tbody className="divide-y divide-[var(--rule)] text-[var(--fg)]">
                           <tr>
                             <td className="px-3 py-2 text-[var(--low)]">{t.licensing.comparePrice}</td>
-                            {leaseTiers.map((tier) => (
-                              <td
-                                key={tier.key}
-                                className="px-3 py-2 font-mono-tech font-bold text-[var(--gold)]"
-                              >
-                                {formatMoney(getTierPrice(tier.key as LeaseLicenseKey))}
-                              </td>
-                            ))}
+                            {leaseTiers.map((tier) => {
+                              const p = getTierPrice(tier.key as LeaseLicenseKey);
+                              return (
+                                <td
+                                  key={tier.key}
+                                  className="px-3 py-2 font-mono-tech font-bold text-[var(--gold)]"
+                                >
+                                  {p === null ? '—' : formatMoney(p)}
+                                </td>
+                              );
+                            })}
                           </tr>
                           <tr>
                             <td className="px-3 py-2 text-[var(--low)]">{t.licensing.compareStreams}</td>
@@ -647,23 +665,27 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                   <button
                     type="button"
                     data-testid="license-add-to-cart-btn"
-                    disabled={isSold}
+                    disabled={isSold || isSelectedUnavailable}
                     onClick={handleAddToCart}
                     className="btn-accent inline-flex h-12 w-full items-center justify-center gap-2 rounded-[var(--radius-control)] text-sm font-bold disabled:opacity-40 cursor-pointer"
                   >
                     <ShoppingBag className="h-4 w-4" />
                     <span aria-live="polite" aria-atomic="true">
-                      {cartEntry
-                        ? `${t.licensing.updateCart} • ${formatMoney(getTierPrice(selectedKey))}`
-                        : `${t.licensing.addToCart} • ${formatMoney(getTierPrice(selectedKey))}`}
+                      {isSelectedUnavailable
+                        ? lang === 'ru'
+                          ? 'Тариф недоступен для этого бита'
+                          : 'Tier unavailable for this beat'
+                        : cartEntry
+                        ? `${t.licensing.updateCart} • ${formatMoney(selectedPrice!)}`
+                        : `${t.licensing.addToCart} • ${formatMoney(selectedPrice!)}`}
                     </span>
                   </button>
-                  {leaseOfferAllowed && !leaseOfferOpen && (
+                  {leaseOfferAllowed && !leaseOfferOpen && !isSelectedUnavailable && (
                     <button
                       type="button"
                       data-testid="lease-make-offer-toggle-btn"
                       onClick={() => {
-                        setLeaseOfferAmount(String(Math.max(10, Math.round(getTierPrice(selectedKey) * 0.8))));
+                        setLeaseOfferAmount(String(Math.max(10, Math.round((selectedPrice ?? 30) * 0.8))));
                         setLeaseOfferOpen(true);
                       }}
                       className="btn-night-outline inline-flex min-h-10 w-full items-center justify-center text-xs font-semibold cursor-pointer"

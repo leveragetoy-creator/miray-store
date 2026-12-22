@@ -301,8 +301,13 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
           onOpenLicenseModal(currentBeat);
         }}>
           <ShoppingBag size={16} />
-          {currentBeat.status === 'sold' ? t.catalog.sold : displayPrice.isExclusive
-            ? t.catalog.makeOfferShort : formatMoney(displayPrice.price ?? 29.99)}
+          {currentBeat.status === 'sold'
+            ? t.catalog.sold
+            : displayPrice.isUnavailable
+            ? (lang === 'ru' ? 'Недоступен' : 'Unavailable')
+            : displayPrice.isExclusive
+            ? t.catalog.makeOfferShort
+            : formatMoney(displayPrice.price!)}
         </button>
       </div>
     </div>

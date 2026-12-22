@@ -224,7 +224,7 @@ export const GuestOrdersPage: React.FC<GuestOrdersPageProps> = ({ onNavigate }) 
                 required
                 value={emailInput}
                 onChange={(e) => setEmailInput(e.target.value)}
-                placeholder="artist@gmail.com"
+                placeholder={isRu ? 'Почта из заказа' : 'Order email address'}
                 className="order-field"
               />
               <button

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useLanguage } from '../context/LanguageContext';
 import type { BeatMarker } from '../types/store';
 
 interface WaveformCanvasProps {
@@ -28,6 +29,7 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
   onSeek,
   className = '',
 }) => {
+  const { lang } = useLanguage();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const draggingRef = useRef(false);
@@ -154,7 +156,13 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
     <div
       ref={containerRef}
       role={onSeek ? 'slider' : undefined}
-      aria-label={onSeek ? 'Audio waveform seek bar' : undefined}
+      aria-label={
+        onSeek
+          ? lang === 'ru'
+            ? 'Шкала перемотки звуковой волны'
+            : 'Audio waveform seek bar'
+          : undefined
+      }
       tabIndex={onSeek ? 0 : undefined}
       aria-valuemin={onSeek ? 0 : undefined}
       aria-valuemax={onSeek ? 100 : undefined}

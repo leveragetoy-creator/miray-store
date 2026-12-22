@@ -412,10 +412,8 @@
   .commerce-demo { padding-inline: 1.1rem; }
   .commerce-tabs button { font-size: .75rem; }
   .license-choice .ticket-preview { min-height: 42px; }
-  .contract-heading { gap: .5rem; }
-  .contract-heading > div:last-child { width: 100%; }
-  .contract-heading .commerce-icon { margin-left: auto; }
-  .contract-heading .btn-accent { font-size: .7rem; padding-inline: .5rem; }
+  .contract-heading { gap: .6rem; }
+  .contract-heading .btn-accent { font-size: .72rem; padding-inline: .65rem; }
   .cart-contact { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-height: 500px) {

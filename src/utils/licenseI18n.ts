@@ -62,7 +62,7 @@ const RU_TEXT_MAP: Record<string, string> = {
   'Full Separated Stems + Master WAV + MP3': 'Полные раздельные стемы + мастер WAV + MP3',
   'Unlimited Monetized Streams & Sales': 'Безлимитные монетизируемые стримы и продажи',
   'Unlimited Music Videos & Sync Prep': 'Безлимитные клипы и подготовка под sync',
-  'Non-Exclusive Commercial Clearance': 'Неэксклюзивная коммерческая очистка прав',
+  'Non-Exclusive Commercial Clearance': 'Неэксклюзивные коммерческие права',
   'Beat Removed From Store Immediately': 'Бит немедленно снимается с продажи',
   'Full Master WAV + Separated Stems': 'Полный мастер WAV + раздельные стемы',
   'Unlimited Commercial & Publishing Rights': 'Безлимитные коммерческие права и паблишинг',

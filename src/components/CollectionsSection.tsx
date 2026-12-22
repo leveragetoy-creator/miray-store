@@ -28,22 +28,28 @@ export const CollectionsSection: React.FC<CollectionsSectionProps> = ({
     [beats]
   );
 
-  const moodCards = useMemo(() => {
+  const { moodCards, showMoodRail } = useMemo(() => {
+    const activeBeats = beats.filter((b) => b.status === 'active');
     const map = new Map<string, Beat[]>();
-    for (const b of beats) {
-      if (b.status !== 'active' || !b.mood) continue;
+    for (const b of activeBeats) {
+      if (!b.mood) continue;
       const key = b.mood.trim();
+      if (!key) continue;
       const arr = map.get(key) || [];
       arr.push(b);
       map.set(key, arr);
     }
-    return [...map.entries()]
+    const cards = [...map.entries()]
       .filter(([, list]) => list.length > 0)
       .sort((a, b) => b[1].length - a[1].length)
       .map(([mood, list]) => ({ mood, beats: list }));
+    // Hide the mood rail when a single mood covers 100% of active beats (no filtering value)
+    const narrowsCatalog =
+      cards.length > 1 || (cards.length === 1 && cards[0].beats.length < activeBeats.length);
+    return { moodCards: cards, showMoodRail: narrowsCatalog };
   }, [beats]);
 
-  if (collections.length === 0 && moodCards.length === 0) return null;
+  if (collections.length === 0 && !showMoodRail) return null;
 
   return (
     <div className="mr-collections">
@@ -75,7 +81,7 @@ export const CollectionsSection: React.FC<CollectionsSectionProps> = ({
         </section>
       )}
 
-      {moodCards.length > 0 && (
+      {showMoodRail && (
         <section aria-label={t.v3.browseByMood}>
           <div className="mr-section-head">
             <h2>{t.v3.browseByMood}</h2>

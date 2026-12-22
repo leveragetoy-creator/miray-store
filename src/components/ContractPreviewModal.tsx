@@ -54,25 +54,37 @@ export const ContractPreviewModal: React.FC<ContractPreviewModalProps> = ({
           className="commerce-dialog relative flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden"
         >
           {/* Header */}
-          <div className="commerce-heading contract-heading flex-wrap">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <FileText className="h-5 w-5 text-[var(--gold)] shrink-0" />
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h3 className="font-poster truncate text-lg sm:text-xl">
-                    {contract?.agreementTitle || t.contract.titleFallback}
-                  </h3>
-                  <span className="ticket-stamp shrink-0">
-                    {lang === 'ru' ? 'ОБРАЗЕЦ' : 'SAMPLE'}
-                  </span>
+          <div className="commerce-heading contract-heading flex-col items-stretch gap-3">
+            <div className="contract-heading-top flex items-start justify-between gap-2.5 w-full min-w-0">
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                <FileText className="h-5 w-5 text-[var(--gold)] shrink-0 mt-0.5" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <h3 className="font-poster text-lg sm:text-xl leading-tight break-words">
+                      {contract?.agreementTitle || t.contract.titleFallback}
+                    </h3>
+                    <span className="ticket-stamp shrink-0">
+                      {lang === 'ru' ? 'ОБРАЗЕЦ' : 'SAMPLE'}
+                    </span>
+                  </div>
+                  <p className="font-mono-tech mt-0.5 text-[11px] leading-snug text-[var(--low)] break-words">
+                    {contract?.agreementSubtitle || t.contract.subtitleFallback}
+                  </p>
                 </div>
-                <p className="font-mono-tech truncate text-[11px] text-[var(--low)]">
-                  {contract?.agreementSubtitle || t.contract.subtitleFallback}
-                </p>
               </div>
+
+              <button
+                type="button"
+                data-testid="contract-modal-close-btn"
+                onClick={onClose}
+                aria-label={t.contract.close}
+                className="commerce-icon shrink-0 self-start"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="contract-heading-bar flex flex-wrap items-center justify-between gap-2 w-full">
               {/* Document edition language selector (separate from UI language!) */}
               <div
                 className="contract-switch inline-flex text-xs font-bold"
@@ -103,24 +115,20 @@ export const ContractPreviewModal: React.FC<ContractPreviewModalProps> = ({
               >
                 <Download className="h-3.5 w-3.5" /> {t.contract.downloadPdf} (EN)
               </a>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label={t.contract.close}
-                className="commerce-icon"
-              >
-                <X className="h-4 w-4" />
-              </button>
             </div>
           </div>
 
           {/* Body */}
           <div className="commerce-scroll contract-paper flex-1 overflow-y-auto p-5 sm:p-6 pb-safe space-y-5 leading-relaxed">
-            {docLang === 'ru' && (
-              <div className="cart-delivery">
-                <strong>{lang === 'ru' ? 'Язык документа: английский (утверждённая редакция).' : 'Document language: English (approved legal edition).'}</strong>{' '}
+            {(lang === 'ru' || docLang === 'ru') && (
+              <div className="cart-delivery" data-testid="contract-en-binding-notice">
+                <strong>
+                  {lang === 'ru'
+                    ? 'Юридически значимый договор и PDF оформляются на английском языке.'
+                    : 'Document language: English (approved legal edition).'}
+                </strong>{' '}
                 {lang === 'ru'
-                  ? 'Утверждённой русской редакции договора пока нет. Мы не подменяем юридический текст машинным переводом — ниже показана действующая английская редакция, которая формируется в именном PDF после подтверждения оплаты.'
+                  ? 'Мы не подменяем юридические формулировки машинным переводом — ниже показана действующая английская редакция, которая выдаётся в именном PDF после подтверждения оплаты.'
                   : 'An approved Russian legal edition is not yet published. We do not replace official legal terms with machine translation — the binding English edition is shown below and issued in your PDF after payment verification.'}
               </div>
             )}

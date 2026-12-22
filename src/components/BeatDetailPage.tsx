@@ -18,6 +18,7 @@ import { getBeatDropTime, usePlayer } from '../context/PlayerContext';
 import { useToast } from '../context/ToastContext';
 import type { Beat, LicenseTier, StoreSettings } from '../types/store';
 import { formatDuration } from '../utils/audioPeaks';
+import { getValidTierPrice } from '../utils/beatPricing';
 import { findSimilarBeatsClient } from '../utils/beatSearch';
 import { formatMoney } from '../utils/cartDeals';
 import { localizeLicenseTier, localizeMood } from '../utils/licenseI18n';
@@ -105,7 +106,9 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
   const displayTags = getDisplayBeatTags(beat);
   const keyMarkers = (beat.markers || []).filter((m) => m.time > 0);
 
-  const getPriceForTier = (key: LeaseLicenseKey) => beat.prices[key] ?? 29.99;
+  const getPriceForTier = (key: LeaseLicenseKey) => getValidTierPrice(beat, key);
+  const selectedPrice = getPriceForTier(selectedKey);
+  const isSelectedUnavailable = !isSold && selectedPrice === null;
 
   const handleShare = async () => {
     const url = `${window.location.origin}/beats/${beat.slug || beat.id}`;
@@ -293,17 +296,24 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
                 {leaseTiers.map((tier) => {
                   const key = tier.key as LeaseLicenseKey;
                   const price = getPriceForTier(key);
+                  const unavailable = price === null;
                   const active = selectedKey === key;
                   return (
                     <button
                       key={key}
                       type="button"
-                      onClick={() => setSelectedLicense(beat.id, key)}
+                      disabled={unavailable}
+                      onClick={() => !unavailable && setSelectedLicense(beat.id, key)}
                       aria-pressed={active}
+                      className={unavailable ? 'opacity-45 cursor-not-allowed' : undefined}
                     >
                       <p className="text-xs font-bold">{tier.name}</p>
                       <p className="font-mono-tech mt-0.5 text-sm font-bold text-[var(--gold)]">
-                        {formatMoney(price)}
+                        {unavailable
+                          ? lang === 'ru'
+                            ? 'Недоступен'
+                            : 'Unavailable'
+                          : formatMoney(price)}
                       </p>
                       <p className="mt-0.5 text-[11px] text-zinc-400">{tier.format}</p>
                     </button>
@@ -318,8 +328,12 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
             <button
               type="button"
               data-testid="beat-detail-add-to-cart"
-              disabled={isSold}
+              disabled={isSold || isSelectedUnavailable}
               onClick={() => {
+                if (isSelectedUnavailable) {
+                  showToast(t.catalog.licenseUnavailable, 'error');
+                  return;
+                }
                 addItem(beat, selectedKey);
                 showToast(`${t.catalog.addedToCart}: ${beat.title} (${selectedKey.toUpperCase()})`, 'success');
                 setIsOpen(true);
@@ -330,9 +344,13 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
               <span>
                 {isSold
                   ? t.catalog.sold
+                  : isSelectedUnavailable
+                  ? lang === 'ru'
+                    ? 'Тариф недоступен'
+                    : 'Tier unavailable'
                   : cartEntry
-                  ? `${t.licensing.updateCart} • ${formatMoney(getPriceForTier(selectedKey))}`
-                  : `${t.licensing.addToCart} • ${formatMoney(getPriceForTier(selectedKey))}`}
+                  ? `${t.licensing.updateCart} • ${formatMoney(selectedPrice!)}`
+                  : `${t.licensing.addToCart} • ${formatMoney(selectedPrice!)}`}
               </span>
             </button>
 

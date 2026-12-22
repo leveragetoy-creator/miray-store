@@ -806,6 +806,9 @@ function getUnlockedDownloadsForOrderItem(item, beats) {
   if ((key === 'stems' || key === 'unlimited' || key === 'exclusive') && links.stemsUrl) {
     out.stemsUrl = links.stemsUrl;
   }
+  if (key === 'exclusive' && links.midiUrl) {
+    out.midiUrl = links.midiUrl;
+  }
   return out;
 }
 
@@ -1392,7 +1395,9 @@ app.get('/api/downloads/signed', async (req, res) => {
       if (!buf) {
         return res.status(404).json({ error: 'Private master file unavailable. Contact support.' });
       }
-      const ext = path.extname(snapVer.ref) || (file === 'mp3' ? '.mp3' : file === 'wav' ? '.wav' : '.zip');
+      const ext =
+        path.extname(snapVer.ref) ||
+        (file === 'mp3' ? '.mp3' : file === 'wav' ? '.wav' : file === 'midi' ? '.mid' : '.zip');
       const safeTitle = String(item.beatTitle || 'beat').replace(/[^a-z0-9]+/gi, '_');
       res.setHeader('Content-Type', 'application/octet-stream');
       res.setHeader('Cache-Control', 'private, no-store');
@@ -1406,7 +1411,15 @@ app.get('/api/downloads/signed', async (req, res) => {
 
   const dl = getUnlockedDownloadsForOrderItem(item, store.beats);
   const targetUrl =
-    file === 'mp3' ? dl.mp3Url : file === 'wav' ? dl.wavUrl : file === 'stems' ? dl.stemsUrl : '';
+    file === 'mp3'
+      ? dl.mp3Url
+      : file === 'wav'
+      ? dl.wavUrl
+      : file === 'stems'
+      ? dl.stemsUrl
+      : file === 'midi'
+      ? dl.midiUrl
+      : '';
   if (!targetUrl) {
     return res.status(404).json({ error: 'Requested file is not attached to this license tier.' });
   }

@@ -369,7 +369,7 @@ try {
   await page.waitForTimeout(350);
 
   // Seek on sticky player waveform to ~40%
-  const stickyWave = page.locator('[data-sticky-player="true"] [role="slider"][aria-label="Audio waveform seek bar"]');
+  const stickyWave = page.locator('[data-sticky-player="true"] [role="slider"][aria-label="Шкала перемотки звуковой волны"]');
   const waveBox = await stickyWave.boundingBox();
   assert.ok(waveBox && waveBox.width > 50, 'Sticky player waveform visible');
   await page.mouse.click(waveBox.x + waveBox.width * 0.4, waveBox.y + waveBox.height / 2);

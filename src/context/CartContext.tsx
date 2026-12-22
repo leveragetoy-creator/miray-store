@@ -1,8 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { recordBeatCartAdd } from '../api/client';
 import type { Beat, BeatPack, CartItem, LicenseKey, PackCartItem } from '../types/store';
+import {
+  resolveBeatOffer,
+  type BeatOfferResolution,
+  type LeaseLicenseKey,
+} from '../utils/beatPricing';
 
-export type LeaseLicenseKey = Exclude<LicenseKey, 'exclusive'>;
+export type { LeaseLicenseKey, BeatOfferResolution };
 
 interface CartContextValue {
   items: CartItem[];
@@ -36,11 +41,7 @@ interface CartContextValue {
   selectedLicenses: Record<string, LeaseLicenseKey>;
   getSelectedLicense: (beatId: string) => LeaseLicenseKey;
   setSelectedLicense: (beatId: string, licenseKey: LeaseLicenseKey) => void;
-  getDisplayPrice: (beat: Beat) => {
-    licenseKey: LicenseKey;
-    price: number | null;
-    isExclusive: boolean;
-  };
+  getDisplayPrice: (beat: Beat) => BeatOfferResolution;
 }
 
 const CART_STORAGE_KEY = 'miray_beat_cart_v1';
@@ -283,23 +284,13 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const getDisplayPrice = useCallback(
-    (beat: Beat): { licenseKey: LicenseKey; price: number | null; isExclusive: boolean } => {
+    (beat: Beat): BeatOfferResolution => {
       const cartItem = items.find((i) => i.beat.id === beat.id);
-      if (cartItem) {
-        const price = Number(beat.prices?.[cartItem.licenseKey] ?? beat.prices?.mp3 ?? 29.99);
-        return { licenseKey: cartItem.licenseKey, price, isExclusive: false };
-      }
-      if (beatOverrides[beat.id]) {
-        const key = beatOverrides[beat.id];
-        const price = Number(beat.prices?.[key] ?? beat.prices?.mp3 ?? 29.99);
-        return { licenseKey: key, price, isExclusive: false };
-      }
-      if (globalLicense === 'exclusive') {
-        return { licenseKey: 'exclusive', price: null, isExclusive: true };
-      }
-      const key: LeaseLicenseKey = globalLicense ?? 'mp3';
-      const price = Number(beat.prices?.[key] ?? beat.prices?.mp3 ?? 29.99);
-      return { licenseKey: key, price, isExclusive: false };
+      return resolveBeatOffer(beat, {
+        globalLicense,
+        beatOverrides,
+        cartItem,
+      });
     },
     [items, beatOverrides, globalLicense]
   );
