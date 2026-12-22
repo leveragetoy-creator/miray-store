@@ -704,6 +704,62 @@ export function createExchangeRouter({
     return res.json(out);
   });
 
+  router.post('/admin/telegram/sync-webhook', requireAdmin, async (req, res) => {
+    const store = readStore();
+    const tg = resolveTelegramOrdersConfig(store);
+    if (!tg.botToken) {
+      return res.status(400).json({ error: 'TELEGRAM_BOT_TOKEN / TELEGRAM_ORDERS_BOT_TOKEN не задан на сервере.' });
+    }
+    if (!tg.webhookSecret) {
+      return res.status(400).json({ error: 'TELEGRAM_WEBHOOK_SECRET не задан на сервере.' });
+    }
+    const baseUrl = String(
+      process.env.SITE_URL || process.env.APP_BASE_URL || getRequestOrigin(req) || ''
+    )
+      .trim()
+      .replace(/\/+$/, '');
+    if (!/^https:\/\//i.test(baseUrl)) {
+      return res.status(400).json({ error: 'Для Telegram webhook требуется HTTPS URL (задайте SITE_URL=https://...).' });
+    }
+    const webhookUrl = `${baseUrl}/api/telegram/miray-webhook`;
+    try {
+      const setRes = await fetch(`https://api.telegram.org/bot${tg.botToken}/setWebhook`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: webhookUrl,
+          secret_token: tg.webhookSecret,
+          allowed_updates: ['message', 'callback_query'],
+          drop_pending_updates: false,
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+      const setJson = await setRes.json().catch(() => ({}));
+      if (!setRes.ok || !setJson?.ok) {
+        return res.status(502).json({
+          error: setJson?.description || `Telegram setWebhook вернул HTTP ${setRes.status}.`,
+        });
+      }
+      const infoRes = await fetch(`https://api.telegram.org/bot${tg.botToken}/getWebhookInfo`, {
+        signal: AbortSignal.timeout(8000),
+      });
+      const infoJson = await infoRes.json().catch(() => ({}));
+      const wh = infoJson?.ok ? infoJson.result : null;
+      return res.json({
+        ok: true,
+        webhookHost: new URL(webhookUrl).hostname,
+        webhookPath: '/api/telegram/miray-webhook',
+        pendingUpdateCount: Number(wh?.pending_update_count) || 0,
+        allowedUpdates: Array.isArray(wh?.allowed_updates) ? wh.allowed_updates : ['message', 'callback_query'],
+        lastErrorMessage: wh?.last_error_message || null,
+      });
+    } catch (err) {
+      return res.status(502).json({
+        error: err instanceof Error ? err.message : 'Ошибка запроса к Telegram API.',
+      });
+    }
+  });
+
   router.post('/admin/exchange/revoke-links', requireAdmin, async (req, res) => {
     const { orderId = null, methodId = null, reason = '' } = req.body || {};
     const result = await revokePaymentLink({

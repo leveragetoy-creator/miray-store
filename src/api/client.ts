@@ -1158,6 +1158,47 @@ export async function fetchAdminPersonalDiscounts(): Promise<{ discounts: Array<
   return handleJson(res);
 }
 
+export interface AdminTelegramDiagnostics {
+  botTokenConfigured: boolean;
+  ownerIdConfigured: boolean;
+  ownerChatIdConfigured: boolean;
+  webhookSecretConfigured: boolean;
+  outboxCount: number;
+  getMe: { id: number; username: string; firstName: string } | null;
+  webhookInfo: {
+    isSet: boolean;
+    host: string;
+    path: string;
+    pendingUpdateCount: number;
+    allowedUpdates: string[] | null;
+    includesMessage: boolean;
+    includesCallbackQuery: boolean;
+    lastErrorDate: number | null;
+    lastErrorMessage: string | null;
+  } | null;
+  error: string | null;
+}
+
+export async function fetchAdminTelegramDiagnostics(): Promise<AdminTelegramDiagnostics> {
+  const res = await fetch('/api/admin/telegram/diagnostics', { headers: adminAuthHeaders() });
+  return handleJson(res);
+}
+
+export async function syncAdminTelegramWebhook(): Promise<{
+  ok: boolean;
+  webhookHost: string;
+  webhookPath: string;
+  pendingUpdateCount: number;
+  allowedUpdates: string[];
+  lastErrorMessage: string | null;
+}> {
+  const res = await fetch('/api/admin/telegram/sync-webhook', {
+    method: 'POST',
+    headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+  });
+  return handleJson(res);
+}
+
 export async function createAdminPersonalDiscount(payload: Record<string, any>): Promise<{ ok: boolean; discount: Record<string, any> }> {
   const res = await fetch('/api/admin/exchange/personal-discounts', {
     method: 'POST',

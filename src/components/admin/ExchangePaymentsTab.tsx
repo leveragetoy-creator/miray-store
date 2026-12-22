@@ -15,10 +15,13 @@ import {
 import {
   cleanupAdminExpiredReceipts,
   fetchAdminExchangeSettings,
+  fetchAdminTelegramDiagnostics,
   flushAdminTelegramOutbox,
   revokeAdminPaymentLinks,
   saveAdminExchangeSettings,
+  syncAdminTelegramWebhook,
   type AdminExchangeSettingsResponse,
+  type AdminTelegramDiagnostics,
 } from '../../api/client';
 import type { ExchangeMethodId, ExchangeSettingsAdmin } from '../../types/store';
 
@@ -41,6 +44,46 @@ export const ExchangePaymentsTab: React.FC<ExchangePaymentsTabProps> = ({ onStor
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [tgDiag, setTgDiag] = useState<AdminTelegramDiagnostics | null>(null);
+  const [tgDiagLoading, setTgDiagLoading] = useState(false);
+  const [tgSyncLoading, setTgSyncLoading] = useState(false);
+
+  const handleCheckTelegramWebhook = async () => {
+    setTgDiagLoading(true);
+    setFeedback(null);
+    try {
+      const res = await fetchAdminTelegramDiagnostics();
+      setTgDiag(res);
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Не удалось проверить Telegram Webhook.',
+      });
+    } finally {
+      setTgDiagLoading(false);
+    }
+  };
+
+  const handleSyncTelegramWebhook = async () => {
+    setTgSyncLoading(true);
+    setFeedback(null);
+    try {
+      const res = await syncAdminTelegramWebhook();
+      setFeedback({
+        type: 'ok',
+        text: `Telegram Webhook привязан: https://${res.webhookHost}${res.webhookPath} (ожидающих обновлений: ${res.pendingUpdateCount}).`,
+      });
+      const fresh = await fetchAdminTelegramDiagnostics();
+      setTgDiag(fresh);
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Не удалось привязать Telegram Webhook.',
+      });
+    } finally {
+      setTgSyncLoading(false);
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -195,6 +238,24 @@ export const ExchangePaymentsTab: React.FC<ExchangePaymentsTabProps> = ({ onStor
             Проверка готовности инфраструктуры
           </h3>
           <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={tgDiagLoading}
+              onClick={handleCheckTelegramWebhook}
+              className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 hover:text-white cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3 w-3 ${tgDiagLoading ? 'animate-spin' : ''}`} />
+              {tgDiagLoading ? 'Проверка TG...' : 'Проверить Webhook TG'}
+            </button>
+            <button
+              type="button"
+              disabled={tgSyncLoading}
+              onClick={handleSyncTelegramWebhook}
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--gold)]/45 bg-[var(--gold)]/10 px-2.5 py-1 text-[11px] font-semibold text-[var(--gold)] hover:bg-[var(--gold)]/20 cursor-pointer disabled:opacity-50"
+            >
+              <ShieldCheck className="h-3 w-3" />
+              {tgSyncLoading ? 'Привязка...' : 'Привязать Webhook TG'}
+            </button>
             {data.telegramBotStatus.outboxCount > 0 && (
               <button
                 type="button"
@@ -262,6 +323,36 @@ export const ExchangePaymentsTab: React.FC<ExchangePaymentsTabProps> = ({ onStor
             </div>
           ))}
         </div>
+
+        {tgDiag && (
+          <div className="rounded-2xl border border-white/10 bg-black/30 p-3.5 text-xs space-y-1.5 font-mono-tech">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-white">
+                Telegram Bot: {tgDiag.getMe ? `@${tgDiag.getMe.username}` : 'не подключён'}
+              </span>
+              <span className={tgDiag.webhookInfo?.isSet && tgDiag.webhookInfo.path === '/api/telegram/miray-webhook' ? 'text-[var(--gold)]' : 'text-amber-300'}>
+                {tgDiag.webhookInfo?.isSet
+                  ? `${tgDiag.webhookInfo.host}${tgDiag.webhookInfo.path}`
+                  : 'Webhook НЕ привязан'}
+              </span>
+            </div>
+            {tgDiag.webhookInfo && (
+              <div className="text-[11px] text-zinc-400 space-y-0.5">
+                <p>
+                  pending_update_count: <span className="text-white">{tgDiag.webhookInfo.pendingUpdateCount}</span> ·
+                  message: <span className="text-white">{tgDiag.webhookInfo.includesMessage ? 'да' : 'НЕТ'}</span> ·
+                  callback_query: <span className="text-white">{tgDiag.webhookInfo.includesCallbackQuery ? 'да' : 'НЕТ'}</span>
+                </p>
+                {tgDiag.webhookInfo.lastErrorMessage && (
+                  <p className="text-rose-300">
+                    last_error_message: {tgDiag.webhookInfo.lastErrorMessage}
+                  </p>
+                )}
+              </div>
+            )}
+            {tgDiag.error && <p className="text-rose-300">{tgDiag.error}</p>}
+          </div>
+        )}
       </div>
 
       {feedback && (
