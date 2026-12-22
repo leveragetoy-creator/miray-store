@@ -25,6 +25,7 @@ import { localizeLicenseTier, localizeMood } from '../utils/licenseI18n';
 import { getDisplayBeatTags } from '../utils/taxonomy';
 import { BeatCard } from './BeatCard';
 import { WaveformCanvas } from './WaveformCanvas';
+import { BeatCover } from './BeatCover';
 
 interface BeatDetailPageProps {
   beat: Beat | null;
@@ -174,7 +175,7 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
           <div className="mr-detail-art">
             <button type="button" className="mr-artwork" aria-label={isThisPlaying ? t.player.pause : t.player.play}
               onClick={() => playBeat(beat, [beat, ...similarBeats])}>
-              <img src={beat.coverUrl} alt={beat.title} />
+              <BeatCover beat={beat} variant="detail" size={624} eager alt={beat.title} />
               <span className="mr-round-play" data-playing={isThisPlaying}>
                 {isThisPlaying ? <Pause size={21} fill="currentColor" /> : <Play size={21} fill="currentColor" />}
               </span>

@@ -24,6 +24,7 @@ import { useAuth } from '../context/AuthContext';
 import { useCart, type LeaseLicenseKey } from '../context/CartContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useToast } from '../context/ToastContext';
+import { BeatCover } from './BeatCover';
 import type {
   ExchangeMethodId,
   LicenseTier,
@@ -614,10 +615,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       data-free={isFreeBogo}
                     >
                       <div className="flex items-start gap-3">
-                        <img
-                          src={item.beat.coverUrl}
+                        <BeatCover
+                          beat={item.beat}
+                          variant="thumb"
+                          size={56}
                           alt={item.beat.title}
-                          className="cart-cover shrink-0 object-cover"
+                          className="cart-cover shrink-0"
                         />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-start justify-between gap-2">

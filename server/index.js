@@ -48,6 +48,7 @@ import {
 import { flushTelegramOutbox, notifyOwnerTelegram } from './telegramBot.js';
 import { buildContractData, generateLicensePdfBuffer } from './contracts.js';
 import { buildBespokeCoverSvg, slugifyBeatTitle } from './covers.js';
+import { buildNewBeatAutoCoverFields, resolveBeatCoverPresentation } from './afterHoursCovers.js';
 import {
   createProviderCheckoutSession,
   getConfiguredPaymentProviders,
@@ -2657,10 +2658,13 @@ app.get('/api/admin/overview', requireAdmin, (req, res) => {
       const cartAddsCount = Number(b.cartAddsCount) || 0;
       const ordersCount = beatOrdersMap.get(b.id) || 0;
       const revenue = Math.round((beatRevenueMap.get(b.id) || 0) * 100) / 100;
+      const resolvedCover = resolveBeatCoverPresentation(b);
       return {
         id: b.id,
         title: b.title,
-        coverUrl: b.coverUrl,
+        coverUrl: resolvedCover.coverThumbUrl || resolvedCover.coverUrl,
+        displayCoverUrl: resolvedCover.coverUrl,
+        coverThumbUrl: resolvedCover.coverThumbUrl,
         bpm: b.bpm,
         musicalKey: b.musicalKey,
         genre: b.genre,
@@ -2768,10 +2772,19 @@ app.get('/api/admin/overview', requireAdmin, (req, res) => {
     range,
     beats: [...store.beats]
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-      .map((b) => ({
-        ...b,
-        displayCoverUrl: sanitizePublicBeat(b).coverUrl,
-      })),
+      .map((b) => {
+        const pub = sanitizePublicBeat(b);
+        return {
+          ...b,
+          displayCoverUrl: pub.coverUrl,
+          coverThumbUrl: pub.coverThumbUrl,
+          coverBakedTypography: pub.coverBakedTypography,
+          coverCatalogNo: pub.coverCatalogNo,
+          coverGrade: pub.coverGrade,
+          coverVersion: pub.coverVersion,
+          coverSource: pub.coverSource,
+        };
+      }),
     orders: store.orders,
     users: store.users.map(sanitizeUser),
     stats: {
@@ -3073,16 +3086,29 @@ app.post(
     const uploadedDemoUrl = demoAudioFile
       ? await persistUploadedFile(demoAudioFile, 'audio')
       : String(body.demoAudioUrl || '').trim();
+    const newBeatId = crypto.randomUUID();
     const existingCoverUrl = String(body.existingCoverUrl || '').trim();
     const isValidExistingCover =
       existingCoverUrl.startsWith('/uploads/') ||
+      existingCoverUrl.startsWith('/covers-ah/') ||
       existingCoverUrl.startsWith('https://') ||
       existingCoverUrl.startsWith('http://');
-    const coverUrl = coverFile
-      ? await persistUploadedFile(coverFile, 'covers')
+    const autoCoverFields = buildNewBeatAutoCoverFields(newBeatId, title);
+    const coverFields = coverFile
+      ? {
+          coverUrl: await persistUploadedFile(coverFile, 'covers'),
+          coverSource: 'manual',
+          coverVersion: `m-${Date.now()}`,
+          coverBakedTypography: true,
+        }
       : isValidExistingCover
-      ? existingCoverUrl
-      : await generateAutoCoverSvg(title, genre, bpm, musicalKey);
+      ? {
+          coverUrl: existingCoverUrl,
+          coverSource: existingCoverUrl.startsWith('/covers-ah/') ? 'after_hours_auto' : 'manual',
+          coverVersion: existingCoverUrl.startsWith('/covers-ah/') ? autoCoverFields.coverVersion : `m-${Date.now()}`,
+          coverBakedTypography: !existingCoverUrl.startsWith('/covers-ah/v1/motifs/'),
+        }
+      : autoCoverFields;
 
     const parseListField = (rawVal) => {
       const parsed = parseJsonSafe(rawVal, null);
@@ -3124,7 +3150,6 @@ app.post(
         ? Math.max(1, Math.min(10, Math.round(Number(body.energy))))
         : null;
 
-    const newBeatId = crypto.randomUUID();
     const newBeat = {
       id: newBeatId,
       slug: slugifyBeatTitle(title, newBeatId),
@@ -3150,7 +3175,7 @@ app.post(
       audioSampleRate: Number.isFinite(Number(body.audioSampleRate)) ? Number(body.audioSampleRate) : null,
       audioUrl: uploadedAudioUrl,
       demoAudioUrl: uploadedDemoUrl,
-      coverUrl,
+      ...coverFields,
       waveform: normalizeWaveform(body.waveform),
       prices,
       deliveryLinks,
@@ -3169,7 +3194,12 @@ app.post(
       return s;
     });
 
-    return res.status(201).json({ beat: newBeat });
+    return res.status(201).json({
+      beat: {
+        ...newBeat,
+        displayCoverUrl: resolveBeatCoverPresentation(newBeat).coverUrl,
+      },
+    });
   }
 );
 
@@ -3326,6 +3356,16 @@ app.put(
           uploadedDemoUrl ||
           (body.demoAudioUrl !== undefined ? String(body.demoAudioUrl).trim() : existing.demoAudioUrl || ''),
         coverUrl: uploadedCoverUrl || existing.coverUrl,
+        ...(uploadedCoverUrl
+          ? {
+              coverSource: 'manual',
+              coverVersion: `m-${Date.now()}`,
+              coverBakedTypography: true,
+              coverThumbUrl: uploadedCoverUrl,
+              coverOriginalUrl: existing.coverOriginalUrl || existing.coverUrl || '',
+              coverMigration: undefined,
+            }
+          : {}),
         waveform: body.waveform ? normalizeWaveform(body.waveform) : existing.waveform,
         prices,
         deliveryLinks,
@@ -3346,7 +3386,7 @@ app.put(
       if (audioFile && oldAudioUrl !== updatedBeat.audioUrl) {
         cleanupUploadIfUnused(oldAudioUrl, store.beats);
       }
-      if (coverFile && oldCoverUrl !== updatedBeat.coverUrl) {
+      if (coverFile && oldCoverUrl !== updatedBeat.coverUrl && oldCoverUrl !== updatedBeat.coverOriginalUrl) {
         cleanupUploadIfUnused(oldCoverUrl, store.beats);
       }
       return store;
@@ -3355,7 +3395,12 @@ app.put(
     if (!updatedBeat) {
       return res.status(404).json({ error: 'Beat not found.' });
     }
-    return res.json({ beat: updatedBeat });
+    return res.json({
+      beat: {
+        ...updatedBeat,
+        displayCoverUrl: resolveBeatCoverPresentation(updatedBeat).coverUrl,
+      },
+    });
   }
 );
 
@@ -4109,6 +4154,16 @@ app.get('/sitemap.xml', (req, res) => {
 
 // Serve built production SPA with Server-Side SEO / OpenGraph / Schema.org injection
 const distDir = path.join(ROOT_DIR, 'dist');
+const publicCoversAhDir = path.join(ROOT_DIR, 'public', 'covers-ah');
+if (fs.existsSync(publicCoversAhDir)) {
+  app.use(
+    '/covers-ah',
+    express.static(publicCoversAhDir, {
+      maxAge: '365d',
+      immutable: true,
+    })
+  );
+}
 if (fs.existsSync(distDir)) {
   const indexHtmlPath = path.join(distDir, 'index.html');
   app.use(
@@ -4118,13 +4173,15 @@ if (fs.existsSync(distDir)) {
       setHeaders: (res, filePath) => {
         if (filePath.endsWith('.html')) {
           res.setHeader('Cache-Control', 'no-cache');
+        } else if (filePath.includes(`${path.sep}covers-ah${path.sep}`)) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
         }
       },
     })
   );
 
   app.get('/{*splat}', (req, res, next) => {
-    if (req.path.startsWith('/api/') || req.path.startsWith('/uploads/')) {
+    if (req.path.startsWith('/api/') || req.path.startsWith('/uploads/') || req.path.startsWith('/covers-ah/')) {
       return next();
     }
     if (!fs.existsSync(indexHtmlPath)) {

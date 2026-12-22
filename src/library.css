@@ -40,7 +40,7 @@
   border: 1px solid var(--brass-edge);
   border-radius: var(--radius-card);
 }
-.mr-artist::before, .mr-artist img {
+.mr-artist::before, .mr-artist > .mr-ah-cover, .mr-artist img {
   content: "";
   position: absolute;
   inset: 0;
@@ -51,7 +51,7 @@
   z-index: -1;
 }
 .mr-artist::before { background: linear-gradient(15deg, #0d0908 4%, #140908df 42%, #14090864 100%); }
-.mr-artist img { filter: saturate(.55); z-index: -2; transition: transform .6s ease-out; }
+.mr-artist > .mr-ah-cover, .mr-artist img { filter: saturate(.55); z-index: -2; transition: transform .6s ease-out; }
 .mr-artist:not(.mr-banner) { justify-content: space-between; padding-top: 66px; }
 .mr-artist h3, .mr-pack-heading { font-size: clamp(24px, 2.2vw, 34px); }
 .mr-artist div > span { display: block; margin-bottom: 6px; font: bold 13px var(--font-mono); color: var(--gold); }
@@ -78,7 +78,7 @@
 .mr-mood { display: flex; align-items: center; gap: 6px; border-block-end: 1px solid var(--brass-edge); padding: 6px 0 14px; }
 .mr-mood button:first-child { display: flex; align-items: center; gap: 14px; flex: 1; text-align: left; min-width: 0; font-weight: 700; }
 .mr-mood small { display: block; color: var(--gold); font: 12px var(--font-mono); margin-top: 4px; }
-.mr-mood img { width: 56px; height: 56px; border-radius: 2px; object-fit: cover; }
+.mr-mood .mr-ah-cover, .mr-mood img { width: 56px; height: 56px; flex: none; border-radius: 2px; object-fit: cover; }
 .mr-mood .mr-round-play { background: transparent; color: var(--gold); }
 .mr-mood button:hover { color: var(--focus-gold); border-color: var(--focus-gold); }
 

@@ -12,6 +12,7 @@ import { formatMoney } from '../utils/cartDeals';
 import { getDisplayBeatTags } from '../utils/taxonomy';
 import { localizeMood } from '../utils/licenseI18n';
 import { WaveformCanvas } from './WaveformCanvas';
+import { BeatCover } from './BeatCover';
 
 export interface BeatItemProps {
   beat: Beat;
@@ -124,7 +125,14 @@ export const BeatItem = ({
         {!asCard && <span className="mr-index" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>}
         <button type="button" className="mr-cover" aria-label={`${playLabel} ${beat.title}`}
           onClick={() => playBeat(beat, queue)}>
-          <img src={beat.coverUrl} loading="lazy" decoding="async" alt="" />
+          <BeatCover
+            beat={beat}
+            variant={asCard ? 'card' : 'thumb'}
+            size={asCard ? 624 : 200}
+            eager={(index ?? 0) < 8}
+            hasTopLeftStamp={Boolean(asCard && beat.featured && !isSold)}
+            alt=""
+          />
           <span className="mr-play" key={playLabel}><PlayIcon size={17} fill="currentColor" /></span>
           {asCard && beat.featured && !isSold && (
             <span className="mr-stamp">{lang === 'ru' ? 'Выбор MIRAY' : 'Featured'}</span>

@@ -130,6 +130,12 @@ export interface Beat {
   hasFreeDemo?: boolean;
   coverUrl: string;
   displayCoverUrl?: string;
+  coverThumbUrl?: string;
+  coverBakedTypography?: boolean;
+  coverCatalogNo?: string;
+  coverGrade?: number;
+  coverVersion?: string;
+  coverSource?: string;
   waveform: number[];
   prices: BeatPrices;
   deliveryLinks?: DeliveryLinks;
@@ -206,6 +212,8 @@ export interface PlacementItem {
   year: string;
   url?: string;
   coverUrl?: string;
+  displayCoverUrl?: string;
+  coverThumbUrl?: string;
 }
 
 export interface StoreSettings {
@@ -564,6 +572,8 @@ export interface TopBeatMetric {
   id: string;
   title: string;
   coverUrl?: string;
+  displayCoverUrl?: string;
+  coverThumbUrl?: string;
   bpm?: number;
   musicalKey?: string;
   genre?: string;

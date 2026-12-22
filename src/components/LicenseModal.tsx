@@ -27,6 +27,7 @@ import { BASE_LEASE_ORDER, getValidTierPrice, shortLicenseTag } from '../utils/b
 import { buildChannelLinks, buildOrderSummaryText, formatMoney } from '../utils/cartDeals';
 import { localizeLicenseTier } from '../utils/licenseI18n';
 import { ContractPreviewModal } from './ContractPreviewModal';
+import { BeatCover } from './BeatCover';
 import { ModalPortal } from './ModalPortal';
 
 interface LicenseModalProps {
@@ -298,10 +299,12 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
             {/* Sticky Header */}
             <div className="commerce-heading">
               <div className="flex items-center gap-3 min-w-0">
-                <img
-                  src={beat.coverUrl}
+                <BeatCover
+                  beat={beat}
+                  variant="thumb"
+                  size={48}
                   alt={beat.title}
-                  className="h-12 w-12 shrink-0 rounded-[var(--radius-control)] border border-[var(--rule)] object-cover"
+                  className="h-12 w-12 shrink-0 rounded-[var(--radius-control)] border border-[var(--rule)]"
                 />
                 <div className="min-w-0">
                   <h3 className="font-poster truncate text-2xl">

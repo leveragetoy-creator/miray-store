@@ -32,14 +32,30 @@ import { formatDuration } from '../utils/audioPeaks';
 import { getValidTierPrice, shortLicenseTag } from '../utils/beatPricing';
 import { formatMoney } from '../utils/cartDeals';
 import { WaveformCanvas } from './WaveformCanvas';
+import { BeatCover } from './BeatCover';
 
 import '../player.css';
 
-export function RecordSleeve({ beat, playing }: { beat: Beat; playing: boolean }) {
+export function RecordSleeve({
+  beat,
+  playing,
+  variant = 'thumb',
+}: {
+  beat: Beat;
+  playing: boolean;
+  variant?: 'thumb' | 'player';
+}) {
   return (
     <span className="deck-sleeve" data-spinning={playing} key={beat.id}>
       <span className="deck-vinyl" aria-hidden="true"><i /></span>
-      <img src={beat.coverUrl} alt={beat.title} draggable={false} />
+      <BeatCover
+        beat={beat}
+        variant={variant}
+        size={variant === 'player' ? 624 : 200}
+        eager={variant === 'player'}
+        alt={beat.title}
+        draggable={false}
+      />
     </span>
   );
 }
@@ -94,7 +110,7 @@ export function DeckQueue({ onSelect, onClose }: { onSelect?: () => void; onClos
             }}>
             <GripVertical size={15} aria-hidden="true" />
             <button type="button" className="deck-track" onClick={() => { playBeat(beat, queue); onSelect?.(); }}>
-              <img src={beat.coverUrl} alt="" width={38} height={38} loading="lazy" />
+              <BeatCover beat={beat} variant="thumb" size={38} className="w-[38px] h-[38px] shrink-0" alt="" />
               <span className="deck-info">
                 <strong>{beat.title}</strong>
                 <small>{beat.bpm} BPM · {beat.musicalKey} · {formatDuration(beat.duration)}</small>

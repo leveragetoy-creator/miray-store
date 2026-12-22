@@ -23,6 +23,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { usePlayer } from '../context/PlayerContext';
 import { useToast } from '../context/ToastContext';
 import type { Beat, LicenseKey, Order } from '../types/store';
+import { BeatCover } from './BeatCover';
 import { formatMoney } from '../utils/cartDeals';
 import { ModalPortal } from './ModalPortal';
 
@@ -358,7 +359,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       {list.map((beat) => (
                         <div key={beat.id} className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/35 p-3">
                           <div className="flex items-center gap-3 min-w-0">
-                            <img src={beat.coverUrl} alt={beat.title} className="h-11 w-11 rounded-xl object-cover" />
+                            <BeatCover beat={beat} variant="thumb" size={44} alt={beat.title} className="h-11 w-11 shrink-0 rounded-xl" />
                             <div className="min-w-0">
                               <p className="font-display truncate text-sm font-bold text-white">{beat.title}</p>
                               <p className="font-mono-tech text-[11px] text-zinc-400">

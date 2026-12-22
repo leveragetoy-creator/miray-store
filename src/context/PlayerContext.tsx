@@ -872,11 +872,18 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     if (!currentBeat || typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     try {
+      const artwork: MediaImage[] = [];
+      if (currentBeat.coverThumbUrl) {
+        artwork.push({ src: currentBeat.coverThumbUrl, sizes: '200x200', type: 'image/webp' });
+      }
+      if (currentBeat.coverUrl) {
+        artwork.push({ src: currentBeat.coverUrl, sizes: '624x624', type: 'image/webp' });
+      }
       navigator.mediaSession.metadata = new MediaMetadata({
         title: currentBeat.title,
         artist: currentBeat.producer || 'MIRAY',
         album: 'MIRAY STORE',
-        artwork: currentBeat.coverUrl ? [{ src: currentBeat.coverUrl, sizes: '512x512' }] : [],
+        artwork,
       });
       navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
       navigator.mediaSession.setActionHandler('play', () => togglePlay());

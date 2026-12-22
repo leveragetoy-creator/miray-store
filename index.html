@@ -26,9 +26,147 @@
       content="Official MIRAY beat catalog. Dark Trap & Rage instrumentals, trackouts, and exclusive rights."
     />
 
+    <style>
+      /* Critical first-frame MIRAY Playhead styles (zero external fonts, media, or scripts) */
+      html,body{margin:0;background:#090707;color:#f2eade}
+      .mr-ph{--cream:#f6e5c7;--led:#fe3b20;--line:#ac86634a;position:fixed;inset:0;z-index:9999;min-height:100vh;min-height:100svh;display:grid;place-items:center;isolation:isolate;overflow:hidden;text-align:center;color:var(--cream);background:radial-gradient(ellipse at 50% 49%,#441610 0%,#210c09 29%,#100909 53%,#090707 76%);font:500 11px/1.5 "Courier New",monospace;opacity:1;transition:opacity 160ms ease-out}
+      .mr-ph[data-ph-done="true"]{opacity:0;pointer-events:none}
+      .mr-ph[hidden]{display:none!important}
+      .mr-ph::before,.mr-ph::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:-1}
+      .mr-ph::before{background:repeating-linear-gradient(#10050033 0 1px,transparent 1px 4px);opacity:.7}
+      .mr-ph::after{background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 136 136' width='136' height='136' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.87' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23fff' filter='url(%23n)' d='M0 0h136v136H0z'/%3E%3C/svg%3E");opacity:.065}
+      .mr-ph .ph-stage{width:min(480px,88vw,68svh);display:grid;justify-items:center;align-content:center;position:relative;padding:50px 0}
+      .mr-ph .ph-lock{width:67%;display:block;filter:drop-shadow(0 3px 4px #160907);margin:0 auto}
+      .mr-ph .ph-caption{width:67%;display:flex;align-items:center;gap:12px;letter-spacing:.35em;color:#e3ba8e;margin-top:12px;text-transform:uppercase;font-size:clamp(9px,1.5vw,11px);white-space:nowrap;line-height:1}
+      .mr-ph .ph-caption:before,.mr-ph .ph-caption:after{content:"";height:1px;background:var(--line);flex:1}
+      .mr-ph .ph-deck{width:100%;margin:4.7% auto 5.2%;display:block;overflow:visible;filter:drop-shadow(0 13px 15px #090300e0)}
+      .mr-ph .ph-spin{animation:ph-spool 5.5s linear infinite;transform-origin:0 0}
+      .mr-ph .ph-supply{animation-duration:6.6s;animation-delay:-.86s}
+      .mr-ph[data-ph-error="true"] .ph-spin,.mr-ph[data-ph-error="true"] .ph-light{animation-play-state:paused}
+      .mr-ph .ph-label{display:flex;align-items:center;justify-content:center;gap:10px;font-size:clamp(10px,1.3vw,12px);letter-spacing:.16em;text-transform:uppercase;color:#ffe8ca;line-height:1.55}
+      .mr-ph .ph-light{display:inline-block;width:7px;height:7px;background:var(--led);border-radius:50%;box-shadow:0 0 7px #ff321a,0 0 16px #f62c0e80;animation:ph-red 1.65s ease-in-out infinite alternate;flex:none}
+      .mr-ph .ph-note{margin:10px 0 0;max-width:340px;font:500 12px/1.5 system-ui,-apple-system,sans-serif;letter-spacing:0;text-transform:none;color:#c7b8a8}
+      .mr-ph .ph-retry{margin-top:16px;padding:10px 20px;border:1px solid #d45243;border-radius:4px;background:#b8251e;color:#fff7e9;font:700 12px/1.2 system-ui,-apple-system,sans-serif;letter-spacing:.04em;cursor:pointer}
+      .mr-ph .ph-retry:hover{background:#cf3229}
+      .mr-ph .ph-retry:disabled{opacity:.55;cursor:wait}
+      .mr-ph .ph-edges{position:absolute;inset:clamp(13px,3vw,44px);pointer-events:none;background:linear-gradient(to right,#c9ad804a 1px,transparent 1px calc(100% - 1px),#c9ad804a calc(100% - 1px)) top/100% 14px no-repeat,linear-gradient(to right,#c9ad804a 1px,transparent 1px calc(100% - 1px),#c9ad804a calc(100% - 1px)) bottom/100% 14px no-repeat,linear-gradient(to right,#c9ad804a 14px,transparent 14px calc(100% - 14px),#c9ad804a calc(100% - 14px)) top/100% 1px no-repeat,linear-gradient(to right,#c9ad804a 14px,transparent 14px calc(100% - 14px),#c9ad804a calc(100% - 14px)) bottom/100% 1px no-repeat}
+      /* Compact calm state for direct internal routes & warm reloads (never replays full intro) */
+      .mr-ph[data-ph-compact="true"]{background:#0b0a0a}
+      .mr-ph[data-ph-compact="true"]::before,.mr-ph[data-ph-compact="true"] .ph-edges,.mr-ph[data-ph-compact="true"] .ph-deck,.mr-ph[data-ph-compact="true"] .ph-caption{display:none}
+      .mr-ph[data-ph-compact="true"] .ph-stage{width:min(360px,88vw);padding:24px 0;gap:14px}
+      .mr-ph[data-ph-compact="true"] .ph-lock{width:132px;opacity:.92}
+      @keyframes ph-spool{to{transform:rotate(360deg)}}
+      @keyframes ph-red{to{opacity:.52}}
+      [data-motion="off"] .mr-ph,.mr-ph[data-motion="off"]{transition:none}
+      [data-motion="off"] .mr-ph *{animation:none!important}
+      @media(prefers-reduced-motion:reduce){.mr-ph{transition:none}.mr-ph *{animation:none!important}}
+      @media(max-height:430px){.mr-ph .ph-stage{width:min(78vw,50svh);padding:24px 0}.mr-ph .ph-caption{display:none}.mr-ph .ph-label{letter-spacing:.04em}}
+    </style>
+
     <script async src="https://telegram.org/js/telegram-widget.js?22"></script>
   </head>
   <body class="bg-[#0b0a0a] text-[#f2eade] antialiased selection:bg-[#9e2525] selection:text-white">
+    <section id="mr-boot-playhead" class="mr-ph" role="status" aria-live="polite" data-testid="miray-playhead-loader">
+      <span aria-hidden="true" class="ph-edges"></span>
+      <div class="ph-stage">
+        <svg class="ph-lock" aria-label="MIRAY" role="img" viewBox="0 0 655 188" xmlns="http://www.w3.org/2000/svg">
+          <g fill="#f3e7d2" fill-rule="evenodd">
+            <path d="M4 5H65L91 117 117 5H171V10Q155 12 156 26L162 161Q163 176 178 178V183H101V178Q119 176 118 160L115 54 82 185H71L35 47 32 148Q31 175 51 178V183H1V178Q18 175 19 148L24 25Q24 11 4 10Z"/>
+            <path d="M182 5H254V10Q238 11 238 26V160Q238 176 254 178V183H182V178Q197 176 197 160V26Q197 11 182 10Z"/>
+            <path d="M260 5H327Q391 3 388 52Q387 82 353 92Q377 101 383 130L391 162Q396 177 406 177V183H356L337 115Q333 99 316 98V160Q316 176 333 178V183H260V178Q275 176 275 161V27Q275 11 260 10ZM316 14V89Q347 90 346 52Q345 11 316 14Z"/>
+            <path d="M395 178Q409 175 417 146L458 7 478 2 526 162Q530 176 543 178V183H466V178Q486 178 480 158L473 133H434L428 156Q422 177 442 178V183H395ZM437 122H470L454 58Z"/>
+            <path d="M503 5H582V10Q564 11 570 30L593 91 615 35Q625 13 603 10V5H652V10Q641 12 630 35L598 112V159Q598 176 618 178V183H535V178Q555 176 555 159V118L519 27Q514 11 503 10Z"/>
+          </g>
+        </svg>
+        <div aria-hidden="true" class="ph-caption">After Hours</div>
+        <svg xmlns="http://www.w3.org/2000/svg" class="ph-deck" viewBox="0 0 520 259" aria-hidden="true">
+          <defs>
+            <linearGradient id="ph-steel" x1="0" y1="0" x2="0.76" y2="1"><stop stop-color="#65564c"/><stop offset=".18" stop-color="#f9e3bf"/><stop offset=".29" stop-color="#b39a82"/><stop offset=".46" stop-color="#624943"/><stop offset=".475" stop-color="#705655"/><stop offset=".72" stop-color="#dfc5a5"/><stop offset=".89" stop-color="#957468"/><stop offset="1" stop-color="#5a453d"/></linearGradient>
+            <radialGradient id="ph-tape"><stop stop-color="#311610"/><stop offset=".68" stop-color="#24110b"/><stop offset=".69" stop-color="#392118"/><stop offset=".95" stop-color="#160c09"/><stop offset=".96" stop-color="#382019"/><stop offset="1" stop-color="#0b0706"/></radialGradient>
+            <radialGradient id="ph-stud" cx=".28" cy=".24" r=".75"><stop stop-color="#fff5db"/><stop offset=".32" stop-color="#aa8e75"/><stop offset=".69" stop-color="#685349"/><stop offset=".95" stop-color="#19100e"/><stop offset="1" stop-color="#c5a584"/></radialGradient>
+            <linearGradient id="ph-body" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#654a3e"/><stop offset=".07" stop-color="#362820"/><stop offset=".88" stop-color="#18110f"/><stop offset="1" stop-color="#0a0706"/></linearGradient>
+            <path id="ph-slot" d="M-59 -67 Q-62 -72 -53 -78 A94 94 0 0 1 53 -78 Q62 -72 59 -67 L22 -36 Q17 -32 11 -34 Q0 -37 -11 -34 Q-17 -32 -22 -36Z"/>
+            <mask id="ph-holes" x="-120" y="-120" width="240" height="240" maskUnits="userSpaceOnUse"><circle r="111" fill="white"/><g fill="black"><use href="#ph-slot"/><use href="#ph-slot" transform="rotate(120)"/><use href="#ph-slot" transform="rotate(240)"/></g></mask>
+            <g id="ph-wheel">
+              <circle r="111" fill="none" stroke="#291f1b" stroke-width="2"/>
+              <g mask="url(#ph-holes)">
+                <circle r="109" fill="url(#ph-steel)" stroke="#ffedd0" stroke-width=".8"/>
+                <circle r="104" fill="none" stroke="#38231d" stroke-width=".9"/>
+                <circle r="102" fill="none" stroke="#fee9d588"/>
+                <circle r="100" fill="none" stroke="#25170f9c" stroke-dasharray="1 9.472" stroke-width="2.5"/>
+                <circle r="29" fill="#301b15" stroke="#190f0c" stroke-width="2"/>
+                <circle r="23" fill="url(#ph-steel)" stroke="#f1dbb9"/>
+                <path d="M-5-13L-4-23H4L5-13M-13 3L-22 8L-18 15L-9 10M13 3L22 8L18 15L9 10" fill="#23130e"/>
+                <circle r="13" fill="url(#ph-stud)" stroke="#261914" stroke-width="1.5"/>
+                <circle r="5" fill="#20150f"/><circle r="3" fill="#9c8472"/>
+                <path d="M-4-109H4V-97H-4Z" fill="#db2611"/>
+                <g fill="#382923" stroke="#f4d0a6" stroke-width=".7"><circle cx="0" cy="65" r="3"/><circle cx="-56.29" cy="-32.5" r="3"/><circle cx="56.29" cy="-32.5" r="3"/></g>
+              </g>
+            </g>
+            <g id="ph-guide"><circle r="14" fill="#080605" stroke="#816659"/><circle r="10" fill="url(#ph-steel)"/><circle r="6" fill="url(#ph-stud)"/><circle r="2" fill="#130f0a"/></g>
+          </defs>
+          <path d="M57 121 L33 216 Q29 232 46 232 H473 Q490 232 487 216 L469 130" fill="none" stroke="#170907" stroke-width="6"/>
+          <path d="M57 121 L33 216 Q29 232 46 232 H473 Q490 232 487 216 L469 130" fill="none" stroke="#b94a2e" stroke-width="2.3"/>
+          <g transform="translate(137 111)">
+            <circle r="110" fill="#0b0807"/><circle r="82" fill="url(#ph-tape)"/>
+            <g fill="none" stroke="#8f584044" stroke-width="1.2"><circle r="78"/><circle r="73"/><circle r="67"/><circle r="64"/><circle r="53"/><circle r="46"/></g>
+            <g class="ph-spin ph-supply"><use href="#ph-wheel"/></g>
+          </g>
+          <g transform="translate(383 111)">
+            <circle r="110" fill="#0b0807"/><circle r="67" fill="url(#ph-tape)"/>
+            <g fill="none" stroke="#8f584044" stroke-width="1.2"><circle r="62"/><circle r="59"/><circle r="54"/><circle r="48"/></g>
+            <g class="ph-spin"><use href="#ph-wheel"/></g>
+          </g>
+          <use href="#ph-guide" x="48" y="215"/><use href="#ph-guide" x="472" y="215"/>
+          <path d="M179 241L209 199Q214 191 225 191H295Q306 191 311 199L341 241V248H179Z" fill="url(#ph-body)" stroke="#765143" stroke-width="1.5"/>
+          <path d="M181 242H339" stroke="#c89d6c" stroke-opacity=".5"/>
+          <path d="M213 208H307L317 226H203Z" fill="#0b0908" stroke="#221715"/>
+          <g stroke-width="3.5" stroke-dasharray="3 2" opacity=".96"><path d="M212 214H285M212 220H275" stroke="#ffc384"/><path d="M282 214H303M272 220H288" stroke="#f1381a"/></g>
+          <use href="#ph-guide" x="178" y="233"/><use href="#ph-guide" x="342" y="233"/>
+        </svg>
+        <div class="ph-label"><i aria-hidden="true" class="ph-light"></i><span data-ph-status>Loading beats</span></div>
+        <p class="ph-note" data-ph-note hidden></p>
+        <button type="button" class="ph-retry" data-ph-retry hidden></button>
+      </div>
+    </section>
+    <script>
+      (function () {
+        try {
+          var root = document.documentElement;
+          var ph = document.getElementById('mr-boot-playhead');
+          if (!ph) return;
+          var params = new URLSearchParams(location.search);
+          var stillParam = params.get('motion') === 'still';
+          var savedMotion = null;
+          var savedLang = null;
+          var warm = false;
+          try {
+            savedMotion = localStorage.getItem('miray.motion');
+            savedLang = localStorage.getItem('miray_lang_v1');
+            warm = sessionStorage.getItem('miray_boot_seen_v1') === '1';
+          } catch (e) {}
+          var reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+          if (stillParam || savedMotion === 'off' || reduced) {
+            root.dataset.motion = 'off';
+          }
+          var lang = savedLang === 'ru' ? 'ru' : 'en';
+          root.lang = lang;
+          var p = (location.pathname || '/').replace(/\/+$/, '') || '/';
+          var isHome = p === '/';
+          if (!isHome || warm) {
+            ph.setAttribute('data-ph-compact', 'true');
+          }
+          var statusEl = ph.querySelector('[data-ph-status]');
+          if (statusEl) {
+            if (p.indexOf('/beats/') === 0) statusEl.textContent = lang === 'ru' ? 'Загрузка бита' : 'Loading beat';
+            else if (p === '/my-orders' || p.indexOf('/order/') === 0) statusEl.textContent = lang === 'ru' ? 'Загрузка заказов' : 'Loading orders';
+            else if (p === '/admin') statusEl.textContent = lang === 'ru' ? 'Загрузка студии' : 'Loading studio';
+            else if (!isHome) statusEl.textContent = lang === 'ru' ? 'Загрузка страницы' : 'Loading page';
+            else statusEl.textContent = lang === 'ru' ? 'Загрузка каталога' : 'Loading beats';
+          }
+        } catch (e) {}
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

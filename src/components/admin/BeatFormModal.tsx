@@ -81,7 +81,9 @@ export const BeatFormModal: React.FC<BeatFormModalProps> = ({
   const [demoAudioFile, setDemoAudioFile] = useState<File | null>(null);
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [rawCoverToCrop, setRawCoverToCrop] = useState<File | null>(null);
-  const [coverPreview, setCoverPreview] = useState<string>(beat?.coverUrl || '');
+  const [coverPreview, setCoverPreview] = useState<string>(
+    beat?.displayCoverUrl || beat?.coverUrl || ''
+  );
   const [duration, setDuration] = useState<number>(beat?.duration || 120);
   const [waveform, setWaveform] = useState<number[]>(
     beat?.waveform || generateFallbackWaveform(100)

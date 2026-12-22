@@ -387,7 +387,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
 
                   <div className="flex items-center gap-3 min-w-0">
                     <img
-                      src={beat.coverUrl}
+                      src={beat.coverThumbUrl || beat.displayCoverUrl || beat.coverUrl}
                       alt={beat.title}
                       className="h-10 w-10 shrink-0 rounded-lg border border-white/10 object-cover"
                     />

@@ -2,7 +2,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isLegacyAutoCoverUrl, slugifyBeatTitle } from './covers.js';
+import { slugifyBeatTitle } from './covers.js';
+import { resolveBeatCoverPresentation } from './afterHoursCovers.js';
 import { applyExchangePaymentsMigration } from './migrations/exchangePaymentsMigration.js';
 import {
   deletePrivateFromSupabase,
@@ -730,14 +731,19 @@ export function sanitizeUser(user) {
 export function sanitizePublicBeat(beat) {
   if (!beat) return null;
   const { deliveryLinks: _private, ...pub } = beat;
-  // Upgrade legacy uniform SVG covers dynamically without mutating or deleting original files
-  const displayCoverUrl = isLegacyAutoCoverUrl(pub.coverUrl)
-    ? `/api/beats/${encodeURIComponent(pub.slug || pub.id)}/cover.svg`
-    : pub.coverUrl;
+  // Resolve versioned After Hours presentation cover without mutating or deleting original stored files.
+  // Manual uploaded covers always take #1 priority; rolled-back beats preserve their original coverUrl.
+  const cover = resolveBeatCoverPresentation(pub);
 
   return {
     ...pub,
-    coverUrl: displayCoverUrl,
+    coverUrl: cover.coverUrl,
+    coverThumbUrl: cover.coverThumbUrl,
+    coverBakedTypography: cover.coverBakedTypography,
+    coverCatalogNo: cover.coverCatalogNo,
+    coverGrade: cover.coverGrade,
+    coverVersion: cover.coverVersion,
+    coverSource: cover.coverSource,
     hasFreeDemo: Boolean(pub.freeDownload && pub.demoAudioUrl),
     demoAudioUrl: undefined,
     likesCount: Number(pub.likesCount) || 0,

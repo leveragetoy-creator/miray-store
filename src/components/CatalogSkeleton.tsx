@@ -1,12 +1,20 @@
 import { useLanguage } from '../context/LanguageContext';
 
-export const CatalogSkeleton = () => {
+interface CatalogSkeletonProps {
+  label?: string;
+}
+
+/**
+ * Compact After Hours route status used ONLY for lazy-loaded internal routes (<Suspense>).
+ * Never renders legacy grey bars or duplicates the first-frame Playhead SVG IDs.
+ */
+export const CatalogSkeleton = ({ label }: CatalogSkeletonProps) => {
   const { lang } = useLanguage();
+  const text = label || (lang === 'ru' ? 'Загрузка раздела…' : 'Loading section…');
   return (
-    <div role="status" className="mr-loading">
-      <span className="sr-only">{lang === 'ru' ? 'Загрузка…' : 'Loading…'}</span>
-      <div className="mr-loading-poster" aria-hidden="true">MIRAY</div>
-      {Array.from({ length: 5 }, (_, i) => <div key={i} className="mr-loading-line" aria-hidden="true"><i /><i /><i /></div>)}
+    <div role="status" aria-live="polite" className="mr-route-status">
+      <span aria-hidden="true" className="mr-route-led" />
+      <span>{text}</span>
     </div>
   );
 };

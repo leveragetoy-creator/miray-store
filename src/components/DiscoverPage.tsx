@@ -21,6 +21,7 @@ import { formatDuration } from '../utils/audioPeaks';
 import { formatMoney } from '../utils/cartDeals';
 import { getDisplayBeatTags } from '../utils/taxonomy';
 import { AudioVisualizer } from './AudioVisualizer';
+import { BeatCover } from './BeatCover';
 import { WaveformCanvas } from './WaveformCanvas';
 
 interface DiscoverPageProps {
@@ -199,7 +200,7 @@ export const DiscoverPage: React.FC<DiscoverPageProps> = ({
       <div className="mr-discover-layout">
         <button type="button" className="mr-artwork" aria-label={isThisPlaying ? t.player.pause : t.player.play}
           onClick={handleCoverTap}>
-          <img key={beat.id} src={beat.coverUrl} alt={beat.title} decoding="async" />
+          <BeatCover key={beat.id} beat={beat} variant="detail" size={624} eager alt={beat.title} />
           <span className="mr-round-play" data-playing={isThisPlaying}>
             {isThisPlaying ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" />}
           </span>

@@ -188,18 +188,33 @@ function extractPdfReadableText(pdfBuf) {
   for (const m of s.matchAll(/(\d+)\s+0\s+obj([\s\S]*?)endobj/g)) {
     objs.set(m[1], m[2]);
   }
+  const extractStreamBytes = (body) => {
+    const startMatch = /stream\r?\n/.exec(body);
+    if (!startMatch) return null;
+    const startIdx = startMatch.index + startMatch[0].length;
+    const lenMatch = /\/Length\s+(\d+)/.exec(body.slice(0, startMatch.index));
+    if (lenMatch) {
+      const len = Number(lenMatch[1]);
+      if (len >= 0 && startIdx + len <= body.length) {
+        return Buffer.from(body.slice(startIdx, startIdx + len), 'latin1');
+      }
+    }
+    const endIdx = body.lastIndexOf('\nendstream');
+    if (endIdx < startIdx) return null;
+    return Buffer.from(body.slice(startIdx, endIdx), 'latin1');
+  };
   const fontCmaps = new Map();
   for (const [id, body] of objs) {
     const tu = /\/ToUnicode\s+(\d+)\s+0\s+R/.exec(body);
     if (!tu) continue;
     const tuBody = objs.get(tu[1]) || '';
-    const sm = /stream\r?\n([\s\S]*?)\r?\nendstream/.exec(tuBody);
-    if (!sm) continue;
+    const rawStream = extractStreamBytes(tuBody);
+    if (!rawStream) continue;
     let txt;
     try {
-      txt = zlib.inflateSync(Buffer.from(sm[1], 'latin1')).toString('latin1');
+      txt = zlib.inflateSync(rawStream).toString('latin1');
     } catch {
-      txt = sm[1];
+      txt = rawStream.toString('latin1');
     }
     const map = new Map();
     for (const blk of txt.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)) {
@@ -230,13 +245,13 @@ function extractPdfReadableText(pdfBuf) {
   let decoded = '';
   for (const [, body] of objs) {
     if (!body.includes('stream') || body.includes('/Subtype /Image') || body.includes('/Length1')) continue;
-    const sm = /stream\r?\n([\s\S]*?)\r?\nendstream/.exec(body);
-    if (!sm) continue;
+    const rawStream = extractStreamBytes(body);
+    if (!rawStream) continue;
     let txt;
     try {
-      txt = zlib.inflateSync(Buffer.from(sm[1], 'latin1')).toString('latin1');
+      txt = zlib.inflateSync(rawStream).toString('latin1');
     } catch {
-      txt = sm[1];
+      txt = rawStream.toString('latin1');
     }
     if (!txt.includes('BT')) continue;
     let curMap = null;

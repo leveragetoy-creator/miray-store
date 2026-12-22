@@ -42,6 +42,7 @@ interface CartContextValue {
   getSelectedLicense: (beatId: string) => LeaseLicenseKey;
   setSelectedLicense: (beatId: string, licenseKey: LeaseLicenseKey) => void;
   getDisplayPrice: (beat: Beat) => BeatOfferResolution;
+  syncCatalogCovers: (catalogBeats: Beat[]) => void;
 }
 
 const CART_STORAGE_KEY = 'miray_beat_cart_v1';
@@ -295,6 +296,47 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [items, beatOverrides, globalLicense]
   );
 
+  const syncCatalogCovers = useCallback((catalogBeats: Beat[]) => {
+    if (!Array.isArray(catalogBeats) || catalogBeats.length === 0) return;
+    const byId = new Map(catalogBeats.map((b) => [b.id, b]));
+    setItems((prev) => {
+      let changed = false;
+      const next = prev.map((entry) => {
+        const fresh = byId.get(entry.beat.id);
+        if (!fresh) return entry;
+        const nextThumb = fresh.coverThumbUrl || fresh.coverUrl;
+        const prevThumb = entry.beat.coverThumbUrl || entry.beat.coverUrl;
+        if (
+          entry.beat.coverUrl === fresh.coverUrl &&
+          prevThumb === nextThumb &&
+          entry.beat.coverBakedTypography === fresh.coverBakedTypography &&
+          entry.beat.coverCatalogNo === fresh.coverCatalogNo &&
+          entry.beat.coverGrade === fresh.coverGrade &&
+          entry.beat.coverVersion === fresh.coverVersion
+        ) {
+          return entry;
+        }
+        changed = true;
+        // Update ONLY visual cover metadata — NEVER alter licenseKey or stored prices!
+        return {
+          ...entry,
+          beat: {
+            ...entry.beat,
+            coverUrl: fresh.coverUrl,
+            displayCoverUrl: fresh.displayCoverUrl,
+            coverThumbUrl: fresh.coverThumbUrl,
+            coverBakedTypography: fresh.coverBakedTypography,
+            coverCatalogNo: fresh.coverCatalogNo,
+            coverGrade: fresh.coverGrade,
+            coverVersion: fresh.coverVersion,
+            coverSource: fresh.coverSource,
+          },
+        };
+      });
+      return changed ? next : prev;
+    });
+  }, []);
+
   return (
     <CartContext.Provider
       value={{
@@ -320,6 +362,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         getSelectedLicense,
         setSelectedLicense,
         getDisplayPrice,
+        syncCatalogCovers,
       }}
     >
       {children}

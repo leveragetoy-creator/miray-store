@@ -5,6 +5,7 @@ import { usePlayer } from '../context/PlayerContext';
 import type { Beat, LicenseKey } from '../types/store';
 import { buildTypeBeatCollections } from '../utils/taxonomy';
 import { BeatCard } from './BeatCard';
+import { BeatCover } from './BeatCover';
 import { formatBeatsCount } from '../utils/pluralize';
 
 interface TypeBeatPageProps {
@@ -71,7 +72,7 @@ export const TypeBeatPage: React.FC<TypeBeatPageProps> = ({
       </button>
 
       <div className="mr-artist mr-banner">
-        <img src={collection.beats[0]?.coverUrl} alt="" decoding="async" />
+        <BeatCover beat={collection.beats[0]} variant="thumb" size={200} alt="" />
         <div>
           <span>{formatBeatsCount(collection.beatCount, lang)}</span>
           <h1>{collection.title}</h1>

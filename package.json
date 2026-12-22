@@ -9,6 +9,7 @@
   "scripts": {
     "seed": "node scripts/seed-demo.mjs",
     "migrate": "node server/migrations/exchangePaymentsMigration.js",
+    "migrate:covers": "node scripts/migrate-covers-afterhours.mjs",
     "server": "node server/index.js",
     "client": "vite",
     "dev": "concurrently \"npm run server\" \"npm run client\"",
@@ -22,7 +23,8 @@
     "test:night": "node scripts/verify-miray-night.mjs",
     "test:audit": "node scripts/test-afterhours-audit.mjs",
     "test:tier-sync": "node scripts/test-tier-sync-and-cart.mjs",
-    "test:verify-all": "npm run typecheck && npm run test:i18n && npm run test:deals && node scripts/test-exchange-payments.mjs && node scripts/test-full-acceptance.mjs && npm run test:order-e2e && npm run test:owner-tg && npm run test:audit && npm run test:tier-sync"
+    "test:playhead-covers": "node scripts/test-playhead-and-covers.mjs",
+    "test:verify-all": "npm run typecheck && npm run test:i18n && npm run test:deals && node scripts/test-exchange-payments.mjs && node scripts/test-full-acceptance.mjs && npm run test:order-e2e && npm run test:owner-tg && npm run test:audit && npm run test:tier-sync && npm run test:playhead-covers"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^5.3.2",

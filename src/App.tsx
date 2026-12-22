@@ -8,6 +8,12 @@ import {
 } from './api/client';
 import './shell.css';
 import { useMotion, useEntrance } from './utils/useMotion';
+import {
+  dismissPlayhead,
+  setPlayheadDelayNote,
+  setPlayheadError,
+  setPlayheadLoading,
+} from './utils/playhead';
 import { AccountModal } from './components/AccountModal';
 import { AuthModal } from './components/AuthModal';
 import { BeatCard } from './components/BeatCard';
@@ -149,7 +155,7 @@ function readInitialFilters() {
 const BeatStoreApp: React.FC = () => {
   const { user, favoriteBeatIds, logout } = useAuth();
   const { currentBeat, playAll } = usePlayer();
-  const { globalLicense, clearGlobalLicense, getDisplayPrice } = useCart();
+  const { globalLicense, clearGlobalLicense, getDisplayPrice, syncCatalogCovers } = useCart();
   const { t, lang } = useLanguage();
 
   const [store, setStore] = useState<StoreData | null>(null);
@@ -255,17 +261,45 @@ const BeatStoreApp: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
+  const loadInFlightRef = useRef(false);
+  const storeLoadedRef = useRef(false);
+
   const loadStore = useCallback(async () => {
+    if (loadInFlightRef.current) return;
+    loadInFlightRef.current = true;
+    const isInitialLoad = !storeLoadedRef.current;
+    let delayTimer: number | null = null;
+    if (isInitialLoad) {
+      setPlayheadLoading(lang, window.location.pathname);
+      delayTimer = window.setTimeout(() => {
+        setPlayheadDelayNote(lang);
+      }, 4500);
+    }
     try {
       setError(null);
       const data = await fetchStoreData();
+      storeLoadedRef.current = true;
       setStore(data);
+      syncCatalogCovers(data.beats);
+      dismissPlayhead();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to connect to store server.');
+      const msg = err instanceof Error ? err.message : 'Failed to connect to store server.';
+      setError(msg);
+      if (!storeLoadedRef.current) {
+        setPlayheadError({
+          lang,
+          message: msg,
+          onRetry: () => {
+            void loadStore();
+          },
+        });
+      }
     } finally {
+      if (delayTimer !== null) window.clearTimeout(delayTimer);
+      loadInFlightRef.current = false;
       setLoading(false);
     }
-  }, []);
+  }, [lang, syncCatalogCovers]);
 
   useEffect(() => {
     loadStore();
@@ -741,20 +775,20 @@ const BeatStoreApp: React.FC = () => {
   const motion = useMotion(store?.settings.heroAnimationEnabled !== false);
   useEntrance(motion.active, route.type, Boolean(store && !loading));
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-[#0b0a0a]">
-        <CatalogSkeleton />
-      </div>
-    );
+  if (loading && !store) {
+    // First-frame inline #mr-boot-playhead owns the viewport seamlessly without remounting SVG or flashing old grey bars
+    return null;
   }
 
-  if (error || !store) {
+  if (error && !store) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-[#0b0a0a] px-4 text-center">
-        <h2 className="font-poster text-2xl text-[#f2eade]">{lang === 'ru' ? 'Магазин временно недоступен' : 'Store temporarily unavailable'}</h2>
+        <h2 className="font-poster text-2xl text-[#f2eade]">
+          {lang === 'ru' ? 'Магазин временно недоступен' : 'Store temporarily unavailable'}
+        </h2>
         <p className="mt-2 max-w-md text-sm text-[#afa79d]">{error || 'Unable to load beats.'}</p>
         <button
+          type="button"
           onClick={loadStore}
           className="btn-accent mt-6 inline-flex items-center gap-2 rounded-[4px] px-5 py-2.5 text-sm font-bold cursor-pointer"
         >
@@ -763,6 +797,8 @@ const BeatStoreApp: React.FC = () => {
       </div>
     );
   }
+
+  if (!store) return null;
 
   return (
     <div

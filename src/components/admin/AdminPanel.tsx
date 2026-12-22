@@ -428,7 +428,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
                       className="h-4 w-4 shrink-0 accent-[var(--gold)] cursor-pointer"
                     />
                     <img
-                      src={b.coverUrl}
+                      src={b.coverThumbUrl || b.displayCoverUrl || b.coverUrl}
                       alt={b.title}
                       className="h-12 w-12 rounded-xl border border-white/10 object-cover"
                     />

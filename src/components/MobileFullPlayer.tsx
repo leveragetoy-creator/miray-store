@@ -152,7 +152,7 @@ export const MobileFullPlayer: React.FC<MobileFullPlayerProps> = ({
           {showQueue ? <DeckQueue onSelect={() => setShowQueue(false)} /> : (
             <div className="deck-stage">
               <div className="deck-art" onTouchStart={handleSwipeStart} onTouchEnd={handleSwipeEnd}>
-                <RecordSleeve beat={currentBeat} playing={isPlaying} />
+                <RecordSleeve beat={currentBeat} playing={isPlaying} variant="player" />
               </div>
               <div className="deck-console">
                 <div className="deck-line">

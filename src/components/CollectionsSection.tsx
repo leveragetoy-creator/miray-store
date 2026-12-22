@@ -6,6 +6,7 @@ import type { Beat } from '../types/store';
 import { localizeMood } from '../utils/licenseI18n';
 import { formatBeatsCount } from '../utils/pluralize';
 import { buildTypeBeatCollections, type ComputedTypeBeatCollection } from '../utils/taxonomy';
+import { BeatCover } from './BeatCover';
 
 import '../library.css';
 
@@ -62,7 +63,7 @@ export const CollectionsSection: React.FC<CollectionsSectionProps> = ({
           <div className="mr-artist-grid">
             {collections.map((col) => (
               <article key={col.slug} className="mr-artist">
-                <img src={col.beats[0]?.coverUrl} alt="" loading="lazy" decoding="async" />
+                <BeatCover beat={col.beats[0]} variant="thumb" size={200} alt="" />
                 <div>
                   <span>{formatBeatsCount(col.beatCount, lang)}</span>
                   <h3>{col.title}</h3>
@@ -91,7 +92,7 @@ export const CollectionsSection: React.FC<CollectionsSectionProps> = ({
             {moodCards.map(({ mood, beats: tracks }) => (
               <div key={mood} className="mr-mood">
                 <button type="button" onClick={() => onSelectMood(mood)}>
-                  <img src={tracks[0].coverUrl} alt="" loading="lazy" decoding="async" />
+                  <BeatCover beat={tracks[0]} variant="thumb" size={200} alt="" />
                   <span>{localizeMood(mood, lang)}<small>{formatBeatsCount(tracks.length, lang)}</small></span>
                 </button>
                 <button type="button" className="mr-round-play" onClick={() => playAll(tracks)}

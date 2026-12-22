@@ -439,28 +439,33 @@
 }
 @media (max-height: 580px) { .mr-filters { position: static; } }
 
-/* Loading state and finite entrance cues */
-.mr-loading { max-width: 1280px; margin-inline: auto; padding: 24px; }
-.mr-loading-poster {
-  font: 700 clamp(46px, 12vw, 128px)/1 var(--font-poster);
-  letter-spacing: .05em;
-  color: var(--mr-hairline);
-  background: linear-gradient(110deg, transparent, var(--mr-tint));
-  padding: clamp(32px, 8vw, 100px) 4%;
-  margin-bottom: 24px;
+/* Compact After Hours route status (for lazy routes; never grey bars) */
+.mr-route-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 220px;
+  padding: 40px 16px;
+  color: var(--fg);
+  font: 500 12px/1.5 var(--font-mono);
+  letter-spacing: .14em;
+  text-transform: uppercase;
 }
-.mr-loading-line { display: grid; grid-template-columns: 58px 1fr 18%; gap: 20px; align-items: center; padding: 14px 0; border-top: 1px solid var(--mr-hairline); }
-.mr-loading-line i { height: 1em; background: var(--mr-tint); }
-.mr-loading-line i:first-child { height: 58px; }
-.mr-loading-line i:last-child { height: 40px; }
+.mr-route-led {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--red);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--red) 80%, transparent);
+}
 @keyframes mr-slide-in { from { opacity: 0; transform: translateY(9px); } }
 @keyframes mr-needle { from { opacity: .15; scale: .72; } }
 @media (prefers-reduced-motion: no-preference) {
-  html:not([data-motion="off"]) :is(.mr-sheet,.mr-loading,.mr-chips,.mr-sleeve,.miray-track-row:nth-child(-n+8)) {
+  html:not([data-motion="off"]) :is(.mr-sheet,.mr-chips,.mr-sleeve,.miray-track-row:nth-child(-n+8)) {
     animation: mr-slide-in 320ms ease-out backwards;
   }
   html:not([data-motion="off"]) .mr-record.is-current .mr-play { animation: mr-needle 230ms ease-out; }
-  html:not([data-motion="off"]) .mr-loading-poster { animation: mr-needle 800ms ease-out; }
 }
 @media (prefers-reduced-motion: reduce) {
   :is(.mr-record,.mr-filters,.mr-sheet) *, .mr-cover::after { transition: none; }

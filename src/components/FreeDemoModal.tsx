@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useToast } from '../context/ToastContext';
 import type { Beat } from '../types/store';
+import { BeatCover } from './BeatCover';
 import { ModalPortal } from './ModalPortal';
 
 interface FreeDemoModalProps {
@@ -81,10 +82,12 @@ export const FreeDemoModal: React.FC<FreeDemoModalProps> = ({ beat, onClose }) =
           </button>
 
           <div className="flex items-center gap-3.5 pr-8 pb-4 border-b border-dashed border-[var(--border-strong)]">
-            <img
-              src={beat.coverUrl}
+            <BeatCover
+              beat={beat}
+              variant="thumb"
+              size={56}
               alt={beat.title}
-              className="h-14 w-14 rounded-[var(--radius-control)] border border-[var(--rule)] object-cover"
+              className="h-14 w-14 shrink-0 rounded-[var(--radius-control)] border border-[var(--rule)]"
             />
             <div className="min-w-0">
               <span className="font-mono-tech text-[10px] font-semibold tracking-[0.16em] text-[var(--gold)] uppercase">
