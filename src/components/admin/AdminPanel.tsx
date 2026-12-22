@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   BarChart3,
+  ChevronDown,
   CreditCard,
   Download,
   Edit3,
   Layers,
+  ListFilter,
   Lock,
   LogOut,
   Mail,
@@ -31,6 +33,7 @@ import {
   updateBeat,
 } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 import type { AdminOverviewData, AnalyticsRange, Beat } from '../../types/store';
 import { formatDuration } from '../../utils/audioPeaks';
 import { formatMoney } from '../../utils/cartDeals';
@@ -45,12 +48,17 @@ import { OrdersTab } from './OrdersTab';
 import { PromosTab } from './PromosTab';
 import { SettingsTab } from './SettingsTab';
 
+import './studio.css';
+
 interface AdminPanelProps {
   onStoreUpdated: () => void;
 }
 
 export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
   const { user, logout: logoutProfile } = useAuth();
+  const { lang } = useLanguage();
+  const ru = lang === 'ru';
+  const [sectionMenuOpen, setSectionMenuOpen] = useState(false);
   const [token, setToken] = useState<string | null>(() => getAdminToken());
   const [profileOwnerVerified, setProfileOwnerVerified] = useState(false);
   const [password, setPassword] = useState('');
@@ -201,34 +209,32 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
 
   if (!token && !profileOwnerVerified) {
     return (
-      <div className="mx-auto max-w-md px-4 py-20">
-        <div className="rounded-3xl border border-white/10 bg-[#101014] p-8 shadow-2xl">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#B9FF38]/12 text-[#B9FF38] border border-[#B9FF38]/25">
-            <Lock className="h-5 w-5" />
-          </div>
-          <h2 className="font-display mt-4 text-2xl font-bold text-white">Producer Admin</h2>
-          <p className="mt-1 text-xs text-zinc-400">
-            Protected studio workspace. Server-verified session required.
-          </p>
+      <div className="studio studio-lock">
+        <div className="studio-gate">
+          <div className="studio-marker"><Lock size={15} />{ru ? 'Доступ владельца' : 'Owner access'}</div>
+          <h1>MIRAY Studio</h1>
+          <p>{ru ? 'Введите пароль администратора для управления магазином.' : 'Enter your admin password to manage the store.'}</p>
 
           {loginError && (
-            <div className="mt-4 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+            <div role="alert" className="mt-4 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
               {loginError}
             </div>
           )}
 
           <form onSubmit={handleLogin} className="mt-5 space-y-4">
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-zinc-300">
-                Admin Password
+              <label htmlFor="studio-password" className="mb-1.5 block text-xs font-medium text-zinc-300">
+                {ru ? 'Пароль администратора' : 'Admin Password'}
               </label>
               <input
+                id="studio-password"
+                autoComplete="current-password"
                 type="password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter admin password"
-                className="w-full rounded-xl border border-white/10 bg-black/45 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#B9FF38]/45"
+                placeholder={ru ? 'Введите пароль' : 'Enter admin password'}
+                className="w-full rounded-xl border border-white/10 bg-black/45 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[var(--gold)]/45"
               />
             </div>
 
@@ -236,7 +242,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
               type="submit"
               className="btn-accent w-full rounded-xl py-3 text-sm font-bold cursor-pointer"
             >
-              Unlock Producer Studio
+              {ru ? 'Войти в студию' : 'Unlock Producer Studio'}
             </button>
           </form>
         </div>
@@ -244,127 +250,131 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
     );
   }
 
+  const tabs = [
+    { id: 'beats', label: ru ? 'Биты и обложки' : 'Beats & Covers', count: overview?.beats.length, Icon: Music },
+    { id: 'bulk_meta', label: ru ? 'Метаданные и теги' : 'Bulk Metadata & Tags', Icon: Sparkles },
+    { id: 'packs', label: ru ? 'Наборы битов' : 'Beat Packs', count: overview?.packs?.length, Icon: Layers },
+    { id: 'orders', label: ru ? 'Заказы и финансы' : 'Orders & Finance', count: overview?.orders.length, Icon: ShoppingBag },
+    { id: 'payments', label: ru ? 'Оплата' : 'Payments', Icon: CreditCard },
+    { id: 'growth', label: ru ? 'Скидки и торг' : 'Discounts & Offers', Icon: Tag },
+    { id: 'promos', label: ru ? 'Акции и промокоды' : 'Promotions & Codes', count: overview?.promoCodes?.length, Icon: Tag },
+    { id: 'leads', label: ru ? 'Загрузки и подписки' : 'Free Downloads & Subs', count: overview?.demoLeadsCount, Icon: Download },
+    { id: 'analytics', label: ru ? 'Аналитика продаж' : 'Sales Analytics', Icon: BarChart3 },
+    { id: 'users', label: ru ? 'Пользователи' : 'Users', count: overview?.users?.length, Icon: Users },
+    { id: 'settings', label: ru ? 'Настройки магазина' : 'Store Settings', Icon: Settings },
+  ] as const;
+  const sectionName = tabs.find(tab => tab.id === activeTab)?.label;
   const featuredBeatId = overview?.settings.featuredBeatId || '';
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 pb-28">
-      {/* Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="studio studio-workspace">
+      <div className="studio-head">
         <div>
-          <span className="font-mono-tech text-[11px] tracking-[0.2em] text-[#B9FF38] uppercase">
-            PRODUCER WORKSPACE
-          </span>
-          <h1 className="font-display mt-1 text-3xl font-bold text-white">MIRAY Studio Admin</h1>
+          <span className="studio-marker">{ru ? 'Панель продюсера' : 'Producer workspace'}</span>
+          <h1>MIRAY Studio Admin</h1>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="studio-actions">
           {hasDemoBeats && (
             <button
               type="button"
               onClick={handleClearDemoBeats}
               className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2.5 text-xs font-medium text-zinc-300 hover:bg-rose-500/15 hover:border-rose-500/40 hover:text-rose-200 cursor-pointer"
             >
-              <Trash2 className="h-3.5 w-3.5" /> Clear Demo Beats
+              <Trash2 className="h-3.5 w-3.5" /> {ru ? 'Удалить демобиты' : 'Clear Demo Beats'}
             </button>
           )}
           <button
             onClick={() => setShowBulkModal(true)}
             className="btn-accent inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold cursor-pointer"
           >
-            <Layers className="h-4 w-4" /> Bulk Upload
+            <Layers className="h-4 w-4" /> {ru ? 'Загрузить несколько' : 'Bulk Upload'}
           </button>
           <button
             onClick={() => setShowCreateModal(true)}
             className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-white/15 cursor-pointer"
           >
-            <Plus className="h-4 w-4" /> Upload Single
+            <Plus className="h-4 w-4" /> {ru ? 'Загрузить бит' : 'Upload Single'}
           </button>
           <button
             onClick={handleLogout}
             className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-xs font-medium text-zinc-300 hover:text-white cursor-pointer"
           >
-            <LogOut className="h-3.5 w-3.5" /> Lock
+            <LogOut className="h-3.5 w-3.5" /> {ru ? 'Выйти' : 'Lock'}
           </button>
         </div>
       </div>
 
       {/* KPI Cards */}
       {overview && (
-        <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
-          <div className="rounded-2xl border border-white/[0.08] bg-[#101014] p-4">
-            <span className="text-xs text-zinc-400">Active Beats</span>
+        <div className="studio-readouts">
+          <div className="studio-kpi">
+            <span className="text-xs text-zinc-400">{ru ? 'Активные биты' : 'Active Beats'}</span>
             <p className="font-display mt-1 text-2xl font-bold text-white">
               {overview.stats.activeBeats}{' '}
               <span className="text-xs font-normal text-zinc-500">/ {overview.stats.totalBeats}</span>
             </p>
           </div>
-          <div className="rounded-2xl border border-white/[0.08] bg-[#101014] p-4">
-            <span className="text-xs text-zinc-400">Total Plays</span>
+          <div className="studio-kpi">
+            <span className="text-xs text-zinc-400">{ru ? 'Прослушивания' : 'Total Plays'}</span>
             <p className="font-display mt-1 text-2xl font-bold text-white">
               {overview.stats.totalPlays.toLocaleString()}
             </p>
           </div>
-          <div className="rounded-2xl border border-white/[0.08] bg-[#101014] p-4">
-            <span className="text-xs text-zinc-400">Unique Listeners</span>
+          <div className="studio-kpi">
+            <span className="text-xs text-zinc-400">{ru ? 'Слушатели' : 'Unique Listeners'}</span>
             <p className="font-display mt-1 text-2xl font-bold text-white">
               {(overview.stats.uniqueListenersTotal || 0).toLocaleString()}
             </p>
           </div>
-          <div className="rounded-2xl border border-white/[0.08] bg-[#101014] p-4">
-            <span className="text-xs text-zinc-400">New Orders / Offers</span>
+          <div className="studio-kpi">
+            <span className="text-xs text-zinc-400">{ru ? 'Новые заказы' : 'New Orders / Offers'}</span>
             <p className="font-display mt-1 text-2xl font-bold text-white">
               {overview.stats.newOrdersCount}{' '}
               <span className="text-xs font-normal text-zinc-500">
-                ({overview.stats.exclusiveOffersCount} excl.)
+                ({overview.stats.exclusiveOffersCount} {ru ? 'экскл.' : 'excl.'})
               </span>
             </p>
           </div>
-          <div className="rounded-2xl border border-[#B9FF38]/20 bg-[#101014] p-4 col-span-2 lg:col-span-1">
-            <span className="text-xs text-zinc-400">Paid Revenue</span>
-            <p className="font-display mt-1 text-2xl font-bold text-[#B9FF38]">
+          <div className="studio-kpi">
+            <span className="text-xs text-zinc-400">{ru ? 'Выручка' : 'Paid Revenue'}</span>
+            <p className="font-display mt-1 text-2xl font-bold text-[var(--gold)]">
               {formatMoney(overview.stats.totalRevenue)}
             </p>
           </div>
         </div>
       )}
 
-      {/* Tabs */}
-      <div className="mt-7 flex flex-wrap items-center gap-2 border-b border-white/10 pb-3">
-        {[
-          { id: 'beats', label: `Beats & Covers (${overview?.beats.length || 0})`, icon: <Music className="h-3.5 w-3.5" /> },
-          { id: 'bulk_meta', label: 'Bulk Metadata & Tags', icon: <Sparkles className="h-3.5 w-3.5" /> },
-          { id: 'packs', label: `Beat Packs (${overview?.packs?.length || 0})`, icon: <Layers className="h-3.5 w-3.5" /> },
-          { id: 'orders', label: `Заказы и финансы (${overview?.orders.length || 0})`, icon: <ShoppingBag className="h-3.5 w-3.5" /> },
-          { id: 'payments', label: 'Оплата', icon: <CreditCard className="h-3.5 w-3.5" /> },
-          { id: 'growth', label: 'Скидки и торг', icon: <Tag className="h-3.5 w-3.5" /> },
-          { id: 'promos', label: `Promotions & Codes (${overview?.promoCodes?.length || 0})`, icon: <Tag className="h-3.5 w-3.5" /> },
-          { id: 'leads', label: `Free Downloads & Subs (${overview?.demoLeadsCount || 0})`, icon: <Download className="h-3.5 w-3.5" /> },
-          { id: 'analytics', label: 'Sales Analytics', icon: <BarChart3 className="h-3.5 w-3.5" /> },
-          { id: 'users', label: `Users (${overview?.users?.length || 0})`, icon: <Users className="h-3.5 w-3.5" /> },
-          { id: 'settings', label: 'Visual, Payment & Settings', icon: <Settings className="h-3.5 w-3.5" /> },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id as typeof activeTab)}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-all cursor-pointer ${
-              activeTab === tab.id
-                ? 'bg-[#B9FF38] text-[#070709]'
-                : 'text-zinc-400 hover:bg-white/5 hover:text-white'
-            }`}
-          >
-            {tab.icon} {tab.label}
+      <div className="studio-layout">
+        <nav className="studio-nav" aria-label={ru ? 'Разделы студии' : 'Studio sections'}>
+          <button type="button" className="studio-menu" aria-controls="studio-links"
+            aria-expanded={sectionMenuOpen} onClick={() => setSectionMenuOpen(v => !v)}>
+            <ListFilter size={17} /> {sectionName} <ChevronDown size={16} />
           </button>
-        ))}
-      </div>
+          <div id="studio-links" className="studio-links" data-open={sectionMenuOpen}>
+            {tabs.map(({ id, Icon, label, ...tab }) => (
+              <button key={id} type="button" aria-current={activeTab === id ? 'page' : undefined}
+                onClick={event => {
+                  const layout = event.currentTarget.closest('.studio-layout');
+                  if (layout && layout.getBoundingClientRect().top < 0) {
+                    layout.scrollIntoView({ block: 'start', behavior: 'instant' });
+                  }
+                  setActiveTab(id);
+                  setSectionMenuOpen(false);
+                }}>
+                <Icon size={16} /> {label}{' '}
+                {'count' in tab && <span>({tab.count ?? 0})</span>}
+              </button>
+            ))}
+          </div>
+        </nav>
 
-      {/* Tab Content */}
-      <div className="mt-6">
+        <div className="studio-content" data-section={activeTab} aria-busy={loading}>
         {loading && !overview ? (
-          <div className="py-12 text-center text-sm text-zinc-400">Loading studio data...</div>
+          <div className="py-12 text-center text-sm text-zinc-400">{ru ? 'Загрузка студии…' : 'Loading studio data...'}</div>
         ) : overview && activeTab === 'beats' ? (
           <div className="space-y-2.5">
             {overview.beats.length > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#0D0D11] px-3.5 py-2.5">
+              <div className="studio-select">
                 <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
                   <input
                     type="checkbox"
@@ -373,12 +383,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
                       selectedBeatIds.length === overview.beats.length
                     }
                     onChange={toggleSelectAllBeats}
-                    className="accent-[#B9FF38]"
+                    className="accent-[var(--gold)]"
                   />
                   <span>
                     {selectedBeatIds.length > 0
-                      ? `${selectedBeatIds.length} of ${overview.beats.length} selected`
-                      : `Select all (${overview.beats.length})`}
+                      ? ru ? `Выбрано ${selectedBeatIds.length} из ${overview.beats.length}` : `${selectedBeatIds.length} of ${overview.beats.length} selected`
+                      : `${ru ? 'Выбрать все' : 'Select all'} (${overview.beats.length})`}
                   </span>
                 </label>
 
@@ -390,7 +400,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
                     className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-50 cursor-pointer"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    {bulkDeleting ? 'Deleting...' : `Delete Selected (${selectedBeatIds.length})`}
+                    {bulkDeleting ? (ru ? 'Удаление…' : 'Deleting...') : `${ru ? 'Удалить выбранные' : 'Delete Selected'} (${selectedBeatIds.length})`}
                   </button>
                 )}
               </div>
@@ -401,12 +411,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
               return (
                 <div
                   key={b.id}
-                  className={`flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-3.5 transition-colors ${
+                  className={`studio-beat border transition-colors ${
                     isHeroFeatured
-                      ? 'border-[#B9FF38]/40 bg-[#B9FF38]/[0.04]'
+                      ? 'border-[var(--gold)]/40 bg-[var(--gold)]/[0.04]'
                       : selectedBeatIds.includes(b.id)
                       ? 'border-white/30 bg-white/[0.06]'
-                      : 'border-white/[0.08] bg-[#101014]'
+                      : 'border-white/[0.08] bg-[var(--bg-surface)]'
                   }`}
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
@@ -414,8 +424,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
                       type="checkbox"
                       checked={selectedBeatIds.includes(b.id)}
                       onChange={() => toggleSelectBeat(b.id)}
-                      aria-label={`Select ${b.title}`}
-                      className="h-4 w-4 shrink-0 accent-[#B9FF38] cursor-pointer"
+                      aria-label={`${ru ? 'Выбрать' : 'Select'} ${b.title}`}
+                      className="h-4 w-4 shrink-0 accent-[var(--gold)] cursor-pointer"
                     />
                     <img
                       src={b.coverUrl}
@@ -430,7 +440,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
                         <span
                           className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
                             b.status === 'active'
-                              ? 'bg-[#B9FF38]/15 text-[#B9FF38]'
+                              ? 'bg-[var(--gold)]/15 text-[var(--gold)]'
                               : b.status === 'sold'
                               ? 'bg-rose-500/20 text-rose-300'
                               : b.status === 'archived'
@@ -441,7 +451,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
                           {b.status}
                         </span>
                         {isHeroFeatured && (
-                          <span className="rounded bg-[#B9FF38] px-1.5 py-0.5 text-[10px] font-bold text-[#070709] uppercase">
+                          <span className="rounded bg-[var(--gold)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--bg)] uppercase">
                             HERO FEATURED
                           </span>
                         )}
@@ -453,34 +463,36 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
                       </div>
                       <p className="font-mono-tech text-[11px] text-zinc-400 mt-0.5">
                         {b.bpm} BPM • {b.musicalKey} • {b.genre} • {formatDuration(b.duration)} •{' '}
-                        {b.plays.toLocaleString()} plays
+                        {b.plays.toLocaleString()} {ru ? 'просл.' : 'plays'}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="studio-beat-actions">
                     <span className="font-mono-tech text-xs text-zinc-300 mr-1">
-                      from {formatMoney(b.prices.mp3)}
+                      {ru ? 'от' : 'from'} {formatMoney(b.prices.mp3)}
                     </span>
 
                     <button
                       type="button"
+                      aria-pressed={isHeroFeatured}
                       onClick={() => handleSetHeroFeatured(b.id)}
-                      title="Pin as Hero Featured Beat"
+                      title={ru ? 'Сделать главным битом' : 'Pin as Hero Featured Beat'}
                       className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold cursor-pointer ${
                         isHeroFeatured
-                          ? 'border-[#B9FF38]/40 bg-[#B9FF38]/15 text-[#B9FF38]'
+                          ? 'border-[var(--gold)]/40 bg-[var(--gold)]/15 text-[var(--gold)]'
                           : 'border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10'
                       }`}
                     >
-                      <Star className={`h-3.5 w-3.5 ${isHeroFeatured ? 'fill-[#B9FF38]' : ''}`} />
+                      <Star className={`h-3.5 w-3.5 ${isHeroFeatured ? 'fill-[var(--gold)]' : ''}`} />
                       <span className="hidden sm:inline">Hero</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => handleToggleSpotlight(b)}
-                      title="Toggle Spotlight Selection"
+                      aria-pressed={b.featured}
+                      title={ru ? 'Показать в подборке' : 'Toggle Spotlight Selection'}
                       className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold cursor-pointer ${
                         b.featured
                           ? 'border-white/30 bg-white/12 text-white'
@@ -494,13 +506,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
                       onClick={() => setEditingBeat(b)}
                       className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-white/10 cursor-pointer"
                     >
-                      <Edit3 className="h-3.5 w-3.5" /> Edit
+                      <Edit3 className="h-3.5 w-3.5" /> {ru ? 'Изменить' : 'Edit'}
                     </button>
 
                     <button
                       onClick={() => handleDeleteBeat(b)}
                       className="inline-flex items-center justify-center rounded-xl border border-white/10 bg-white/5 p-2 text-zinc-400 hover:text-rose-400 cursor-pointer"
-                      aria-label="Delete beat"
+                      aria-label={ru ? 'Удалить бит' : 'Delete beat'}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -526,10 +538,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
           />
         ) : overview && activeTab === 'leads' ? (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#101014] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[var(--bg-surface)] p-4">
               <div>
                 <h3 className="font-display text-base font-bold text-white flex items-center gap-2">
-                  <Mail className="h-4 w-4 text-[#B9FF38]" /> Free Demo Downloads &amp; Email Subscribers
+                  <Mail className="h-4 w-4 text-[var(--gold)]" /> Free Demo Downloads &amp; Email Subscribers
                 </h3>
                 <p className="text-xs text-zinc-400">
                   Total downloads: {overview.stats.freeDownloadsTotal || 0} • Marketing opt-in subscribers:{' '}
@@ -556,7 +568,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
                     a.click();
                     URL.revokeObjectURL(url);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#B9FF38]/35 bg-[#B9FF38]/12 px-3.5 py-2 text-xs font-bold text-[#B9FF38] hover:bg-[#B9FF38]/20 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--gold)]/35 bg-[var(--gold)]/12 px-3.5 py-2 text-xs font-bold text-[var(--gold)] hover:bg-[var(--gold)]/20 cursor-pointer"
                 >
                   <Download className="h-3.5 w-3.5" /> Export Subscribers CSV
                 </button>
@@ -564,7 +576,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
             </div>
 
             {!overview.demoLeads || overview.demoLeads.length === 0 ? (
-              <div className="rounded-3xl border border-white/10 bg-[#101014] p-10 text-center text-xs text-zinc-400">
+              <div className="rounded-3xl border border-white/10 bg-[var(--bg-surface)] p-10 text-center text-xs text-zinc-400">
                 No Free Tagged Demo downloads yet. Upload a tagged demo file inside any beat to enable Free Download.
               </div>
             ) : (
@@ -572,7 +584,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
                 {overview.demoLeads.map((lead) => (
                   <div
                     key={lead.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#101014] p-3.5 text-xs"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[var(--bg-surface)] p-3.5 text-xs"
                   >
                     <div>
                       <p className="font-semibold text-white">
@@ -585,7 +597,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
                         lead.marketingOptIn
-                          ? 'bg-[#B9FF38]/15 text-[#B9FF38]'
+                          ? 'bg-[var(--gold)]/15 text-[var(--gold)]'
                           : 'bg-white/10 text-zinc-400'
                       }`}
                     >
@@ -629,7 +641,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
         ) : overview && activeTab === 'users' ? (
           <div className="space-y-2.5">
             {!overview.users || overview.users.length === 0 ? (
-              <div className="rounded-3xl border border-white/10 bg-[#101014] p-12 text-center">
+              <div className="rounded-3xl border border-white/10 bg-[var(--bg-surface)] p-12 text-center">
                 <Users className="mx-auto h-8 w-8 text-zinc-500" />
                 <h3 className="font-display mt-3 text-base font-bold text-white">
                   No Registered Users Yet
@@ -642,7 +654,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
               overview.users.map((u) => (
                 <div
                   key={u.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#101014] p-4"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[var(--bg-surface)] p-4"
                 >
                   <div>
                     <h4 className="font-display text-sm font-bold text-white flex items-center gap-2">
@@ -653,7 +665,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
                         </span>
                       )}
                       {u.emailVerified && (
-                        <span className="rounded bg-[#B9FF38]/15 px-1.5 py-0.5 text-[10px] font-medium text-[#B9FF38] uppercase">
+                        <span className="rounded bg-[var(--gold)]/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--gold)] uppercase">
                           Verified
                         </span>
                       )}
@@ -689,6 +701,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
             }}
           />
         ) : null}
+        </div>
       </div>
 
       {/* Bulk Upload Modal */}

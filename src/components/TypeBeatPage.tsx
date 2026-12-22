@@ -1,10 +1,11 @@
 import React, { useMemo } from 'react';
-import { ArrowLeft, Play, Sparkles } from 'lucide-react';
+import { ArrowLeft, Play } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { usePlayer } from '../context/PlayerContext';
 import type { Beat } from '../types/store';
 import { buildTypeBeatCollections } from '../utils/taxonomy';
 import { BeatCard } from './BeatCard';
+import { formatBeatsCount } from '../utils/pluralize';
 
 interface TypeBeatPageProps {
   slug: string;
@@ -55,7 +56,7 @@ export const TypeBeatPage: React.FC<TypeBeatPageProps> = ({
 
   return (
     <div
-      className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8"
+      className="mr-library-page mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8"
       style={{
         paddingBottom: 'calc(var(--sticky-player-height, 0px) + 3rem + env(safe-area-inset-bottom, 0px))',
       }}
@@ -69,35 +70,17 @@ export const TypeBeatPage: React.FC<TypeBeatPageProps> = ({
         <span>{t.beatPage.backToCatalog}</span>
       </button>
 
-      {/* Collection Banner */}
-      <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-[#151111] p-6 sm:p-8 mb-8">
-        <div
-          className="pointer-events-none absolute -right-12 -top-12 h-56 w-56 rounded-full opacity-20 blur-3xl"
-          style={{ background: collection.accentHue }}
-        />
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
-          <div className="max-w-2xl">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#84352b] bg-[#2c1614] px-3 py-1 font-mono-tech text-[10px] font-bold text-[#cab38b] uppercase">
-              <Sparkles className="h-3 w-3" />
-              {collection.beatCount} {t.v3.beatsCountShort}
-            </span>
-            <h1 className="font-display mt-3 text-3xl sm:text-4xl font-bold text-white">
-              {collection.title}
-            </h1>
-            <p className="mt-2 text-sm text-zinc-400">
-              {lang === 'ru' ? collection.descriptionRu : collection.descriptionEn}
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => playAll(collection.beats)}
-            className="btn-accent inline-flex h-12 items-center gap-2 rounded-xl px-6 text-sm font-bold cursor-pointer"
-          >
-            <Play className="h-4 w-4 fill-current" />
-            <span>{t.v3.playCollection}</span>
-          </button>
+      <div className="mr-artist mr-banner">
+        <img src={collection.beats[0]?.coverUrl} alt="" decoding="async" />
+        <div>
+          <span>{formatBeatsCount(collection.beatCount, lang)}</span>
+          <h1>{collection.title}</h1>
+          <p>{lang === 'ru' ? collection.descriptionRu : collection.descriptionEn}</p>
         </div>
+        <button type="button" onClick={() => playAll(collection.beats)}
+          className="btn-accent inline-flex min-h-12 items-center gap-2 rounded-md px-6 text-sm font-bold cursor-pointer">
+          <Play className="h-4 w-4 fill-current" />{t.v3.playCollection}
+        </button>
       </div>
 
       {/* Collection Beats Grid */}

@@ -53,14 +53,16 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
     const canvas = canvasRef.current;
     if (!canvas || width <= 0) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = width * dpr;
-    canvas.height = height * dpr;
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
+    const w = Math.round(width * dpr);
+    const h = Math.round(height * dpr);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    ctx.scale(dpr, dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
     const step = barWidth + barGap;
@@ -68,8 +70,11 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
     const safePeaks = peaks && peaks.length > 0 ? peaks : [0.4, 0.7, 0.5, 0.8, 0.3];
 
     const grad = ctx.createLinearGradient(0, 0, width, 0);
-    grad.addColorStop(0, '#e44337');
-    grad.addColorStop(1, '#f55548');
+    const colors = getComputedStyle(canvas);
+    const gold = colors.getPropertyValue('--gold').trim() || '#cab38b';
+    const red = colors.getPropertyValue('--red').trim() || '#e44337';
+    grad.addColorStop(0, red);
+    grad.addColorStop(1, gold);
 
     for (let i = 0; i < barCount; i++) {
       const peakIdx = Math.min(
@@ -99,6 +104,12 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
       ctx.fill();
     }
 
+    if (isActive && progress > 0) {
+      const cursor = Math.min(width - 1, Math.round(width * progress));
+      ctx.fillStyle = '#f2eade';
+      ctx.fillRect(cursor, 0, 1, height);
+    }
+
     // Render key markers & warm gold/cinnabar drop pin when confirmed
     if (duration > 0) {
       const allMarkers: Array<{ time: number; isDrop: boolean }> = [];
@@ -116,14 +127,14 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
       for (const mk of allMarkers) {
         const mx = Math.round((mk.time / duration) * width);
         ctx.save();
-        ctx.strokeStyle = mk.isDrop ? '#cab38b' : 'rgba(242,234,222,0.35)';
+        ctx.strokeStyle = mk.isDrop ? gold : 'rgba(242,234,222,0.35)';
         ctx.lineWidth = mk.isDrop ? 2 : 1;
         ctx.beginPath();
         ctx.moveTo(mx, 0);
         ctx.lineTo(mx, height);
         ctx.stroke();
         if (mk.isDrop) {
-          ctx.fillStyle = '#e44337';
+          ctx.fillStyle = red;
           ctx.beginPath();
           ctx.arc(mx, 4, 3, 0, Math.PI * 2);
           ctx.fill();
@@ -144,9 +155,22 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
       ref={containerRef}
       role={onSeek ? 'slider' : undefined}
       aria-label={onSeek ? 'Audio waveform seek bar' : undefined}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={Math.round(progress * 100)}
+      tabIndex={onSeek ? 0 : undefined}
+      aria-valuemin={onSeek ? 0 : undefined}
+      aria-valuemax={onSeek ? 100 : undefined}
+      aria-valuenow={onSeek ? Math.round(progress * 100) : undefined}
+      onKeyDown={e => {
+        if (!onSeek) return;
+        const step = duration > 0 ? 5 / duration : .05;
+        const ratios: Record<string, number> = {
+          ArrowRight: progress + step, ArrowUp: progress + step, End: 1,
+          ArrowLeft: progress - step, ArrowDown: progress - step, Home: 0,
+        };
+        if (!Object.hasOwn(ratios, e.key)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onSeek(Math.max(0, Math.min(1, ratios[e.key])));
+      }}
       onClick={(e) => {
         if (!onSeek) return;
         e.stopPropagation();
@@ -178,10 +202,11 @@ export const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
           }
         }
       }}
+      onLostPointerCapture={() => { draggingRef.current = false; setHoverRatio(null); }}
       onPointerLeave={() => {
         if (!draggingRef.current) setHoverRatio(null);
       }}
-      className={`relative w-full select-none touch-none ${onSeek ? 'cursor-pointer' : ''} ${className}`}
+      className={`relative w-full select-none touch-none ${onSeek ? 'cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-gold)]' : ''} ${className}`}
       style={{ height }}
     >
       <canvas ref={canvasRef} className="block w-full h-full" />

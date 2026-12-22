@@ -97,20 +97,24 @@ export const CoverCropModal: React.FC<CoverCropModalProps> = ({ file, onCancel, 
   return (
     <div
       onClick={onCancel}
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/85 p-4 backdrop-blur-md"
+      className="studio-modal fixed inset-0 z-[150] flex items-center justify-center bg-black/85 p-4 backdrop-blur-md"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm rounded-3xl border border-white/15 bg-[#101014] p-5 shadow-2xl"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Crop cover"
+        className="w-full max-h-[94dvh] overflow-y-auto max-w-sm rounded-3xl border border-white/15 bg-[var(--bg-surface)] p-5 shadow-2xl"
       >
         <div className="flex items-center justify-between pb-3">
           <div className="flex items-center gap-2">
-            <Crop className="h-4 w-4 text-[#B9FF38]" />
+            <Crop className="h-4 w-4 text-[var(--gold)]" />
             <h4 className="font-display text-sm font-bold text-white">Crop Cover (1:1 WebP)</h4>
           </div>
           <button
             type="button"
             onClick={onCancel}
+            aria-label="Close crop editor"
             className="rounded-lg p-1 text-zinc-400 hover:text-white cursor-pointer"
           >
             <X className="h-4 w-4" />
@@ -134,7 +138,7 @@ export const CoverCropModal: React.FC<CoverCropModalProps> = ({ file, onCancel, 
             onPointerUp={() => {
               dragRef.current = null;
             }}
-            className="h-[280px] w-[280px] rounded-2xl border border-[#B9FF38]/35 cursor-grab active:cursor-grabbing touch-none"
+            className="aspect-square w-full max-w-[280px] rounded-2xl border border-[var(--gold)]/35 cursor-grab active:cursor-grabbing touch-none"
           />
         </div>
 
@@ -147,7 +151,7 @@ export const CoverCropModal: React.FC<CoverCropModalProps> = ({ file, onCancel, 
             step={0.05}
             value={zoom}
             onChange={(e) => setZoom(Number(e.target.value))}
-            className="flex-1 accent-[#B9FF38] cursor-pointer"
+            className="flex-1 accent-[var(--gold)] cursor-pointer"
           />
           <span className="font-mono-tech text-[11px] text-zinc-400 w-10 text-right">
             {Math.round(zoom * 100)}%

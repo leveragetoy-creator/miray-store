@@ -38,7 +38,7 @@ export const DiscoverPage: React.FC<DiscoverPageProps> = ({
   onOpenBeatPage,
   onLikesChanged,
 }) => {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const { showToast } = useToast();
   const { isFavorite, toggleFavorite } = useAuth();
   const { getDisplayPrice } = useCart();
@@ -130,9 +130,14 @@ export const DiscoverPage: React.FC<DiscoverPageProps> = ({
     }
   };
 
-  const handleShare = () => {
+  const handleShare = async () => {
     const url = `${window.location.origin}/beats/${beat.slug || beat.id}`;
-    navigator.clipboard?.writeText(url).catch(() => {});
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      showToast(lang === 'ru' ? 'Не удалось скопировать ссылку' : 'Could not copy the link', 'error');
+      return;
+    }
     setCopied(true);
     showToast(t.catalog.shareCopied, 'success');
     setTimeout(() => setCopied(false), 1800);
@@ -140,12 +145,12 @@ export const DiscoverPage: React.FC<DiscoverPageProps> = ({
 
   return (
     <div
-      className="relative mx-auto flex min-h-[calc(100dvh-4rem)] max-w-lg flex-col justify-between px-4 py-4"
+      className="mr-library-page mr-discover"
       style={{
         paddingBottom: 'calc(var(--sticky-player-height, 0px) + 1.5rem + env(safe-area-inset-bottom, 0px))',
       }}
       onTouchStart={(e) => {
-        touchStartYRef.current = e.touches[0]?.clientY ?? null;
+        touchStartYRef.current = (e.target as Element).closest('[role="slider"]') ? null : e.touches[0]?.clientY ?? null;
       }}
       onTouchEnd={(e) => {
         if (touchStartYRef.current === null) return;
@@ -160,13 +165,13 @@ export const DiscoverPage: React.FC<DiscoverPageProps> = ({
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#151111] px-3 py-1.5 text-xs font-semibold text-zinc-300 hover:text-white cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-warm)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-zinc-300 hover:text-white cursor-pointer"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           <span>{t.beatPage.backToCatalog}</span>
         </button>
 
-        <div data-testid="discover-counter" className="font-mono-tech text-[11px] text-zinc-400">
+        <div data-testid="discover-counter" className="mr-reel-count" aria-live="polite">
           {index + 1} / {activeBeats.length}
         </div>
 
@@ -175,7 +180,7 @@ export const DiscoverPage: React.FC<DiscoverPageProps> = ({
             type="button"
             onClick={() => goTo(index - 1)}
             aria-label={t.v3.discoverPrev}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-[#151111] text-zinc-300 hover:border-white/25 hover:text-white cursor-pointer"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-warm)] bg-[var(--bg-surface)] text-zinc-300 hover:border-white/25 hover:text-white cursor-pointer"
           >
             <ChevronUp className="h-4 w-4" />
           </button>
@@ -183,59 +188,34 @@ export const DiscoverPage: React.FC<DiscoverPageProps> = ({
             type="button"
             onClick={() => goTo(index + 1)}
             aria-label={t.v3.discoverNext}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-[#151111] text-zinc-300 hover:border-white/25 hover:text-white cursor-pointer"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-warm)] bg-[var(--bg-surface)] text-zinc-300 hover:border-white/25 hover:text-white cursor-pointer"
           >
             <ChevronDown className="h-4 w-4" />
           </button>
         </div>
       </div>
 
-      {/* Main Vertical Discovery Card */}
-      <div className="relative flex flex-1 flex-col justify-between overflow-hidden rounded-3xl border border-white/12 bg-[#151111] p-4 shadow-2xl">
-        {/* Large Cover (Tap to Play, Double-Tap to Favorite) */}
-        <div
-          onClick={handleCoverTap}
-          className="relative mx-auto aspect-square w-full max-w-[330px] overflow-hidden rounded-2xl border border-white/10 bg-zinc-900 cursor-pointer select-none"
-        >
-          <img
-            src={beat.coverUrl}
-            alt={beat.title}
-            className="h-full w-full object-cover"
-          />
-          <div className="absolute inset-0 flex items-center justify-center bg-black/30">
-            <span
-              className={`flex h-16 w-16 items-center justify-center rounded-full shadow-2xl transition-transform ${
-                isThisPlaying ? 'bg-[#b82721] text-[#fff7e9]' : 'bg-white/95 text-zinc-950'
-              }`}
-            >
-              {isThisPlaying ? (
-                <Pause className="h-6 w-6 fill-current" />
-              ) : (
-                <Play className="h-6 w-6 fill-current translate-x-0.5" />
-              )}
-            </span>
-          </div>
-          {heartPulse && (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <Heart className="h-20 w-20 fill-rose-500 text-rose-500 animate-ping opacity-80" />
-            </div>
-          )}
-          <div className="absolute left-3 top-3 rounded-lg bg-black/75 px-2.5 py-1 font-mono-tech text-[10px] font-bold text-[#cab38b] backdrop-blur-md">
-            {beat.genre}
-          </div>
-          <div className="absolute right-3 top-3 rounded-lg bg-black/75 px-2.5 py-1 font-mono-tech text-[10px] text-zinc-200 backdrop-blur-md">
-            {beat.bpm} BPM • {beat.musicalKey}
-          </div>
-        </div>
+      <div className="mr-reel"><div style={{ transform: `scaleX(${(index + 1) / activeBeats.length})` }} /></div>
+      <div className="mr-discover-layout">
+        <button type="button" className="mr-artwork" aria-label={isThisPlaying ? t.player.pause : t.player.play}
+          onClick={handleCoverTap}>
+          <img key={beat.id} src={beat.coverUrl} alt={beat.title} decoding="async" />
+          <span className="mr-round-play" data-playing={isThisPlaying}>
+            {isThisPlaying ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" />}
+          </span>
+          {heartPulse && <Heart className="mr-heart" size={76} fill="currentColor" />}
+          <span className="mr-label">{beat.genre}</span>
+          <span className="mr-discount">{beat.bpm} BPM · {beat.musicalKey}</span>
+        </button>
 
         {/* Info + Visualizer + Waveform */}
-        <div className="mt-4 space-y-3">
+        <div className="mr-discover-info">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <button
                 type="button"
                 onClick={() => onOpenBeatPage(beat)}
-                className="font-display truncate text-xl font-bold text-white hover:text-[#f35b4f] transition-colors cursor-pointer text-left"
+                className="mr-detail-heading text-left"
               >
                 {beat.title}
               </button>
@@ -258,7 +238,7 @@ export const DiscoverPage: React.FC<DiscoverPageProps> = ({
                   setHasInteracted(true);
                   playFromDrop(beat, activeBeats);
                 }}
-                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#84352b] bg-[#2c1614] px-2.5 py-1.5 font-mono-tech text-[10px] font-bold text-[#cab38b] cursor-pointer"
+                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#84352b] bg-[#2c1614] px-2.5 py-1.5 font-mono-tech text-[10px] font-bold text-[var(--gold)] cursor-pointer"
               >
                 <Zap className="h-3 w-3" />
                 <span>{t.v3.skipToDrop}</span>
@@ -267,7 +247,7 @@ export const DiscoverPage: React.FC<DiscoverPageProps> = ({
           </div>
 
           {/* Live Audio Visualizer */}
-          <div className="rounded-xl border border-white/[0.07] bg-black/35 px-2.5 py-2">
+          <div className="mr-console">
             <AudioVisualizer
               analyser={analyserNode}
               fallbackPeaks={beat.waveform}
@@ -294,7 +274,7 @@ export const DiscoverPage: React.FC<DiscoverPageProps> = ({
                 }}
               />
             </div>
-            <div className="mt-1 flex justify-between font-mono-tech text-[10px] text-zinc-500">
+            <div className="mt-2 flex justify-between gap-2 text-center font-mono-tech text-[11px] text-zinc-400">
               <span>{formatDuration(isCurrent ? currentTime : 0)}</span>
               <span>{t.v3.discoverHintSwipe}</span>
               <span>{formatDuration(isCurrent && duration > 0 ? duration : beat.duration)}</span>
@@ -302,7 +282,7 @@ export const DiscoverPage: React.FC<DiscoverPageProps> = ({
           </div>
 
           {/* Actions Row */}
-          <div className="flex items-center gap-2">
+          <div className="mr-purchase flex items-center gap-2">
             <button
               type="button"
               onClick={handleFavorite}
@@ -310,20 +290,20 @@ export const DiscoverPage: React.FC<DiscoverPageProps> = ({
               aria-pressed={liked}
               className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border cursor-pointer ${
                 liked
-                  ? 'border-rose-500/40 bg-rose-500/15 text-rose-400'
-                  : 'border-white/10 bg-white/[0.04] text-zinc-300 hover:text-white'
+                  ? 'border-rose-500/40 bg-rose-500/15 text-[var(--red)]'
+                  : 'border-[var(--border-warm)] bg-white/[0.04] text-zinc-300 hover:text-white'
               }`}
             >
-              <Heart className={`h-4 w-4 ${liked ? 'fill-rose-400' : ''}`} />
+              <Heart className={`h-4 w-4 ${liked ? 'fill-[var(--red)]' : ''}`} />
             </button>
 
             <button
               type="button"
               onClick={handleShare}
               aria-label={t.beatPage.share}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-zinc-300 hover:text-white cursor-pointer"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[var(--border-warm)] bg-white/[0.04] text-zinc-300 hover:text-white cursor-pointer"
             >
-              {copied ? <Check className="h-4 w-4 text-[#cab38b]" /> : <Share2 className="h-4 w-4" />}
+              {copied ? <Check className="h-4 w-4 text-[var(--gold)]" /> : <Share2 className="h-4 w-4" />}
             </button>
 
             <button

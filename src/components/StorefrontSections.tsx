@@ -137,14 +137,15 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
     <>
       {/* Discovery Shelf (Trending / New Releases / Recently Played / Recommended) */}
       {currentTab && currentTab.items.length > 0 && (
-        <section className="border-t border-white/[0.08] py-12">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <section className="record-shelf border-t border-white/[0.08] py-12">
+          <div className="mx-auto w-[min(92%,1420px)] sm:w-[min(88%,1420px)]">
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
                 {availableTabs.map((tab) => (
                   <button
                     key={tab.id}
                     type="button"
+                    aria-pressed={currentTab.id === tab.id}
                     onClick={() => setActiveTab(tab.id)}
                     className={`rounded-xl px-3.5 py-2 text-xs font-bold transition-all cursor-pointer ${
                       currentTab.id === tab.id
@@ -158,9 +159,9 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
               </div>
             </div>
 
-            <div className="flex gap-3.5 overflow-x-auto pb-2 snap-x snap-mandatory no-scrollbar sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:overflow-visible sm:pb-0">
+            <div className="shelf-covers no-scrollbar">
               {currentTab.items.map((beat) => (
-                <div key={beat.id} className="min-w-[240px] max-w-[260px] snap-start sm:min-w-0 sm:max-w-none">
+                <div key={beat.id} className="min-w-0 snap-start">
                   <BeatCard
                     beat={beat}
                     queue={currentTab.items}
@@ -178,14 +179,14 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
       )}
 
       {/* Custom Beat Banner */}
-      <section className="border-t border-white/[0.08] py-12">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <section id="custom-score" className="border-t border-white/[0.08] py-12">
+        <div className="mx-auto w-[min(92%,1420px)] sm:w-[min(88%,1420px)]">
           <div className="flex flex-col items-start justify-between gap-6 rounded-3xl border border-[#84352b] bg-[#151111] p-6 sm:flex-row sm:items-center sm:p-8">
             <div className="space-y-2 max-w-2xl">
               <span className="inline-flex items-center gap-1.5 font-mono-tech text-[11px] font-semibold tracking-[0.2em] text-[#cab38b] uppercase">
                 <Sliders className="h-3.5 w-3.5" /> {t.sections.customBannerSub}
               </span>
-              <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">
+              <h2 className="font-poster text-2xl sm:text-3xl font-bold text-white">
                 {t.sections.customBannerTitle}
               </h2>
               <p className="text-sm text-zinc-400 leading-relaxed">{t.sections.customBannerDesc}</p>
@@ -203,13 +204,13 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
 
       {/* About Producer */}
       <section id="about" className="border-t border-white/[0.08] py-12">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto w-[min(92%,1420px)] sm:w-[min(88%,1420px)]">
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-center">
             <div className="lg:col-span-7 space-y-3">
               <span className="font-mono-tech text-[11px] tracking-[0.2em] text-[#cab38b] uppercase">
                 {t.sections.aboutSub}
               </span>
-              <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">
+              <h2 className="font-poster text-2xl sm:text-3xl font-bold text-white">
                 {t.sections.aboutTitle}
               </h2>
               <p className="text-sm leading-relaxed text-zinc-300 max-w-2xl">
@@ -239,11 +240,11 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
       {/* Placements (ONLY shown if real placements exist in Admin!) */}
       {placements.length > 0 && (
         <section id="placements" className="border-t border-white/[0.08] py-12">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="mx-auto w-[min(92%,1420px)] sm:w-[min(88%,1420px)]">
             <span className="font-mono-tech text-[11px] tracking-[0.2em] text-[#cab38b] uppercase">
               {t.sections.placementsSub}
             </span>
-            <h2 className="font-display mt-1 text-2xl sm:text-3xl font-bold text-white mb-6">
+            <h2 className="font-poster mt-1 text-2xl sm:text-3xl font-bold text-white mb-6">
               {t.sections.placementsTitle}
             </h2>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -280,12 +281,12 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
 
       {/* FAQ Accordion */}
       <section id="faq" className="border-t border-white/[0.08] py-12">
-        <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto w-[min(92%,1420px)] sm:w-[min(88%,1420px)]">
           <div className="mb-6">
             <span className="font-mono-tech text-[11px] tracking-[0.2em] text-[#cab38b] uppercase">
               {t.sections.faqSub}
             </span>
-            <h2 className="font-display mt-1 text-2xl sm:text-3xl font-bold text-white">
+            <h2 className="font-poster mt-1 text-2xl sm:text-3xl font-bold text-white">
               {t.sections.faqTitle}
             </h2>
           </div>
@@ -302,6 +303,8 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
                 >
                   <button
                     type="button"
+                    aria-expanded={open}
+                    aria-controls={'faq-answer-' + idx}
                     onClick={() => setOpenFaqIdx(open ? null : idx)}
                     className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left cursor-pointer"
                   >
@@ -312,11 +315,9 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
                       }`}
                     />
                   </button>
-                  {open && (
-                    <div className="px-5 pb-4 text-xs sm:text-sm leading-relaxed text-zinc-400">
-                      {item.a}
-                    </div>
-                  )}
+                  <div className="faq-answer" id={'faq-answer-' + idx} aria-hidden={!open}>
+                    <div><p>{item.a}</p></div>
+                  </div>
                 </div>
               );
             })}
@@ -336,10 +337,10 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
 
       {/* Public Direct Contacts (No Login Wall!) */}
       <section id="contact" className="border-t border-white/[0.08] py-12">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="rounded-3xl border border-white/10 bg-[#151111] p-6 sm:p-8 flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mx-auto w-[min(92%,1420px)] sm:w-[min(88%,1420px)]">
+          <div className="contact-strip flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
             <div>
-              <h2 className="font-display text-2xl font-bold text-white">
+              <h2 className="font-poster text-2xl font-bold text-white">
                 {t.sections.contactTitle}
               </h2>
               <p className="mt-1.5 text-sm text-zinc-400 max-w-xl">{t.sections.contactDesc}</p>
@@ -400,7 +401,7 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
       </section>
 
       {/* Full Footer */}
-      <footer className="border-t border-[#312b29] bg-[#0b0a0a] py-10">
+      <footer className="house-footer border-t border-[#312b29] bg-[#0b0a0a] py-10">
         <div className="mx-auto w-[min(92%,1420px)] sm:w-[min(88%,1420px)]">
           <div className="grid grid-cols-1 gap-8 md:grid-cols-4">
             <div className="md:col-span-2 space-y-3">

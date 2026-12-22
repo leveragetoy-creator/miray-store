@@ -1,24 +1,14 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright-core';
+import { isolateStore, serveLocalStore, localBrowser, blockExternalRequests } from './test-local-store.mjs';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ROOT_DIR = path.resolve(__dirname, '..');
-const OUT_DIR = 'C:/Users/Стас/.gemini/antigravity/brain/cfce0f41-dfdf-4933-81d2-47af23f4dfcf';
-const SCRATCH_ACCEPT = path.join(OUT_DIR, 'scratch', `qa-accept-${Date.now()}`);
-const SCRATCH_172 = path.join(OUT_DIR, 'scratch', 'qa-v3-browser');
-fs.mkdirSync(SCRATCH_ACCEPT, { recursive: true });
+const SCRATCH_ACCEPT = isolateStore('miray-acceptance-');
+const OUT_DIR = process.env.VERIFY_SCREENSHOT_DIR || SCRATCH_ACCEPT;
+fs.mkdirSync(OUT_DIR, { recursive: true });
 
-process.env.DATA_ROOT = SCRATCH_ACCEPT;
-process.env.NODE_ENV = 'test';
-process.env.SITE_URL = 'http://127.0.0.1:3066';
-process.env.SUPABASE_URL = '';
-process.env.SUPABASE_SERVICE_ROLE_KEY = '';
-
-const { initStorage, mutateStore, readStore, savePrivateObject } = await import('../server/storage.js');
+const { app } = await import('../server/index.js');
+const { initStorage, createDefaultStore, writeStore, mutateStore, readStore, savePrivateObject } = await import('../server/storage.js');
 const { calculateServerOrderPricing } = await import('../server/commerce.js');
 const {
   confirmOrderPaymentByOwner,
@@ -484,40 +474,34 @@ await test('Acceptance 6: Funnel Analytics (3-beat order + dup confirm + email r
   return '1 play, 1 order, 1 sale, 3 licenses, 1 job, 2 emails, exact $89.97 verified';
 });
 
-// ACCEPTANCE 1 & 2B: Playwright Mobile Cart AFTER (360x740 & 390x844 RU/EN + 320/768/1280) + Mobile Draft Filters (159 bpm -> C Min cancel vs apply)
+// ACCEPTANCE 1 & 2B: Mobile cart geometry and filters (150 BPM -> A Min, cancel vs apply)
 await test('Acceptance 1 & 2B: Playwright Mobile Cart AFTER (320..1280 RU/EN, 0 overflow, $229.98) + Mobile Draft Filters', async () => {
-  const PORT = 3066;
-  const BASE = `http://127.0.0.1:${PORT}`;
-  const srv = spawn('node', ['server/index.js'], {
-    cwd: ROOT_DIR,
-    env: {
-      ...process.env,
-      PORT: String(PORT),
-      DATA_ROOT: SCRATCH_172,
-      SITE_URL: BASE,
-      SUPABASE_URL: '',
-      SUPABASE_SERVICE_ROLE_KEY: '',
-    },
-    stdio: 'pipe',
+  // Generate the entire catalog in the isolated store for this run.
+  // Exactly fifteen records at 150 BPM, including two in A minor.
+  const seed = createDefaultStore();
+  seed.beats = Array.from({ length: 172 }, (_, i) => {
+    // Keep literal digits out of titles so text matches cannot mask BPM matches.
+    const slug = ['xort', 'sort'][i] || `fixture-${String.fromCharCode(97 + Math.floor(i / 26), 97 + i % 26)}`;
+    return {
+      id: slug, slug, title: slug.toUpperCase(), producer: 'MIRAY',
+      genre: 'Rage', bpm: i < 15 ? 150 : 151 + i % 23,
+      musicalKey: i < 2 ? 'A Min' : 'C Min', mood: 'Dark', tags: ['Rage'],
+      duration: 120, audioUrl: `/uploads/audio/${slug}.mp3`,
+      coverUrl: `/api/beats/${slug}/cover.svg`, waveform: [0.3, 0.7, 0.5],
+      prices: { mp3: 29.99, wav: 49.99, stems: 99.99, unlimited: 199.99 },
+      status: 'published', plays: 0, createdAt: new Date(Date.now() - i * 1000).toISOString(),
+    };
   });
-  for (let i = 0; i < 40; i++) {
-    try {
-      const r = await fetch(`${BASE}/api/health`);
-      if (r.ok) break;
-    } catch {}
-    await new Promise((r) => setTimeout(r, 250));
-  }
-
-  const browser = await chromium.launch({
-    executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
-    headless: true,
-  });
+  writeStore(seed);
+  const browser = await localBrowser();
+  const { server, base: BASE } = await serveLocalStore(app);
 
   try {
     const stRes = await fetch(`${BASE}/api/store`);
     const st = await stRes.json();
-    const b1 = st.beats.find((b) => b.title === 'XORT') || st.beats[0];
-    const b2 = st.beats.find((b) => b.title === 'SORT') || st.beats[1];
+    assert.equal(st.beats.length, 172);
+    const b1 = st.beats.find((b) => b.title === 'XORT');
+    const b2 = st.beats.find((b) => b.title === 'SORT');
 
     // 1. Mobile & Desktop Cart Geometry Check across 320, 360, 390, 768, 1280 in RU & EN
     const checks = [
@@ -533,9 +517,7 @@ await test('Acceptance 1 & 2B: Playwright Mobile Cart AFTER (320..1280 RU/EN, 0 
     for (const [w, h, lang, saveShot] of checks) {
       const ctx = await browser.newContext({ viewport: { width: w, height: h } });
       const page = await ctx.newPage();
-      await page.route('**/*', (r) =>
-        r.request().url().startsWith(BASE) || r.request().url().startsWith('data:') ? r.continue() : r.abort()
-      );
+      await blockExternalRequests(page, BASE);
       await page.goto(BASE, { waitUntil: 'domcontentloaded' });
       await page.evaluate(
         ({ b1, b2, lang }) => {
@@ -551,17 +533,22 @@ await test('Acceptance 1 & 2B: Playwright Mobile Cart AFTER (320..1280 RU/EN, 0 
         { b1, b2, lang }
       );
       await page.reload({ waitUntil: 'domcontentloaded' });
-      await page.waitForSelector('header button.btn-accent', { timeout: 10000 });
-      await page.locator('header button.btn-accent').first().click();
+      await page.waitForSelector('header button.house-cart', { timeout: 10000 });
+      await page.locator('header button.house-cart').first().click();
       await page.waitForSelector('#cart-checkout-form', { timeout: 8000 });
-      await page.waitForTimeout(200);
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        const dialog = document.querySelector('[role="dialog"]');
+        await Promise.allSettled(dialog.getAnimations({ subtree: true })
+          .filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished));
+      });
 
       const geom = await page.evaluate(() => {
         const dialog = document.querySelector('[role="dialog"]');
         const dr = dialog.getBoundingClientRect();
         const prices = Array.from(dialog.querySelectorAll('[data-testid^="cart-item-price-"]'));
         const rows = prices.map((p) => {
-          const card = p.closest('.rounded-2xl');
+          const card = p.closest('.cart-line');
           const cr = card.getBoundingClientRect();
           const pr = p.getBoundingClientRect();
           return {
@@ -596,16 +583,14 @@ await test('Acceptance 1 & 2B: Playwright Mobile Cart AFTER (320..1280 RU/EN, 0 
     // 2. Mobile Draft Filters: search "150 bpm" (15 beats) -> open Bottom Sheet -> pick A Min (2 beats) -> close with X (must KEEP 15!) -> reopen & click Apply (must UPDATE to 2!)
     const mCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const mPage = await mCtx.newPage();
-    await mPage.route('**/*', (r) =>
-      r.request().url().startsWith(BASE) || r.request().url().startsWith('data:') ? r.continue() : r.abort()
-    );
+    await blockExternalRequests(mPage, BASE);
     await mPage.goto(`${BASE}/?q=150+bpm`, { waitUntil: 'domcontentloaded' });
     await mPage.waitForSelector('[data-testid="catalog-result-count-mobile"]', { timeout: 10000 });
     await mPage.waitForTimeout(350);
 
     const beforeCountText = (await mPage.locator('[data-testid="catalog-result-count-mobile"]').textContent())?.trim() || '';
     const beforeCount = parseInt(beforeCountText, 10);
-    assert.ok(beforeCount >= 5, `Expected >=5 beats for 150 bpm, got "${beforeCountText}"`);
+    assert.equal(beforeCount, 15, `Expected 15 beats for 150 bpm, got "${beforeCountText}"`);
 
     // Open mobile bottom sheet, select "A Min" in draft, then click X (cancel)
     await mPage.locator('[data-testid="mobile-filters-open-btn"]').click();
@@ -613,7 +598,7 @@ await test('Acceptance 1 & 2B: Playwright Mobile Cart AFTER (320..1280 RU/EN, 0 
     await mPage.locator('[data-testid="mobile-filter-key-select"]').selectOption('A Min');
     const applyDraftBtnText = (await mPage.locator('[data-testid="mobile-filters-apply-btn"]').textContent()) || '';
     const draftCount = parseInt(applyDraftBtnText.match(/\((\d+)/)?.[1] || '-1', 10);
-    assert.ok(draftCount >= 1 && draftCount < beforeCount, `Draft preview (${draftCount}) must be smaller than applied (${beforeCount})`);
+    assert.equal(draftCount, 2, 'Draft preview must show exactly two tracks in A Min at 150 BPM');
 
     // Close with X -> applied count and URL MUST NOT change!
     await mPage.locator('[data-testid="mobile-filters-close-btn"]').click();
@@ -635,7 +620,7 @@ await test('Acceptance 1 & 2B: Playwright Mobile Cart AFTER (320..1280 RU/EN, 0 
     return `Cart AFTER 7 viewports (320..1280 RU/EN) 0 overflow + Mobile draft filter cancel(${beforeCount}) vs apply(${afterApplyCount}) verified`;
   } finally {
     await browser.close();
-    srv.kill();
+    server.close();
   }
 });
 

@@ -455,11 +455,14 @@ export const BulkUploadModal: React.FC<BulkUploadModalProps> = ({
   return (
     <div
       onClick={handleClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-5 backdrop-blur-md"
+      className="studio-modal fixed inset-0 z-[140] flex items-center justify-center bg-black/80 p-3 sm:p-5 backdrop-blur-md"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-white/10 bg-[#111116] shadow-2xl"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Bulk Beat Upload"
+        className="studio-batch relative flex max-h-[94dvh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-white/10 bg-[var(--bg-elevated)] shadow-2xl"
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-4 border-b border-white/10 px-6 py-4">
@@ -762,7 +765,7 @@ export const BulkUploadModal: React.FC<BulkUploadModalProps> = ({
                           ? 'border-rose-500/40 bg-rose-500/5'
                           : item.status === 'uploading' || item.status === 'analyzing'
                           ? 'border-white/30 bg-white/5'
-                          : 'border-white/10 bg-[#0D0D11]'
+                          : 'border-white/10 bg-[var(--bg)]'
                       }`}
                     >
                       <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-12 lg:items-center">
@@ -941,7 +944,7 @@ export const BulkUploadModal: React.FC<BulkUploadModalProps> = ({
         </div>
 
         {/* Footer with Live Progress + Upload Action */}
-        <div className="border-t border-white/10 bg-[#0D0D11] px-6 py-4 space-y-3">
+        <div className="border-t border-white/10 bg-[var(--bg)] px-6 py-4 space-y-3">
           {uploading && (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-xs">

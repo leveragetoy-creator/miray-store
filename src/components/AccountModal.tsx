@@ -134,16 +134,16 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           aria-modal="true"
           aria-label={t.nav.myAccount}
           onClick={(e) => e.stopPropagation()}
-          className="relative flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-white/12 bg-[#151111] shadow-2xl"
+          className="pass-wallet relative flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-white/12 bg-[#151111] shadow-2xl"
         >
           {/* Top Bar */}
-          <div className="flex items-center justify-between border-b border-white/10 px-5 py-4 shrink-0">
+          <div className="pass-top flex items-center justify-between gap-2 border-b border-white/10 px-4 py-4 shrink-0">
             <div className="flex items-center gap-3 min-w-0">
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#84352b] bg-[#2c1614] text-[#cab38b]">
                 <UserIcon className="h-5 w-5" />
               </div>
               <div className="min-w-0">
-                <h3 className="font-display truncate text-base sm:text-lg font-bold text-white">
+                <h3 className="font-poster truncate text-xl sm:text-2xl text-[#f3e7d5]">
                   {user.artistName}
                 </h3>
                 <p className="truncate text-xs text-zinc-400">
@@ -165,7 +165,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   className="btn-accent inline-flex h-9 items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold cursor-pointer"
                 >
                   <ShieldCheck className="h-3.5 w-3.5" />
-                  <span>{language === 'ru' ? 'Студия продюсера' : 'Producer Studio'}</span>
+                  <span className="hidden sm:inline">{language === 'ru' ? 'Студия продюсера' : 'Producer Studio'}</span>
+                    <span className="sm:hidden">{language === 'ru' ? 'Студия' : 'Studio'}</span>
                 </button>
               )}
               <button
@@ -188,7 +189,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setSection(item.id)}
+                    aria-pressed={active}
+                      onClick={() => setSection(item.id)}
                     className={`inline-flex items-center justify-between gap-2 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold transition-all cursor-pointer ${
                       active
                         ? 'bg-[#b82721] text-[#fff7e9]'

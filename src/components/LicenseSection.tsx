@@ -36,18 +36,20 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
       }`,
       'success'
     );
-    document.getElementById('catalog')?.scrollIntoView({ behavior: 'smooth' });
+    document.getElementById('catalog')?.scrollIntoView({
+      behavior: document.documentElement.dataset.motion === 'off' || window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    });
   };
 
   return (
-    <section id="licenses" className="border-t border-[#312b29] py-14 sm:py-16">
+    <section id="licenses" className="license-box-office py-14 sm:py-20" aria-labelledby="licenses-title">
       <div className="mx-auto w-[min(92%,1420px)] sm:w-[min(88%,1420px)]">
         <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <span className="font-mono-tech text-[11px] tracking-[0.2em] text-[#cab38b] uppercase">
+            <span className="ticket-eyebrow">
               {t.licensing.eyebrow}
             </span>
-            <h2 className="font-poster mt-1 text-3xl sm:text-4xl text-[#f2eade]">
+            <h2 id="licenses-title" className="font-poster mt-2 text-4xl sm:text-5xl">
               {t.licensing.title}
             </h2>
           </div>
@@ -55,7 +57,8 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
           <button
             type="button"
             onClick={() => setShowCompare((v) => !v)}
-            className="btn-night-outline inline-flex items-center gap-1.5 rounded-[4px] px-4 py-2 text-xs font-semibold cursor-pointer"
+            aria-expanded={showCompare}
+            className="btn-night-outline inline-flex items-center gap-2 min-h-11 px-4 text-xs font-semibold cursor-pointer"
           >
             <span>{showCompare ? t.licensing.hideCompare : t.licensing.compareToggle}</span>
             {showCompare ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
@@ -63,70 +66,52 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
         </div>
 
         {/* 4 Lease Tiers */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {leaseTiers.map((tier) => {
+        <div className="tier-shelf grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {leaseTiers.map((tier, index) => {
             const isSelectedGlobal = globalLicense === tier.key;
             return (
-              <div
+              <article
                 key={tier.key}
-                className={`relative flex flex-col justify-between rounded-3xl border p-6 transition-all ${
-                  isSelectedGlobal
-                    ? 'border-[#84352b] bg-[#241312]'
-                    : tier.popular
-                    ? 'border-[#84352b] bg-[#1a1615]'
-                    : 'border-white/[0.08] bg-[#151111]'
-                }`}
+                className="license-ticket"
+                data-selected={isSelectedGlobal}
+                data-popular={tier.popular}
               >
-                <div>
-                  <div className="flex flex-col items-start gap-2">
-                    <span
-                      className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                        isSelectedGlobal || tier.popular
-                          ? 'bg-[#b82721] text-[#fff7e9]'
-                          : 'bg-white/[0.06] text-zinc-400'
-                      }`}
-                    >
-                      {isSelectedGlobal ? t.licensing.tierSelectedBadge : tier.badge}
-                    </span>
-                    <span className="font-display text-lg font-bold text-white leading-tight">
-                      {tier.name}
-                    </span>
+                <div className="ticket-serial">
+                  <span aria-hidden="true">MR / {String(index + 1).padStart(2, '0')}</span>
+                  <span className="ticket-stamp">
+                    {isSelectedGlobal && <Check size={12} aria-hidden="true" />}
+                    {isSelectedGlobal ? t.licensing.tierSelectedBadge : tier.badge}
+                  </span>
+                </div>
+                <div className="ticket-face">
+                  <h3 className="font-poster text-2xl">{tier.name}</h3>
+                  <div className="ticket-price">
+                    <span>{formatMoney(tier.price ?? 29.99)}</span>
+                    <span>{t.licensing.perBeat}</span>
                   </div>
 
-                  <div className="mt-4 flex items-baseline gap-1">
-                    <span className="font-display text-3xl font-bold text-white">
-                      {formatMoney(tier.price ?? 29.99)}
-                    </span>
-                    <span className="text-xs text-zinc-500">{t.licensing.perBeat}</span>
-                  </div>
-
-                  <p className="mt-2 min-h-[32px] font-mono-tech text-[11px] leading-relaxed text-zinc-300">
+                  <p className="ticket-format font-mono-tech">
                     {tier.format}
                   </p>
 
-                  <ul className="mt-5 space-y-2.5 border-t border-white/10 pt-5 text-xs text-zinc-300">
+                  <ul className="ticket-features">
                     {tier.features.map((feat, idx) => (
                       <li key={idx} className="flex items-start gap-2">
-                        <Check
-                          className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
-                            tier.popular || isSelectedGlobal ? 'text-[#cab38b]' : 'text-zinc-400'
-                          }`}
-                        />
+                        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--gold)]" aria-hidden="true" />
                         <span>{feat}</span>
                       </li>
                     ))}
                   </ul>
                 </div>
 
-                <div className="mt-6 space-y-2">
+                <div className="ticket-stub">
                   <button
                     type="button"
                     data-testid={`select-license-tier-${tier.key}`}
                     onClick={() => handleChooseTier(tier)}
-                    className={`w-full rounded-xl py-2.5 text-xs font-bold transition-all cursor-pointer ${
-                      isSelectedGlobal || tier.popular
-                        ? 'btn-accent'
-                        : 'border border-white/10 bg-white/5 text-white hover:bg-white/10'
+                    aria-pressed={isSelectedGlobal}
+                    className={`w-full min-h-11 py-2 px-2 text-xs font-bold cursor-pointer ${
+                      isSelectedGlobal || tier.popular ? 'btn-accent' : 'btn-night-outline'
                     }`}
                   >
                     {t.licensing.selectTierAndBrowse}
@@ -134,71 +119,71 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
                   <button
                     type="button"
                     onClick={() => setPreviewKey(tier.key)}
-                    className="inline-flex w-full items-center justify-center gap-1.5 py-1.5 text-[11px] font-medium text-zinc-400 hover:text-white cursor-pointer"
+                    className="ticket-preview"
                   >
                     <FileText className="h-3.5 w-3.5" /> {t.licensing.readFullLicense}
                   </button>
                 </div>
-              </div>
+              </article>
             );
           })}
         </div>
 
         {/* Comparison Table */}
         {showCompare && (
-          <div className="mt-6 overflow-x-auto rounded-2xl border border-white/10 bg-[#151111]">
+          <div className="ticket-compare mt-6" tabIndex={0} role="region" aria-label={t.licensing.compareToggle}>
             <table className="w-full min-w-[600px] text-left text-xs">
               <thead>
-                <tr className="border-b border-white/10 bg-black/40 text-zinc-400 font-mono-tech uppercase text-[10px]">
+                <tr className="border-b border-[var(--rule)] bg-[var(--bg)] text-[var(--low)] font-mono-tech uppercase text-[10px]">
                   <th className="px-4 py-3">{t.licensing.compareFeature}</th>
                   {leaseTiers.map((tier) => (
-                    <th key={tier.key} className="px-4 py-3 text-white">
+                    <th key={tier.key} className="px-4 py-3 text-[var(--fg)]">
                       {tier.name}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/[0.06] text-zinc-300">
+              <tbody className="divide-y divide-[var(--rule)] text-[var(--fg)]">
                 <tr>
-                  <td className="px-4 py-3 font-medium text-zinc-400">{t.licensing.comparePrice}</td>
+                  <td className="px-4 py-3 font-medium text-[var(--low)]">{t.licensing.comparePrice}</td>
                   {leaseTiers.map((tier) => (
-                    <td key={tier.key} className="px-4 py-3 font-mono-tech font-bold text-[#cab38b]">
+                    <td key={tier.key} className="px-4 py-3 font-mono-tech font-bold text-[var(--gold)]">
                       {formatMoney(tier.price ?? 0)}
                     </td>
                   ))}
                 </tr>
                 <tr>
-                  <td className="px-4 py-3 font-medium text-zinc-400">{t.licensing.compareFormat}</td>
+                  <td className="px-4 py-3 font-medium text-[var(--low)]">{t.licensing.compareFormat}</td>
                   {leaseTiers.map((tier) => (
                     <td key={tier.key} className="px-4 py-3">{tier.format}</td>
                   ))}
                 </tr>
                 <tr>
-                  <td className="px-4 py-3 font-medium text-zinc-400">{t.licensing.compareStreams}</td>
+                  <td className="px-4 py-3 font-medium text-[var(--low)]">{t.licensing.compareStreams}</td>
                   {leaseTiers.map((tier) => (
                     <td key={tier.key} className="px-4 py-3">{tier.streamsCap}</td>
                   ))}
                 </tr>
                 <tr>
-                  <td className="px-4 py-3 font-medium text-zinc-400">{t.licensing.compareStems}</td>
+                  <td className="px-4 py-3 font-medium text-[var(--low)]">{t.licensing.compareStems}</td>
                   {leaseTiers.map((tier) => (
                     <td key={tier.key} className="px-4 py-3">
                       {tier.key === 'stems' || tier.key === 'unlimited' ? (
-                        <span className="text-[#cab38b]">{t.licensing.included}</span>
+                        <span className="text-[var(--gold)]">{t.licensing.included}</span>
                       ) : (
-                        <span className="text-zinc-500">—</span>
+                        <span className="text-[var(--low)]">—</span>
                       )}
                     </td>
                   ))}
                 </tr>
                 <tr>
-                  <td className="px-4 py-3 font-medium text-zinc-400">{t.licensing.compareVideos}</td>
+                  <td className="px-4 py-3 font-medium text-[var(--low)]">{t.licensing.compareVideos}</td>
                   {leaseTiers.map((tier) => (
                     <td key={tier.key} className="px-4 py-3">{tier.musicVideos}</td>
                   ))}
                 </tr>
                 <tr>
-                  <td className="px-4 py-3 font-medium text-zinc-400">{t.licensing.compareRadio}</td>
+                  <td className="px-4 py-3 font-medium text-[var(--low)]">{t.licensing.compareRadio}</td>
                   {leaseTiers.map((tier) => (
                     <td key={tier.key} className="px-4 py-3">{tier.radioRights}</td>
                   ))}
@@ -210,25 +195,25 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
 
         {/* Exclusive 1-of-1 Ownership Banner */}
         {exclusiveTier && (
-          <div className="mt-6 flex flex-col items-start justify-between gap-6 rounded-3xl border border-white/12 bg-[#151111] p-6 sm:flex-row sm:items-center sm:p-8">
+          <div className="ticket-exclusive mt-6 flex flex-col items-start justify-between gap-6 lg:flex-row lg:items-center">
             <div className="space-y-2">
-              <div className="inline-flex items-center gap-2 font-mono-tech text-[11px] font-semibold tracking-[0.2em] text-[#cab38b] uppercase">
+              <div className="inline-flex items-center gap-2 font-mono-tech text-[11px] font-semibold tracking-[0.2em] text-[var(--gold)] uppercase">
                 <Crown className="h-3.5 w-3.5" />
                 <span>{t.licensing.exclusiveEyebrow}</span>
               </div>
-              <h3 className="font-display text-2xl font-bold text-white">
+              <h3 className="font-poster text-3xl">
                 {t.licensing.exclusiveTitle}
               </h3>
-              <p className="max-w-2xl text-xs leading-relaxed text-zinc-400">
+              <p className="max-w-2xl text-xs leading-relaxed text-[var(--low)]">
                 {t.licensing.exclusiveDesc}
               </p>
             </div>
 
-            <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5 lg:shrink-0">
               <button
                 type="button"
                 onClick={() => setPreviewKey('exclusive')}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-4 py-3 text-xs font-semibold text-zinc-200 hover:bg-white/10 cursor-pointer"
+                className="btn-night-outline inline-flex items-center gap-1.5 px-4 py-3 text-xs font-semibold cursor-pointer"
               >
                 <FileText className="h-3.5 w-3.5" /> {t.licensing.samplePdf}
               </button>
@@ -239,7 +224,7 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
                   setGlobalLicense('exclusive');
                   onOpenExclusiveContact();
                 }}
-                className="btn-accent rounded-xl px-6 py-3 text-xs font-bold cursor-pointer"
+                className="btn-accent rounded-[var(--radius-control)] px-6 py-3 text-xs font-bold cursor-pointer"
               >
                 {t.licensing.makeOffer}
               </button>

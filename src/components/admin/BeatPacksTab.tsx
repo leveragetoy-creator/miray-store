@@ -143,7 +143,7 @@ export const BeatPacksTab: React.FC<BeatPacksTabProps> = ({ packs, beats, onUpda
   };
 
   const inputClass =
-    'h-9 w-full rounded-xl border border-white/10 bg-[#141418] px-3 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#B9FF38]/40';
+    'h-9 w-full rounded-xl border border-white/10 bg-[var(--bg-elevated)] px-3 text-xs text-white placeholder-zinc-500 outline-none focus:border-[var(--gold)]/40';
 
   return (
     <div className="space-y-6">
@@ -157,11 +157,11 @@ export const BeatPacksTab: React.FC<BeatPacksTabProps> = ({ packs, beats, onUpda
       {/* Create / Edit Pack Form */}
       <form
         onSubmit={handleSubmit}
-        className="rounded-2xl border border-white/10 bg-[#101014] p-5 space-y-4"
+        className="rounded-2xl border border-white/10 bg-[var(--bg-surface)] p-5 space-y-4"
       >
         <div className="flex items-center justify-between">
           <h4 className="font-display text-sm font-bold text-white flex items-center gap-2">
-            <Layers className="h-4 w-4 text-[#B9FF38]" />
+            <Layers className="h-4 w-4 text-[var(--gold)]" />
             {editingId ? 'Edit Beat Pack' : 'Create New Beat Pack'}
           </h4>
           {editingId && (
@@ -201,7 +201,7 @@ export const BeatPacksTab: React.FC<BeatPacksTabProps> = ({ packs, beats, onUpda
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           placeholder="Short pack description..."
-          className="w-full rounded-xl border border-white/10 bg-[#141418] p-3 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#B9FF38]/40"
+          className="w-full rounded-xl border border-white/10 bg-[var(--bg-elevated)] p-3 text-xs text-white placeholder-zinc-500 outline-none focus:border-[var(--gold)]/40"
         />
 
         {/* Allowed Licenses + Prices */}
@@ -223,7 +223,7 @@ export const BeatPacksTab: React.FC<BeatPacksTabProps> = ({ packs, beats, onUpda
                 <div
                   key={t.key}
                   className={`rounded-xl border p-2.5 ${
-                    on ? 'border-[#B9FF38]/35 bg-[#B9FF38]/[0.05]' : 'border-white/10 bg-black/30 opacity-60'
+                    on ? 'border-[var(--gold)]/35 bg-[var(--gold)]/[0.05]' : 'border-white/10 bg-black/30 opacity-60'
                   }`}
                 >
                   <label className="flex items-center gap-1.5 text-[11px] font-bold text-white cursor-pointer mb-1.5">
@@ -231,7 +231,7 @@ export const BeatPacksTab: React.FC<BeatPacksTabProps> = ({ packs, beats, onUpda
                       type="checkbox"
                       checked={on}
                       onChange={() => toggleLicense(t.key)}
-                      className="accent-[#B9FF38]"
+                      className="accent-[var(--gold)]"
                     />
                     {t.label}
                   </label>
@@ -253,7 +253,7 @@ export const BeatPacksTab: React.FC<BeatPacksTabProps> = ({ packs, beats, onUpda
         {/* Beat Picker */}
         <div className="rounded-xl border border-white/10 bg-black/30 p-3 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-mono-tech text-[10px] text-[#B9FF38] uppercase">
+            <span className="font-mono-tech text-[10px] text-[var(--gold)] uppercase">
               Select Beats ({selectedBeatIds.length} chosen)
             </span>
             <div className="relative w-56">
@@ -262,7 +262,7 @@ export const BeatPacksTab: React.FC<BeatPacksTabProps> = ({ packs, beats, onUpda
                 value={beatSearch}
                 onChange={(e) => setBeatSearch(e.target.value)}
                 placeholder="Filter beats..."
-                className="h-8 w-full rounded-lg border border-white/10 bg-[#141418] pl-7 pr-2 text-[11px] text-white outline-none"
+                className="h-8 w-full rounded-lg border border-white/10 bg-[var(--bg-elevated)] pl-7 pr-2 text-[11px] text-white outline-none"
               />
             </div>
           </div>
@@ -274,7 +274,7 @@ export const BeatPacksTab: React.FC<BeatPacksTabProps> = ({ packs, beats, onUpda
                   key={b.id}
                   className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-[11px] cursor-pointer ${
                     checked
-                      ? 'border-[#B9FF38]/40 bg-[#B9FF38]/10 text-white'
+                      ? 'border-[var(--gold)]/40 bg-[var(--gold)]/10 text-white'
                       : 'border-white/[0.06] bg-white/[0.02] text-zinc-300'
                   }`}
                 >
@@ -282,7 +282,7 @@ export const BeatPacksTab: React.FC<BeatPacksTabProps> = ({ packs, beats, onUpda
                     type="checkbox"
                     checked={checked}
                     onChange={() => toggleBeat(b.id)}
-                    className="accent-[#B9FF38]"
+                    className="accent-[var(--gold)]"
                   />
                   <span className="truncate font-semibold">{b.title}</span>
                   <span className="ml-auto font-mono-tech text-[10px] text-zinc-500">{b.bpm}</span>
@@ -298,7 +298,7 @@ export const BeatPacksTab: React.FC<BeatPacksTabProps> = ({ packs, beats, onUpda
               type="checkbox"
               checked={published}
               onChange={(e) => setPublished(e.target.checked)}
-              className="h-4 w-4 accent-[#B9FF38]"
+              className="h-4 w-4 accent-[var(--gold)]"
             />
             Publish pack on storefront (/packs)
           </label>
@@ -316,14 +316,14 @@ export const BeatPacksTab: React.FC<BeatPacksTabProps> = ({ packs, beats, onUpda
       {/* Existing Packs List */}
       <div className="space-y-2.5">
         {packs.length === 0 ? (
-          <p className="rounded-2xl border border-white/10 bg-[#101014] p-6 text-center text-xs text-zinc-400">
+          <p className="rounded-2xl border border-white/10 bg-[var(--bg-surface)] p-6 text-center text-xs text-zinc-400">
             No Beat Packs created yet.
           </p>
         ) : (
           packs.map((pack) => (
             <div
               key={pack.id}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#101014] p-4"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[var(--bg-surface)] p-4"
             >
               <div>
                 <div className="flex items-center gap-2">

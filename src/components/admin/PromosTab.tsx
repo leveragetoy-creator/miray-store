@@ -129,19 +129,19 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, settings, onRe
   };
 
   const inputClass =
-    'w-full rounded-xl border border-white/10 bg-black/45 px-3 py-2 text-xs text-white outline-none focus:border-[#B9FF38]/45';
+    'w-full rounded-xl border border-white/10 bg-black/45 px-3 py-2 text-xs text-white outline-none focus:border-[var(--gold)]/45';
 
   return (
     <div className="space-y-6">
       {/* Bundle Deals Manager */}
       <form
         onSubmit={handleSaveDeal}
-        className="rounded-2xl border border-white/[0.08] bg-[#101014] p-5 space-y-4"
+        className="rounded-2xl border border-white/[0.08] bg-[var(--bg-surface)] p-5 space-y-4"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-display text-base font-bold text-white flex items-center gap-2">
-              <Flame className="h-4 w-4 text-[#B9FF38]" /> Automatic Bundle Deals (Cart Progress Bar)
+              <Flame className="h-4 w-4 text-[var(--gold)]" /> Automatic Bundle Deals (Cart Progress Bar)
             </h3>
             <p className="mt-0.5 text-xs text-zinc-400">
               Disabled by default until enabled here. Anti-stacking ensures bundle deals and promo codes never stack abusively — the single best discount applies automatically.
@@ -153,9 +153,9 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, settings, onRe
               type="checkbox"
               checked={deal.active}
               onChange={(e) => setDeal({ ...deal, active: e.target.checked })}
-              className="accent-[#B9FF38]"
+              className="accent-[var(--gold)]"
             />
-            <span className={deal.active ? 'text-[#B9FF38]' : 'text-zinc-400'}>
+            <span className={deal.active ? 'text-[var(--gold)]' : 'text-zinc-400'}>
               {deal.active ? 'Deal Active' : 'Deal Disabled'}
             </span>
           </label>
@@ -285,7 +285,7 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, settings, onRe
               type="checkbox"
               checked={deal.showBanner !== false}
               onChange={(e) => setDeal({ ...deal, showBanner: e.target.checked })}
-              className="accent-[#B9FF38]"
+              className="accent-[var(--gold)]"
             />
             Show Top Promo Banner
           </label>
@@ -294,7 +294,7 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, settings, onRe
               type="checkbox"
               checked={deal.repeatable !== false}
               onChange={(e) => setDeal({ ...deal, repeatable: e.target.checked })}
-              className="accent-[#B9FF38]"
+              className="accent-[var(--gold)]"
             />
             Repeatable (e.g. 6 beats = 2 free)
           </label>
@@ -303,7 +303,7 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, settings, onRe
               type="checkbox"
               checked={Boolean(deal.stackWithPromo)}
               onChange={(e) => setDeal({ ...deal, stackWithPromo: e.target.checked })}
-              className="accent-[#B9FF38]"
+              className="accent-[var(--gold)]"
             />
             Allow Stacking with Promo Codes
           </label>
@@ -312,7 +312,7 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, settings, onRe
               type="checkbox"
               checked={Boolean(deal.newBuyersOnly)}
               onChange={(e) => setDeal({ ...deal, newBuyersOnly: e.target.checked })}
-              className="accent-[#B9FF38]"
+              className="accent-[var(--gold)]"
             />
             New Buyers Only
           </label>
@@ -335,7 +335,7 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, settings, onRe
                   }
                   className={`rounded-lg border px-2.5 py-1 font-mono-tech text-[10px] font-bold uppercase cursor-pointer ${
                     checked
-                      ? 'border-[#B9FF38]/40 bg-[#B9FF38]/15 text-[#B9FF38]'
+                      ? 'border-[var(--gold)]/40 bg-[var(--gold)]/15 text-[var(--gold)]'
                       : 'border-white/10 bg-black/30 text-zinc-400'
                   }`}
                 >
@@ -366,11 +366,11 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, settings, onRe
       {/* Create Promo Form */}
       <form
         onSubmit={handleCreate}
-        className="rounded-2xl border border-white/[0.08] bg-[#101014] p-5 space-y-4"
+        className="rounded-2xl border border-white/[0.08] bg-[var(--bg-surface)] p-5 space-y-4"
       >
         <div>
           <h3 className="font-display text-base font-bold text-white flex items-center gap-2">
-            <Tag className="h-4 w-4 text-[#B9FF38]" /> Create Discount Promo Code
+            <Tag className="h-4 w-4 text-[var(--gold)]" /> Create Discount Promo Code
           </h3>
           <p className="mt-0.5 text-xs text-zinc-400">
             New promo codes default to <span className="text-zinc-200 font-semibold">Paused</span> unless you enable them explicitly.
@@ -474,7 +474,7 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, settings, onRe
                 type="checkbox"
                 checked={promoActiveOnCreate}
                 onChange={(e) => setPromoActiveOnCreate(e.target.checked)}
-                className="accent-[#B9FF38]"
+                className="accent-[var(--gold)]"
               />
               Activate immediately
             </label>
@@ -493,7 +493,7 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, settings, onRe
                   onClick={() => setPromoAllowedLicenses((prev) => toggleLicenseInList(prev, key))}
                   className={`rounded-lg border px-2.5 py-1 font-mono-tech text-[10px] font-bold uppercase cursor-pointer ${
                     checked
-                      ? 'border-[#B9FF38]/40 bg-[#B9FF38]/15 text-[#B9FF38]'
+                      ? 'border-[var(--gold)]/40 bg-[var(--gold)]/15 text-[var(--gold)]'
                       : 'border-white/10 bg-black/30 text-zinc-400'
                   }`}
                 >
@@ -516,7 +516,7 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, settings, onRe
 
       {/* Active Promo List */}
       {promoCodes.length === 0 ? (
-        <div className="rounded-3xl border border-white/10 bg-[#101014] p-10 text-center">
+        <div className="rounded-3xl border border-white/10 bg-[var(--bg-surface)] p-10 text-center">
           <Tag className="mx-auto h-7 w-7 text-zinc-500" />
           <h4 className="font-display mt-3 text-sm font-bold text-white">No Promo Codes Yet</h4>
           <p className="mt-1 text-xs text-zinc-400">
@@ -535,7 +535,7 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, settings, onRe
             return (
               <div
                 key={promo.id}
-                className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/[0.08] bg-[#101014] p-4"
+                className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/[0.08] bg-[var(--bg-surface)] p-4"
               >
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -551,7 +551,7 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, settings, onRe
                       className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
                         !promo.active || isExpired || isLimitReached
                           ? 'bg-zinc-700/50 text-zinc-400'
-                          : 'bg-[#B9FF38]/15 text-[#B9FF38]'
+                          : 'bg-[var(--gold)]/15 text-[var(--gold)]'
                       }`}
                     >
                       {!promo.active
@@ -584,7 +584,7 @@ export const PromosTab: React.FC<PromosTabProps> = ({ promoCodes, settings, onRe
                   >
                     {copiedId === promo.id ? (
                       <>
-                        <Check className="h-3.5 w-3.5 text-[#B9FF38]" /> Copied
+                        <Check className="h-3.5 w-3.5 text-[var(--gold)]" /> Copied
                       </>
                     ) : (
                       <>

@@ -202,7 +202,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ authProviders }) => {
           aria-modal="true"
           aria-label={mode === 'login' ? t.auth.signInTitle : t.auth.signUpTitle}
           onClick={(e) => e.stopPropagation()}
-          className="relative max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-3xl border border-white/12 bg-[#151111] p-6 pb-safe shadow-2xl"
+          className="pass-login relative max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-3xl border border-white/12 bg-[#151111] p-6 pb-safe shadow-2xl"
         >
           <button
             type="button"
@@ -213,7 +213,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ authProviders }) => {
             <X className="h-4 w-4" />
           </button>
 
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[#84352b] bg-[#2c1614] text-[#cab38b]">
+          <div className="pass-stamp">
             {step === 'otp' ? (
               <ShieldCheck className="h-5 w-5" />
             ) : mode === 'login' ? (
@@ -223,7 +223,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ authProviders }) => {
             )}
           </div>
 
-          <h3 className="font-display mt-4 text-xl font-bold text-white">
+          <h3 className="font-poster mt-4 text-3xl font-semibold text-[#f3e7d5]">
             {step === 'otp'
               ? t.auth.otpTitle
               : mode === 'login'
@@ -245,7 +245,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ authProviders }) => {
           )}
 
           {error && (
-            <div className="mt-4 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+            <div role="alert" className="mt-4 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
               {error}
             </div>
           )}
@@ -321,6 +321,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ authProviders }) => {
                   <input
                     required
                     type="email"
+                    autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder={t.auth.emailPlaceholder}
@@ -335,6 +336,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ authProviders }) => {
                   <input
                     required
                     type="password"
+                    autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                     minLength={6}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}

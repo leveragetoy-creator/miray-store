@@ -86,8 +86,8 @@ export const PromoBanner: React.FC<PromoBannerProps> = ({ dealConfig }) => {
   return (
     <div
       role="region"
-      aria-label="Promotion"
-      className="relative z-40 border-b border-[#84352b] bg-[#10130C] px-9 py-2 text-center"
+      aria-label={lang === 'ru' ? 'Акция' : 'Promotion'}
+      className="house-promo relative z-40 border-b border-[#84352b] px-11 py-3 text-center"
     >
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[11px] sm:text-xs font-semibold text-zinc-100">
         <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#cab38b]" />
@@ -104,7 +104,7 @@ export const PromoBanner: React.FC<PromoBannerProps> = ({ dealConfig }) => {
         type="button"
         onClick={handleDismiss}
         aria-label={t.promoBanner.close}
-        className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/10 hover:text-white cursor-pointer"
+        className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex h-10 w-10 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/10 hover:text-white cursor-pointer"
       >
         <X className="h-3.5 w-3.5" />
       </button>

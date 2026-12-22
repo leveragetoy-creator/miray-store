@@ -183,7 +183,7 @@ export const BulkMetadataTab: React.FC<BulkMetadataTabProps> = ({
   };
 
   const inputClass =
-    'h-9 w-full rounded-xl border border-white/10 bg-[#141418] px-3 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#B9FF38]/40';
+    'h-9 w-full rounded-xl border border-white/10 bg-[var(--bg-elevated)] px-3 text-xs text-white placeholder-zinc-500 outline-none focus:border-[var(--gold)]/40';
 
   return (
     <div className="space-y-6">
@@ -202,14 +202,14 @@ export const BulkMetadataTab: React.FC<BulkMetadataTabProps> = ({
           onClick={handleFindDuplicates}
           className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:border-white/30 hover:text-white cursor-pointer"
         >
-          <Copy className="h-3.5 w-3.5 text-[#B9FF38]" />
+          <Copy className="h-3.5 w-3.5 text-[var(--gold)]" />
           {checkingDups ? 'Scanning...' : 'Scan Duplicates'}
         </button>
       </div>
 
       {/* Duplicate Finder Result */}
       {dupGroups !== null && (
-        <div className="rounded-2xl border border-white/10 bg-[#101014] p-4">
+        <div className="rounded-2xl border border-white/10 bg-[var(--bg-surface)] p-4">
           <div className="flex items-center justify-between mb-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-bold text-white">
               <AlertTriangle className="h-4 w-4 text-amber-400" />
@@ -245,13 +245,13 @@ export const BulkMetadataTab: React.FC<BulkMetadataTabProps> = ({
       )}
 
       {/* Bulk Change Form */}
-      <div className="rounded-2xl border border-white/10 bg-[#101014] p-4 space-y-3">
+      <div className="rounded-2xl border border-white/10 bg-[var(--bg-surface)] p-4 space-y-3">
         <div className="flex items-center justify-between">
-          <span className="inline-flex items-center gap-1.5 font-mono-tech text-[11px] font-bold text-[#B9FF38] uppercase">
+          <span className="inline-flex items-center gap-1.5 font-mono-tech text-[11px] font-bold text-[var(--gold)] uppercase">
             <Sparkles className="h-3.5 w-3.5" />
             Selected Beats: {selectedIds.length}
           </span>
-          {feedback && <span className="text-xs text-[#B9FF38]">{feedback}</span>}
+          {feedback && <span className="text-xs text-[var(--gold)]">{feedback}</span>}
         </div>
 
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
@@ -376,8 +376,8 @@ export const BulkMetadataTab: React.FC<BulkMetadataTabProps> = ({
         </div>
 
         {previewRows.length > 0 && (
-          <div className="mt-3 rounded-xl border border-[#B9FF38]/25 bg-black/40 p-3 max-h-48 overflow-y-auto space-y-1.5 text-xs">
-            <p className="font-mono-tech text-[10px] text-[#B9FF38] uppercase">
+          <div className="mt-3 rounded-xl border border-[var(--gold)]/25 bg-black/40 p-3 max-h-48 overflow-y-auto space-y-1.5 text-xs">
+            <p className="font-mono-tech text-[10px] text-[var(--gold)] uppercase">
               Dry-Run Preview (showing up to 50)
             </p>
             {previewRows.map((row) => (
@@ -385,7 +385,7 @@ export const BulkMetadataTab: React.FC<BulkMetadataTabProps> = ({
                 <span className="font-semibold text-white">{row.title}</span>
                 <span className="font-mono-tech text-[11px] text-zinc-400">
                   {String(row.before.genre)}/{String(row.before.mood)} →{' '}
-                  <span className="text-[#B9FF38]">
+                  <span className="text-[var(--gold)]">
                     {String(row.after.genre)}/{String(row.after.mood)}
                     {row.after.typeBeat ? ` • ${String(row.after.typeBeat)}` : ''}
                   </span>
@@ -397,7 +397,7 @@ export const BulkMetadataTab: React.FC<BulkMetadataTabProps> = ({
       </div>
 
       {/* Filter & Beat Selector Table */}
-      <div className="rounded-2xl border border-white/10 bg-[#101014] p-4 space-y-3">
+      <div className="rounded-2xl border border-white/10 bg-[var(--bg-surface)] p-4 space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex-1 min-w-[200px]">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
@@ -405,14 +405,14 @@ export const BulkMetadataTab: React.FC<BulkMetadataTabProps> = ({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search title, genre, mood, tag, BPM..."
-              className="h-9 w-full rounded-xl border border-white/10 bg-[#141418] pl-8 pr-3 text-xs text-white placeholder-zinc-500 outline-none"
+              className="h-9 w-full rounded-xl border border-white/10 bg-[var(--bg-elevated)] pl-8 pr-3 text-xs text-white placeholder-zinc-500 outline-none"
             />
           </div>
 
           <select
             value={filterMissing}
             onChange={(e) => setFilterMissing(e.target.value as typeof filterMissing)}
-            className="h-9 rounded-xl border border-white/10 bg-[#141418] px-3 text-xs text-zinc-200 outline-none"
+            className="h-9 rounded-xl border border-white/10 bg-[var(--bg-elevated)] px-3 text-xs text-zinc-200 outline-none"
           >
             <option value="all">All Beats ({beats.length})</option>
             <option value="no_typebeat">Missing Type Beat</option>
@@ -438,7 +438,7 @@ export const BulkMetadataTab: React.FC<BulkMetadataTabProps> = ({
               <label
                 key={b.id}
                 className={`flex items-center justify-between gap-3 px-2 py-2 text-xs cursor-pointer transition-colors ${
-                  checked ? 'bg-[#B9FF38]/[0.06]' : 'hover:bg-white/[0.03]'
+                  checked ? 'bg-[var(--gold)]/[0.06]' : 'hover:bg-white/[0.03]'
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -446,7 +446,7 @@ export const BulkMetadataTab: React.FC<BulkMetadataTabProps> = ({
                     type="checkbox"
                     checked={checked}
                     onChange={() => toggleId(b.id)}
-                    className="h-4 w-4 accent-[#B9FF38]"
+                    className="h-4 w-4 accent-[var(--gold)]"
                   />
                   <span className="font-semibold text-white truncate">{b.title}</span>
                   <span className="font-mono-tech text-[10px] text-zinc-400">
@@ -461,7 +461,7 @@ export const BulkMetadataTab: React.FC<BulkMetadataTabProps> = ({
                     {b.mood}
                   </span>
                   {b.typeBeat && (
-                    <span className="rounded bg-[#B9FF38]/12 px-1.5 py-0.5 text-[10px] text-[#B9FF38]">
+                    <span className="rounded bg-[var(--gold)]/12 px-1.5 py-0.5 text-[10px] text-[var(--gold)]">
                       {b.typeBeat}
                     </span>
                   )}
@@ -477,16 +477,16 @@ export const BulkMetadataTab: React.FC<BulkMetadataTabProps> = ({
 
       {/* Change History */}
       {history.length > 0 && (
-        <div className="rounded-2xl border border-white/10 bg-[#101014] p-4">
+        <div className="rounded-2xl border border-white/10 bg-[var(--bg-surface)] p-4">
           <div className="mb-3 flex items-center gap-2">
-            <History className="h-4 w-4 text-[#B9FF38]" />
+            <History className="h-4 w-4 text-[var(--gold)]" />
             <h4 className="font-display text-sm font-bold text-white">Recent Bulk Changes</h4>
           </div>
           <div className="space-y-1.5 max-h-44 overflow-y-auto text-xs">
             {history.map((h) => (
               <div key={h.id} className="flex flex-wrap justify-between gap-2 border-b border-white/[0.05] pb-1.5">
                 <span className="text-zinc-200">
-                  <strong className="text-[#B9FF38]">{h.beatCount} beats</strong> — {h.summary}
+                  <strong className="text-[var(--gold)]">{h.beatCount} beats</strong> — {h.summary}
                 </span>
                 <span className="font-mono-tech text-[10px] text-zinc-500">
                   {new Date(h.createdAt).toLocaleString()}

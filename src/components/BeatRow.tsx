@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Check, Download, Heart, ListPlus, Pause, Play, Share2, ShoppingBag, Zap } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
@@ -9,11 +9,11 @@ import type { Beat } from '../types/store';
 import { formatDuration } from '../utils/audioPeaks';
 import { formatMoney } from '../utils/cartDeals';
 import { getDisplayBeatTags } from '../utils/taxonomy';
+import { localizeMood } from '../utils/licenseI18n';
 import { WaveformCanvas } from './WaveformCanvas';
 
-interface BeatRowProps {
+export interface BeatItemProps {
   beat: Beat;
-  index: number;
   queue: Beat[];
   onSelectTag: (tag: string) => void;
   onOpenLicenseModal: (beat: Beat) => void;
@@ -22,7 +22,10 @@ interface BeatRowProps {
   onLikesChanged?: (beatId: string, likesCount: number) => void;
 }
 
-export const BeatRow: React.FC<BeatRowProps> = ({
+export const BeatRow = (props: BeatItemProps & { index: number }) => <BeatItem {...props} />;
+
+// The list and the sleeve grid share one set of transport and licensing controls.
+export const BeatItem = ({
   beat,
   index,
   queue,
@@ -31,7 +34,8 @@ export const BeatRow: React.FC<BeatRowProps> = ({
   onOpenBeatPage,
   onOpenFreeDemo,
   onLikesChanged,
-}) => {
+}: BeatItemProps & { index?: number }) => {
+  const asCard = index === undefined;
   const { isFavorite, toggleFavorite } = useAuth();
   const { currentBeat, isPlaying, currentTime, duration, playBeat, playFromDrop, addToQueue, seekTo } =
     usePlayer();
@@ -50,296 +54,116 @@ export const BeatRow: React.FC<BeatRowProps> = ({
   const dropTime = getBeatDropTime(beat);
   const displayTags = getDisplayBeatTags(beat);
 
-  const handleShare = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    const url = `${window.location.origin}/beats/${beat.slug || beat.id}`;
-    navigator.clipboard?.writeText(url).catch(() => {});
-    setCopied(true);
-    showToast(t.catalog.shareCopied, 'success');
-    setTimeout(() => setCopied(false), 1800);
+  const favoriteLabel = liked ? t.catalog.removeFromFavorites : t.catalog.addToFavorites;
+  const path = `/beats/${beat.slug || beat.id}`;
+  const playLabel = isThisPlaying ? t.player.pause : t.player.play;
+  const PlayIcon = isThisPlaying ? Pause : Play;
+  const amount = displayPrice.isExclusive ? null : displayPrice.price;
+  const price = isSold ? t.catalog.sold : amount === null ? t.catalog.makeOfferShort : formatMoney(amount);
+  const showLicense = !isSold && amount !== null && (cartEntry || displayPrice.licenseKey !== 'mp3');
+
+  const handleShare = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.origin + path);
+      setCopied(true);
+      showToast(t.catalog.shareCopied, 'success');
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      showToast(lang === 'ru' ? 'Не удалось скопировать ссылку' : 'Could not copy the link', 'error');
+    }
   };
 
-  const handleFavorite = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    const wasLiked = liked;
-    await toggleFavorite(beat.id, (cnt) => onLikesChanged?.(beat.id, cnt));
+  const handleFavorite = async () => {
+    await toggleFavorite(beat.id, (count) => onLikesChanged?.(beat.id, count));
     showToast(
-      wasLiked ? t.catalog.removedFromFavorites : t.catalog.addedToFavorites,
-      wasLiked ? 'info' : 'success'
+      liked ? t.catalog.removedFromFavorites : t.catalog.addedToFavorites,
+      liked ? 'info' : 'success'
     );
   };
 
+  const seek = (ratio: number) => {
+    if (isCurrent) seekTo(ratio);
+    else playBeat(beat, queue, ratio);
+  };
+
   return (
-    <div
-      onClick={() => playBeat(beat, queue)}
-      className={`miray-track-row rounded-2xl group grid grid-cols-[auto_1fr_auto] md:grid-cols-[36px_minmax(195px,1.4fr)_minmax(160px,1.7fr)_72px_80px_56px_220px] items-center gap-2.5 sm:gap-3.5 px-2 sm:px-3 py-3 transition-colors cursor-pointer ${
-        isCurrent ? 'is-current' : ''
-      }`}
-    >
-      {/* Play Button (desktop left column) + Cover on mobile */}
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
+    <article
+      className={`group mr-record ${asCard ? 'mr-sleeve' : 'miray-track-row'} ${isCurrent ? 'is-current' : ''}`}
+      aria-label={beat.title}
+      onClick={(event) => {
+        if (!asCard && !(event.target as Element).closest('a,button,[role="slider"],input')) {
           playBeat(beat, queue);
-        }}
-        aria-label={`${isThisPlaying ? (lang === 'ru' ? 'Пауза' : 'Pause') : (lang === 'ru' ? 'Слушать' : 'Play')} ${beat.title}`}
-        className={`hidden md:inline-flex h-10 w-9 items-center justify-center transition-colors cursor-pointer ${
-          isCurrent ? 'text-[#f35b4f]' : 'text-[#e9dfcf] hover:text-[#f35b4f]'
-        }`}
-      >
-        {isThisPlaying ? (
-          <Pause className="h-[18px] w-[18px] fill-current" />
-        ) : (
-          <Play className="h-[18px] w-[18px] fill-current translate-x-0.5" />
-        )}
-      </button>
-
-      {/* Mobile cover+play button */}
-      <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-[3px] border border-white/10 bg-[#181413] md:hidden">
-        <img
-          src={beat.coverUrl}
-          alt={beat.title}
-          loading="lazy"
-          decoding="async"
-          className="h-full w-full object-cover brightness-75"
-        />
-        <span
-          className={`absolute inset-0 flex items-center justify-center ${
-            isCurrent ? 'text-[#f35b4f]' : 'text-[#f2eade]'
-          }`}
-        >
-          {isThisPlaying ? (
-            <Pause className="h-4 w-4 fill-current drop-shadow" />
-          ) : (
-            <Play className="h-4 w-4 fill-current translate-x-0.5 drop-shadow" />
+        }
+      }}
+    >
+      <div className="mr-record-body">
+        {!asCard && <span className="mr-index" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>}
+        <button type="button" className="mr-cover" aria-label={`${playLabel} ${beat.title}`}
+          onClick={() => playBeat(beat, queue)}>
+          <img src={beat.coverUrl} loading="lazy" decoding="async" alt="" />
+          <span className="mr-play" key={playLabel}><PlayIcon size={17} fill="currentColor" /></span>
+          {asCard && beat.featured && !isSold && (
+            <span className="mr-stamp">{lang === 'ru' ? 'Выбор MIRAY' : 'Featured'}</span>
           )}
-        </span>
-        <span className="sr-only">
-          {lang === 'ru' ? `Трек ${index + 1}` : `Track ${index + 1}`}
-        </span>
-      </div>
-
-      {/* Cover (desktop) + Title & Meta */}
-      <div className="flex min-w-0 items-center gap-3.5">
-        <div className="relative hidden md:block h-13 w-13 shrink-0 overflow-hidden rounded-[3px] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)] bg-[#181413]">
-          <img
-            src={beat.coverUrl}
-            alt={beat.title}
-            loading="lazy"
-            decoding="async"
-            className="h-full w-full object-cover"
-          />
-          {isThisPlaying && (
-            <div className="absolute inset-0 flex items-center justify-center bg-black/50">
-              <div className="flex items-end gap-[2px] h-3.5">
-                <span className="eq-bar-1 w-[2.5px] h-full rounded-full bg-[#e44337]" />
-                <span className="eq-bar-2 w-[2.5px] h-full rounded-full bg-[#cab38b]" />
-                <span className="eq-bar-3 w-[2.5px] h-full rounded-full bg-[#e44337]" />
-              </div>
-            </div>
-          )}
-        </div>
-
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <a
-              href={`/beats/${beat.slug || beat.id}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (onOpenBeatPage) {
-                  e.preventDefault();
-                  onOpenBeatPage(beat);
-                }
-              }}
-              className={`truncate text-[15px] sm:text-[16px] font-bold tracking-[0.02em] transition-colors ${
-                isCurrent ? 'text-[#f35b4f]' : 'text-[#f2eade] hover:text-[#f35b4f]'
-              }`}
-            >
-              {beat.title}
-            </a>
-            {isSold && (
-              <span className="rounded-[3px] bg-[#af201f]/25 border border-[#e44337]/40 px-1.5 py-0.5 text-[10px] font-bold text-[#ffb5ad] uppercase">
-                {t.catalog.sold}
-              </span>
-            )}
-            {beat.hasFreeDemo && !isSold && (
-              <span className="hidden sm:inline-block rounded-[3px] border border-[#cab38b]/35 bg-[#cab38b]/10 px-1.5 py-0.5 font-mono-tech text-[9px] font-bold text-[#cab38b] uppercase">
-                DEMO
-              </span>
-            )}
-          </div>
-
-          <div className="mt-1 flex flex-wrap items-center gap-1.5">
-            <span className="text-[12px] text-[#afa79d] hidden md:inline">{beat.genre}</span>
-            <span className="text-[12px] text-[#afa79d] md:hidden font-mono-tech tracking-[-0.02em]">
-              {beat.bpm} BPM · {beat.musicalKey}
-            </span>
+        </button>
+        <div className="mr-info">
+          <a className="mr-title" href={path} onClick={(event) => {
+            if (onOpenBeatPage && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+              event.preventDefault();
+              onOpenBeatPage(beat);
+            }
+          }}>{beat.title}</a>
+          {asCard && <p>{[beat.genre, localizeMood(beat.mood, lang)].filter(Boolean).join(' · ')}</p>}
+          <div className="mr-tags">
             {displayTags.slice(0, 2).map((tag) => (
-              <button
-                key={tag}
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelectTag(tag);
-                }}
-                className="hidden lg:inline-block rounded-[3px] border border-[#312b29] bg-[#161211] px-1.5 py-0.5 text-[10px] text-[#afa79d] transition-colors hover:border-[#cab38b]/50 hover:text-[#f2eade] cursor-pointer"
-              >
-                #{tag}
-              </button>
+              <button type="button" key={tag} onClick={() => onSelectTag(tag)}>#{tag}</button>
             ))}
             {dropTime !== null && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  playFromDrop(beat, queue);
-                }}
-                title={`${t.v3.skipToDrop} (${formatDuration(dropTime)})`}
-                className="inline-flex items-center gap-0.5 rounded-[3px] border border-[#6e3a32] bg-[#271311] px-1.5 py-0.5 font-mono-tech text-[10px] font-bold text-[#cab38b] hover:border-[#e44337] hover:text-[#fff7e9] cursor-pointer"
-              >
-                <Zap className="h-2.5 w-2.5 text-[#e44337]" />
-                <span>{t.v3.dropMarker}</span>
+              <button type="button" className="mr-drop" onClick={() => playFromDrop(beat, queue)}
+                title={`${t.v3.skipToDrop} (${formatDuration(dropTime)})`} aria-label={t.v3.skipToDrop}>
+                <Zap size={12} />{t.v3.dropMarker}
               </button>
             )}
           </div>
         </div>
-      </div>
-
-      {/* Inline Interactive Waveform */}
-      <div className="hidden md:block px-1">
-        <WaveformCanvas
-          peaks={beat.waveform}
-          progress={progress}
-          isActive={isCurrent}
-          height={36}
-          barWidth={2}
-          barGap={2}
-          dropTime={dropTime}
-          markers={beat.markers}
-          duration={isCurrent && duration > 0 ? duration : beat.duration}
-          onSeek={(ratio) => {
-            if (isCurrent) {
-              seekTo(ratio);
-            } else {
-              playBeat(beat, queue, ratio);
-            }
-          }}
-        />
-      </div>
-
-      {/* BPM */}
-      <div className="hidden md:block font-mono-tech text-[13px] text-[#d9cfc5] text-center whitespace-nowrap">
-        {beat.bpm} <span className="text-[11px] text-[#a79c94]">BPM</span>
-      </div>
-
-      {/* Key */}
-      <div className="hidden md:block font-mono-tech text-[13px] text-[#d9cfc5] text-center whitespace-nowrap">
-        {beat.musicalKey}
-      </div>
-
-      {/* Duration */}
-      <div className="hidden md:block font-mono-tech text-[13px] text-[#afa79d] text-center whitespace-nowrap">
-        {formatDuration(beat.duration)}
-      </div>
-
-      {/* Actions */}
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="flex items-center justify-end gap-1 sm:gap-1.5"
-      >
-        <button
-          type="button"
-          onClick={() => {
+        {!asCard && (
+          <div className="mr-wave">
+            <WaveformCanvas peaks={beat.waveform} progress={progress} isActive={isCurrent}
+              height={38} barWidth={2} barGap={2} dropTime={dropTime} markers={beat.markers}
+              duration={isCurrent && duration > 0 ? duration : beat.duration} onSeek={seek} />
+          </div>
+        )}
+        <div className="mr-spec">
+          <span>{beat.bpm > 0 ? beat.bpm + ' BPM' : '—'}</span><span>{beat.musicalKey || '—'}</span><span>{beat.duration > 0 ? formatDuration(beat.duration) : '—'}</span>
+        </div>
+        <div className="mr-actions">
+          <button type="button" onClick={handleFavorite} title={favoriteLabel} aria-label={favoriteLabel} aria-pressed={liked}>
+            <Heart size={17} fill={liked ? 'currentColor' : 'none'} />
+            {asCard && Boolean(beat.likesCount) && <span>{beat.likesCount}</span>}
+          </button>
+          <button type="button" title={t.v3.addToQueue} aria-label={t.v3.addToQueue} onClick={() => {
             addToQueue(beat);
             showToast(`${t.v3.addedToQueueToast}: ${beat.title}`, 'info');
-          }}
-          title={t.v3.addToQueue}
-          aria-label={t.v3.addToQueue}
-          className="hidden xl:inline-flex h-9 w-9 items-center justify-center rounded-[4px] text-[#a99f99] transition-colors hover:bg-white/[0.05] hover:text-[#f2eade] cursor-pointer"
-        >
-          <ListPlus className="h-4 w-4" />
-        </button>
-
-        {beat.hasFreeDemo && !isSold && onOpenFreeDemo && (
-          <button
-            type="button"
-            onClick={() => onOpenFreeDemo(beat)}
-            title={t.catalog.freeDemo}
-            aria-label={t.catalog.freeDemo}
-            className="hidden sm:inline-flex h-9 w-9 items-center justify-center rounded-[4px] text-[#a99f99] transition-colors hover:bg-white/[0.05] hover:text-[#cab38b] cursor-pointer"
-          >
-            <Download className="h-4 w-4" />
+          }}><ListPlus size={18} /></button>
+          {beat.hasFreeDemo && !isSold && onOpenFreeDemo && (
+            <button type="button" onClick={() => onOpenFreeDemo(beat)}
+              title={t.catalog.freeDemo} aria-label={t.catalog.freeDemo}><Download size={17} /></button>
+          )}
+          <button type="button" onClick={handleShare} title={t.beatPage.share} aria-label={t.beatPage.share}>
+            {copied ? <Check size={17} /> : <Share2 size={16} />}
           </button>
-        )}
-
-        <button
-          type="button"
-          onClick={handleFavorite}
-          title={liked ? t.catalog.removeFromFavorites : t.catalog.addToFavorites}
-          aria-label={liked ? t.catalog.removeFromFavorites : t.catalog.addToFavorites}
-          aria-pressed={liked}
-          className={`inline-flex h-9 w-9 items-center justify-center rounded-[4px] transition-colors cursor-pointer ${
-            liked ? 'text-[#ef5145]' : 'text-[#a99f99] hover:text-[#ef5145]'
-          }`}
-        >
-          <Heart className={`h-[18px] w-[18px] ${liked ? 'fill-[#ef5145]' : ''}`} />
-        </button>
-
-        <button
-          type="button"
-          onClick={handleShare}
-          title={t.beatPage.share}
-          aria-label={t.beatPage.share}
-          className="hidden sm:inline-flex h-9 w-9 items-center justify-center rounded-[4px] text-[#a99f99] transition-colors hover:bg-white/[0.05] hover:text-[#f2eade] cursor-pointer"
-        >
-          {copied ? (
-            <Check className="h-4 w-4 text-[#cab38b]" />
-          ) : (
-            <Share2 className="h-3.5 w-3.5" />
-          )}
-        </button>
-
-        <button
-          type="button"
-          disabled={isSold}
-          onClick={() => onOpenLicenseModal(beat)}
-          className={`inline-flex h-10 items-center gap-1.5 sm:gap-2 rounded-[4px] px-2.5 sm:px-3.5 text-[13px] sm:text-[14px] font-semibold transition-all whitespace-nowrap ${
-            isSold
-              ? 'cursor-not-allowed border border-[#312b29] bg-[#161211] text-[#7a7169]'
-              : cartEntry
-              ? 'border border-[#e44337] bg-[#461c19] text-[#ffece7] hover:bg-[#b42621] cursor-pointer'
-              : 'btn-night-price cursor-pointer'
-          }`}
-        >
-          {isSold ? (
-            t.catalog.sold
-          ) : cartEntry ? (
-            <>
-              <Check className="h-3.5 w-3.5 text-[#ff7768]" />
-              <span>{formatMoney(displayPrice.price ?? 29.99)}</span>
-              <span className="hidden sm:inline font-mono-tech text-[10px] uppercase text-[#cab38b]">
-                {cartEntry.licenseKey}
-              </span>
-            </>
-          ) : displayPrice.isExclusive ? (
-            <>
-              <ShoppingBag className="h-4 w-4 text-[#ff7768]" />
-              <span>{t.catalog.makeOfferShort}</span>
-            </>
-          ) : (
-            <>
-              <ShoppingBag className="h-4 w-4 text-[#ff7768]" />
-              <span>{formatMoney(displayPrice.price ?? 29.99)}</span>
-              {displayPrice.licenseKey !== 'mp3' && (
-                <span className="hidden sm:inline rounded bg-black/30 px-1 py-0.5 font-mono-tech text-[9px] uppercase text-[#cab38b]">
-                  {displayPrice.licenseKey}
-                </span>
-              )}
-            </>
-          )}
+        </div>
+        <button type="button" className="mr-price" disabled={isSold} data-in-cart={Boolean(cartEntry)}
+          aria-label={`${cartEntry ? t.catalog.inCart : t.catalog.colLicense} · ${beat.title} · ${price}`}
+          onClick={() => onOpenLicenseModal(beat)}>
+          {!isSold && (cartEntry ? <Check size={17} /> : <ShoppingBag size={16} />)}
+          <span>
+            {!isSold && <span className="sr-only">{cartEntry ? t.catalog.inCart : t.catalog.colLicense} </span>}
+            {price}
+            {showLicense && <small>{displayPrice.licenseKey}</small>}
+          </span>
         </button>
       </div>
-    </div>
+    </article>
   );
 };

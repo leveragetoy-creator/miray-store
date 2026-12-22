@@ -1,29 +1,22 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright-core';
+import { isolateStore, serveLocalStore, localBrowser, blockExternalRequests } from './test-local-store.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
-const SCRATCH_DIR = path.join(
-  'C:\\Users\\Стас\\.gemini\\antigravity\\brain\\cfce0f41-dfdf-4933-81d2-47af23f4dfcf\\scratch',
-  `qa-exchange-${Date.now()}`
-);
-fs.mkdirSync(SCRATCH_DIR, { recursive: true });
-process.env.DATA_ROOT = SCRATCH_DIR;
-process.env.SITE_URL = 'http://127.0.0.1:3062';
+const SCRATCH_DIR = isolateStore('miray-exchange-');
+const OUT_DIR = process.env.VERIFY_SCREENSHOT_DIR || SCRATCH_DIR;
+fs.mkdirSync(OUT_DIR, { recursive: true });
 process.env.ADMIN_PASSWORD = 'test-exchange-admin';
 process.env.TELEGRAM_ORDERS_BOT_TOKEN = '123456:TEST_BOT_TOKEN';
 process.env.TELEGRAM_OWNER_ID = '777001';
 process.env.TELEGRAM_OWNER_CHAT_ID = '777001';
 process.env.TELEGRAM_WEBHOOK_SECRET = 'super_secret_webhook_token_123';
-// Ensure NO real Supabase connection is touched
-process.env.SUPABASE_URL = '';
-process.env.SUPABASE_SERVICE_ROLE_KEY = '';
-
+const { app } = await import('../server/index.js');
 const { initStorage, mutateStore, readStore, savePrivateObject } = await import('../server/storage.js');
 const {
   computeFinanceOverview,
@@ -124,7 +117,7 @@ setOrderEngineAdapters({
     return { deliveryMode: 'email', accepted: true, messageId: `msg-${sentEmails.length}` };
   },
   telegramNotifier: (eventType, order, extra) =>
-    notifyOwnerTelegram(eventType, order, extra || {}, 'http://127.0.0.1:3062'),
+    notifyOwnerTelegram(eventType, order, extra || {}, process.env.SITE_URL),
 });
 
 setTelegramTransport(async (method, body) => {
@@ -863,8 +856,8 @@ await test('Skill Verifiers: check_catalog.py and check_orders.py pass with 0 er
   const catPath = path.join(SCRATCH_DIR, 'anon_catalog.json');
   fs.writeFileSync(catPath, JSON.stringify(catalogSnapshot, null, 2), 'utf8');
   const catOut = execFileSync(
-    'python',
-    [path.join(ROOT_DIR, '.agents/skills/beat-catalog-pipeline/scripts/check_catalog.py'), catPath],
+    process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'),
+    ['-X', 'utf8', path.join(ROOT_DIR, '.agents/skills/beat-catalog-pipeline/scripts/check_catalog.py'), catPath],
     { encoding: 'utf8' }
   );
   assert.match(catOut, /ошибок — 0/);
@@ -918,8 +911,8 @@ await test('Skill Verifiers: check_catalog.py and check_orders.py pass with 0 er
   const ordPath = path.join(SCRATCH_DIR, 'anon_orders.json');
   fs.writeFileSync(ordPath, JSON.stringify(orderSnapshot, null, 2), 'utf8');
   const ordOut = execFileSync(
-    'python',
-    [path.join(ROOT_DIR, '.agents/skills/miray-digital-delivery/scripts/check_orders.py'), ordPath],
+    process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'),
+    ['-X', 'utf8', path.join(ROOT_DIR, '.agents/skills/miray-digital-delivery/scripts/check_orders.py'), ordPath],
     { encoding: 'utf8' }
   );
   assert.match(ordOut, /ошибок — 0/);
@@ -928,37 +921,8 @@ await test('Skill Verifiers: check_catalog.py and check_orders.py pass with 0 er
 
 // 9. Real Playwright Mobile (390x844) & Desktop Checkout + Order Status Page + Receipt Upload + Owner Approval
 await test('Playwright Mobile (390x844) Checkout -> Order Page -> Upload Receipt -> Owner Confirm -> Unlocked Downloads', async () => {
-  const PORT = 3062;
-  const BASE = `http://127.0.0.1:${PORT}`;
-  const serverProc = spawn('node', ['server/index.js'], {
-    cwd: ROOT_DIR,
-    env: {
-      ...process.env,
-      PORT: String(PORT),
-      DATA_ROOT: SCRATCH_DIR,
-      SITE_URL: BASE,
-      ADMIN_PASSWORD: 'test-exchange-admin',
-      SUPABASE_URL: '',
-      SUPABASE_SERVICE_ROLE_KEY: '',
-    },
-    stdio: 'pipe',
-  });
-
-  // Wait for /api/health
-  for (let i = 0; i < 40; i++) {
-    try {
-      const r = await fetch(`${BASE}/api/health`);
-      if (r.ok) break;
-    } catch {}
-    await new Promise((r) => setTimeout(r, 250));
-  }
-
-  const chromePath = [
-    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-  ].find((p) => fs.existsSync(p));
-
-  const browser = await chromium.launch({ executablePath: chromePath, headless: true });
+  const browser = await localBrowser();
+  const { server, base: BASE } = await serveLocalStore(app);
   const consoleErrors = [];
   const receiptFilePath = path.join(SCRATCH_DIR, 'test-receipt.png');
   fs.writeFileSync(receiptFilePath, createSamplePngWithTextChunk('pw-receipt'));
@@ -972,11 +936,7 @@ await test('Playwright Mobile (390x844) Checkout -> Order Page -> Upload Receipt
         if (!txt.includes('net::ERR_FAILED')) consoleErrors.push(txt);
       }
     });
-    await page.route('**/*', (route) => {
-      const url = route.request().url();
-      if (url.startsWith(BASE) || url.startsWith('data:') || url.startsWith('blob:')) return route.continue();
-      return route.abort();
-    });
+    await blockExternalRequests(page, BASE);
 
     await page.goto(`${BASE}/beats/chrome-void`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('[data-testid="beat-detail-add-to-cart"]', { timeout: 10000 });
@@ -1004,7 +964,7 @@ await test('Playwright Mobile (390x844) Checkout -> Order Page -> Upload Receipt
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
     assert.equal(overflow, false, 'Zero horizontal overflow on mobile order page');
     await page.screenshot({
-      path: 'C:\\Users\\Стас\\.gemini\\antigravity\\brain\\cfce0f41-dfdf-4933-81d2-47af23f4dfcf\\exchange_order_mobile_390x844.png',
+      path: path.join(OUT_DIR, 'exchange_order_mobile_390x844.png'),
     });
 
     // Click "Я оплатил" / "I Paid", upload receipt PNG, submit
@@ -1074,7 +1034,7 @@ await test('Playwright Mobile (390x844) Checkout -> Order Page -> Upload Receipt
     return `Mobile 390x844 full E2E (${orderCode}) -> receipt -> owner confirm -> HTTP 200 MP3 + %PDF passed`;
   } finally {
     await browser.close();
-    serverProc.kill();
+    server.close();
   }
 });
 

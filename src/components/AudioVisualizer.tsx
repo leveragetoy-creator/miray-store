@@ -1,6 +1,8 @@
 import React, { useEffect, useRef } from 'react';
 import type { VisualizerMode } from '../context/PlayerContext';
 
+const EMPTY_PEAKS: number[] = [];
+
 interface AudioVisualizerProps {
   analyser: AnalyserNode | null;
   isPlaying: boolean;
@@ -20,7 +22,7 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
   analyser,
   isPlaying,
   mode,
-  fallbackPeaks = [],
+  fallbackPeaks = EMPTY_PEAKS,
   progress = 0,
   height = 88,
   className = '',
@@ -28,29 +30,39 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const smoothedRef = useRef<Float32Array>(new Float32Array(64));
 
+  const progressRef = useRef(progress);
+  const redrawRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    progressRef.current = progress;
+    if (mode === 'waveform') redrawRef.current?.();
+  }, [progress, mode]);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const reduced = () => motion.matches || document.documentElement.dataset.motion === 'off';
+    let prefersReduced = reduced();
+    const palette = getComputedStyle(canvas);
+    const gold = palette.getPropertyValue('--gold').trim() || '#cab38b';
+    const red = palette.getPropertyValue('--red').trim() || '#e44337';
 
     let rafId = 0;
     let hidden = typeof document !== 'undefined' ? document.hidden : false;
     const freqData = analyser ? new Uint8Array(analyser.frequencyBinCount) : null;
     const timeData = analyser ? new Uint8Array(analyser.fftSize) : null;
 
-    const onVisibility = () => {
-      hidden = document.hidden;
-      if (!hidden && !rafId) {
-        rafId = requestAnimationFrame(render);
-      }
+    const requestFrame = () => {
+      if (!hidden && !rafId) rafId = requestAnimationFrame(render);
     };
-    document.addEventListener('visibilitychange', onVisibility);
+    const syncMotion = () => {
+      hidden = document.hidden;
+      prefersReduced = reduced();
+      requestFrame();
+    };
 
     const drawStaticOrFrame = (t: number) => {
       const rect = canvas.getBoundingClientRect();
@@ -90,7 +102,10 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
       // Graceful fallback when CORS blocks live Web Audio or paused
       if (!hasLiveSignal) {
         for (let i = 0; i < bars.length; i++) {
-          if (isPlaying && !prefersReduced) {
+          if (prefersReduced) {
+            const sample = Math.floor(i * fallbackPeaks.length / bars.length);
+            bars[i] = fallbackPeaks[sample] ?? .2;
+          } else if (isPlaying) {
             const peakIdx = fallbackPeaks.length
               ? Math.floor((i / bars.length) * fallbackPeaks.length)
               : 0;
@@ -118,7 +133,7 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
 
         ctx.shadowColor = 'rgba(228, 67, 55,0.55)';
         ctx.shadowBlur = 10 + bassEnergy * 14;
-        ctx.strokeStyle = '#e44337';
+        ctx.strokeStyle = gold;
         ctx.lineWidth = 2.2;
         ctx.beginPath();
         for (let x = 0; x <= cw; x += 6) {
@@ -133,7 +148,7 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
       } else if (mode === 'circular') {
         const cx = cw / 2;
         const cy = ch / 2;
-        const baseR = Math.min(cw, ch) * 0.26 + bassEnergy * 7;
+        const baseR = Math.min(cw, ch) * (0.18 + bassEnergy * .03);
 
         ctx.shadowColor = 'rgba(228, 67, 55,0.45)';
         ctx.shadowBlur = 12 + bassEnergy * 16;
@@ -147,12 +162,12 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
         for (let i = 0; i < segs; i++) {
           const angle = (i / segs) * Math.PI * 2 - Math.PI / 2;
           const val = bars[Math.floor((i / segs) * bars.length)] || 0;
-          const len = 4 + val * Math.min(cw, ch) * 0.22;
+          const len = 3 + val * Math.min(cw, ch) * 0.15;
           const x1 = cx + Math.cos(angle) * (baseR + 3);
           const y1 = cy + Math.sin(angle) * (baseR + 3);
           const x2 = cx + Math.cos(angle) * (baseR + 3 + len);
           const y2 = cy + Math.sin(angle) * (baseR + 3 + len);
-          ctx.strokeStyle = i % 3 === 0 ? '#e44337' : 'rgba(255,255,255,0.65)';
+          ctx.strokeStyle = i % 3 === 0 ? red : gold;
           ctx.lineWidth = 2.2;
           ctx.lineCap = 'round';
           ctx.beginPath();
@@ -165,7 +180,7 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
           analyser.getByteTimeDomainData(timeData);
           ctx.shadowColor = 'rgba(228, 67, 55,0.45)';
           ctx.shadowBlur = 10;
-          ctx.strokeStyle = '#e44337';
+          ctx.strokeStyle = gold;
           ctx.lineWidth = 2;
           ctx.beginPath();
           const slice = cw / timeData.length;
@@ -188,8 +203,8 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
             const peak = fallbackPeaks[pIdx] ?? 0.35;
             const boost = isPlaying ? 1 + (bars[i % bars.length] || 0) * 0.28 : 1;
             const bh = Math.max(4, Math.min(ch - 6, peak * ch * 0.82 * boost));
-            const played = i / count <= progress;
-            ctx.fillStyle = played ? '#e44337' : 'rgba(255,255,255,0.22)';
+            const played = i / count <= progressRef.current;
+            ctx.fillStyle = played ? red : 'rgba(202,179,139,.55)';
             ctx.beginPath();
             ctx.roundRect(i * step, (ch - bh) / 2, barW, bh, 2);
             ctx.fill();
@@ -210,7 +225,7 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
           const x = i * step + 1;
           const y = ch - bh - 2;
           const grad = ctx.createLinearGradient(0, y, 0, ch);
-          grad.addColorStop(0, '#e44337');
+          grad.addColorStop(0, gold);
           grad.addColorStop(1, 'rgba(228, 67, 55,0.22)');
           ctx.fillStyle = grad;
           ctx.beginPath();
@@ -227,7 +242,7 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
         rafId = 0;
         return;
       }
-      drawStaticOrFrame(t);
+      drawStaticOrFrame(prefersReduced ? 0 : t);
       if (isPlaying && !prefersReduced) {
         rafId = requestAnimationFrame(render);
       } else {
@@ -241,13 +256,23 @@ export const AudioVisualizer: React.FC<AudioVisualizerProps> = ({
       }
     };
 
-    rafId = requestAnimationFrame(render);
+    const resize = new ResizeObserver(requestFrame);
+    resize.observe(canvas);
+    redrawRef.current = requestFrame;
+    motion.addEventListener('change', syncMotion);
+    window.addEventListener('miray:motion', syncMotion);
+    document.addEventListener('visibilitychange', syncMotion);
+    requestFrame();
 
     return () => {
-      document.removeEventListener('visibilitychange', onVisibility);
+      redrawRef.current = null;
+      resize.disconnect();
+      motion.removeEventListener('change', syncMotion);
+      window.removeEventListener('miray:motion', syncMotion);
+      document.removeEventListener('visibilitychange', syncMotion);
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [analyser, isPlaying, mode, fallbackPeaks, progress]);
+  }, [analyser, isPlaying, mode, fallbackPeaks, height]);
 
   return (
     <canvas

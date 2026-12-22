@@ -1,21 +1,12 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
-  GripVertical,
   Heart,
   ListMusic,
-  Pause,
-  Play,
-  Repeat,
-  Repeat1,
   Share2,
   ShoppingBag,
-  Shuffle,
-  SkipBack,
-  SkipForward,
   Timer,
-  X,
   Zap,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -30,6 +21,8 @@ import { AudioVisualizer } from './AudioVisualizer';
 import { ModalPortal } from './ModalPortal';
 import { WaveformCanvas } from './WaveformCanvas';
 
+import { DeckQueue, DeckTransport, RecordSleeve } from './StickyPlayer';
+
 interface MobileFullPlayerProps {
   onOpenLicenseModal: (beat: Beat) => void;
   onLikesChanged?: (beatId: string, likesCount: number) => void;
@@ -41,16 +34,13 @@ export const MobileFullPlayer: React.FC<MobileFullPlayerProps> = ({
 }) => {
   const { isFavorite, toggleFavorite } = useAuth();
   const { getDisplayPrice } = useCart();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const { showToast } = useToast();
   const {
     currentBeat,
-    queue,
     isPlaying,
     currentTime,
     duration,
-    isShuffle,
-    repeatMode,
     fullscreenOpen,
     visualizerMode,
     analyserNode,
@@ -59,22 +49,24 @@ export const MobileFullPlayer: React.FC<MobileFullPlayerProps> = ({
     toggleQuickPreview,
     setVisualizerMode,
     setFullscreenOpen,
-    playBeat,
     playFromDrop,
-    togglePlay,
     seekTo,
     next,
     prev,
-    toggleShuffle,
-    cycleRepeatMode,
-    removeFromQueue,
-    reorderQueue,
   } = usePlayer();
 
   const [showQueue, setShowQueue] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [dragIdx, setDragIdx] = useState<number | null>(null);
   const gestureRef = useRef<{ x: number; y: number } | null>(null);
+
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!fullscreenOpen) return;
+    const previous = document.activeElement;
+    closeRef.current?.focus();
+    return () => { if (previous instanceof HTMLElement) previous.focus({ preventScroll: true }); };
+  }, [fullscreenOpen]);
 
   if (!fullscreenOpen || !currentBeat) return null;
 
@@ -130,351 +122,85 @@ export const MobileFullPlayer: React.FC<MobileFullPlayerProps> = ({
     { id: 'minimal', label: t.player.vizMinimal },
   ];
 
+  const close = () => setFullscreenOpen(false);
   return (
-    <ModalPortal isOpen={fullscreenOpen} onClose={() => setFullscreenOpen(false)} zIndexClass="z-[85]">
-      <div className="relative flex h-[100dvh] w-full flex-col overflow-hidden bg-[#0b0a0a]">
-        {/* Dynamic Blurred Cover Ambient Background */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 overflow-hidden"
-        >
-          <img
-            key={currentBeat.id}
-            src={currentBeat.coverUrl}
-            alt=""
-            className="h-full w-full scale-125 object-cover opacity-28 blur-3xl transition-opacity duration-500"
-          />
-          <div className="absolute inset-0 bg-gradient-to-b from-[#070709]/75 via-[#070709]/85 to-[#070709]" />
-        </div>
-
-        {/* Content */}
-        <div className="relative z-10 flex flex-1 flex-col overflow-y-auto px-5 pt-4 pb-safe">
-          {/* Top Header */}
-          <div className="mx-auto flex w-full max-w-lg items-center justify-between pb-3 shrink-0">
-            <button
-              type="button"
-              onClick={() => setFullscreenOpen(false)}
-              aria-label={t.player.collapse}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-white/12 bg-black/40 text-zinc-200 backdrop-blur-md cursor-pointer"
-            >
-              <ChevronDown className="h-5 w-5" />
-            </button>
-
-            <div className="text-center">
-              <div className="mx-auto mb-1 h-1 w-9 rounded-full bg-white/25" />
-              <span className="font-mono-tech text-[10px] tracking-[0.2em] text-[#cab38b] uppercase">
-                {t.player.nowPlaying}
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setShowQueue((v) => !v)}
-              aria-label={t.player.queue}
-              className={`inline-flex h-11 w-11 items-center justify-center rounded-2xl border backdrop-blur-md transition-colors cursor-pointer ${
-                showQueue
-                  ? 'border-[#84352b] bg-[#2c1614] text-[#cab38b]'
-                  : 'border-white/12 bg-black/40 text-zinc-200'
-              }`}
-            >
-              <ListMusic className="h-5 w-5" />
-            </button>
+    <ModalPortal isOpen={fullscreenOpen} onClose={close} zIndexClass="z-[85]">
+      <section role="dialog" aria-modal="true" aria-label={t.player.nowPlaying} className="miray-deck deck-full"
+        onKeyDown={e => {
+          if (e.key === ' ' && (e.target as HTMLElement).tagName === 'BUTTON') e.stopPropagation();
+          if (e.key !== 'Tab') return;
+          const nodes = e.currentTarget.querySelectorAll<HTMLElement>('button:enabled, [tabindex="0"]');
+          const first = nodes[0], last = nodes[nodes.length - 1];
+          if (e.shiftKey && e.target === first) { e.preventDefault(); last.focus(); }
+          if (!e.shiftKey && e.target === last) { e.preventDefault(); first.focus(); }
+        }}>
+        <div className="deck-inner">
+          <div className="deck-head deck-line">
+            <button type="button" className="deck-icon" onClick={close} ref={closeRef} aria-label={t.player.collapse}><ChevronDown /></button>
+            <div><b>MIRAY</b><span>{t.player.nowPlaying}</span></div>
+            <button type="button" className="deck-icon" onClick={() => setShowQueue(v => !v)} aria-label={t.player.queue}
+              aria-pressed={showQueue}><ListMusic /></button>
           </div>
-
-          {showQueue ? (
-            <div className="mx-auto flex-1 w-full max-w-lg overflow-y-auto space-y-2 pb-6">
-              <div className="flex items-center justify-between mb-2">
-                <h3 className="font-display text-sm font-bold text-white uppercase tracking-wider">
-                  {t.player.queue} ({queue.length})
-                </h3>
-                <span className="text-[11px] text-zinc-400">{t.player.dragHint}</span>
+          {showQueue ? <DeckQueue onSelect={() => setShowQueue(false)} /> : (
+            <div className="deck-stage">
+              <div className="deck-art" onTouchStart={handleSwipeStart} onTouchEnd={handleSwipeEnd}>
+                <RecordSleeve beat={currentBeat} playing={isPlaying} />
               </div>
-
-              {queue.length === 0 ? (
-                <p className="py-10 text-center text-xs text-zinc-500">{t.player.emptyQueue}</p>
-              ) : (
-                queue.map((beat, idx) => {
-                  const active = beat.id === currentBeat.id;
-                  return (
-                    <div
-                      key={beat.id}
-                      draggable
-                      onDragStart={() => setDragIdx(idx)}
-                      onDragOver={(e) => e.preventDefault()}
-                      onDrop={() => {
-                        if (dragIdx !== null && dragIdx !== idx) {
-                          reorderQueue(dragIdx, idx);
-                        }
-                        setDragIdx(null);
-                      }}
-                      className={`flex items-center gap-2.5 rounded-2xl border p-2.5 transition-all ${
-                        active
-                          ? 'border-[#84352b] bg-[#2c1614]'
-                          : 'border-white/10 bg-[#151111]/90'
-                      }`}
-                    >
-                      <span className="cursor-grab text-zinc-500 px-1" aria-hidden="true">
-                        <GripVertical className="h-4 w-4" />
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          playBeat(beat, queue);
-                          setShowQueue(false);
-                        }}
-                        className="flex flex-1 items-center gap-3 min-w-0 text-left cursor-pointer"
-                      >
-                        <img
-                          src={beat.coverUrl}
-                          alt={beat.title}
-                          className="h-11 w-11 rounded-xl object-cover shrink-0"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <p
-                            className={`truncate text-sm font-bold ${
-                              active ? 'text-[#cab38b]' : 'text-white'
-                            }`}
-                          >
-                            {beat.title}
-                          </p>
-                          <p className="font-mono-tech text-[11px] text-zinc-400">
-                            {beat.bpm} BPM • {beat.musicalKey}
-                          </p>
-                        </div>
-                      </button>
-                      {!active && (
-                        <button
-                          type="button"
-                          onClick={() => removeFromQueue(beat.id)}
-                          aria-label={t.player.removeFromQueue}
-                          className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-zinc-500 hover:bg-white/10 hover:text-white cursor-pointer"
-                        >
-                          <X className="h-4 w-4" />
-                        </button>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          ) : (
-            <div className="mx-auto flex flex-1 w-full max-w-md flex-col justify-between pb-6">
-              {/* Swipeable Artwork + Visualizer Mode */}
-              <div
-                onTouchStart={handleSwipeStart}
-                onTouchEnd={handleSwipeEnd}
-                className="space-y-3"
-              >
-                <div className="mx-auto w-full max-w-[270px] sm:max-w-[300px] aspect-square overflow-hidden rounded-3xl border border-white/15 bg-zinc-900 shadow-2xl transition-all duration-300">
-                  <img
-                    key={currentBeat.id}
-                    src={currentBeat.coverUrl}
-                    alt={currentBeat.title}
-                    className="h-full w-full object-cover animate-[fadeIn_240ms_ease-out]"
-                  />
+              <div className="deck-console">
+                <div className="deck-line">
+                  <div className="deck-info">
+                    <h2 title={currentBeat.title}>{currentBeat.title}</h2>
+                    <small>{currentBeat.genre} · {currentBeat.bpm} BPM · {currentBeat.musicalKey}</small>
+                  </div>
+                  <button type="button" className="deck-icon deck-like" onClick={handleFavorite} aria-pressed={liked}
+                    aria-label={liked ? t.catalog.removeFromFavorites : t.catalog.addToFavorites}>
+                    <Heart fill={liked ? 'currentColor' : 'none'} />
+                  </button>
+                  <button type="button" className="deck-icon" onClick={handleShare} aria-label={t.player.copyLink}>
+                    {copied ? <Check /> : <Share2 />}
+                  </button>
                 </div>
 
-                {/* Audio-Reactive Visualizer + Mode Switcher */}
-                <div className="rounded-2xl border border-white/10 bg-black/45 p-2.5 backdrop-blur-md">
-                  <AudioVisualizer
-                    analyser={analyserNode}
-                    isPlaying={isPlaying}
-                    mode={visualizerMode}
-                    fallbackPeaks={currentBeat.waveform}
-                    progress={progress}
-                    height={62}
-                  />
-                  <div className="mt-2 flex items-center justify-center gap-1">
-                    {vizModes.map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => setVisualizerMode(m.id)}
-                        className={`rounded-lg px-2 py-1 font-mono-tech text-[10px] font-semibold transition-all cursor-pointer ${
-                          visualizerMode === m.id
-                            ? 'bg-[#b82721] text-[#fff7e9]'
-                            : 'text-zinc-400 hover:bg-white/10 hover:text-white'
-                        }`}
-                      >
-                        {m.label}
-                      </button>
+                <div className="deck-scope">
+                  <AudioVisualizer analyser={analyserNode} isPlaying={isPlaying} mode={visualizerMode}
+                    fallbackPeaks={currentBeat.waveform} progress={progress} height={56} />
+                  <div className="deck-modes">
+                    {vizModes.map(m => (
+                      <button type="button" key={m.id} onClick={() => setVisualizerMode(m.id)}
+                        aria-pressed={visualizerMode === m.id}>{m.label}</button>
                     ))}
                   </div>
                 </div>
-              </div>
-
-              {/* Track Info + Heart/Share */}
-              <div className="mt-4 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <h2 className="font-display truncate text-xl sm:text-2xl font-bold text-white">
-                    {currentBeat.title}
-                  </h2>
-                  <p className="mt-0.5 font-mono-tech text-xs text-zinc-300">
-                    {currentBeat.genre} • {currentBeat.bpm} BPM • {currentBeat.musicalKey}
-                  </p>
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                    {dropTime !== null && (
-                      <button
-                        type="button"
-                        onClick={() => playFromDrop(currentBeat)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#84352b] bg-[#2c1614] px-2.5 py-1 font-mono-tech text-[10px] font-bold text-[#cab38b] cursor-pointer"
-                      >
-                        <Zap className="h-3 w-3" />
-                        <span>
-                          {t.v3.skipToDrop} ({formatDuration(dropTime)})
-                        </span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => toggleQuickPreview(30)}
-                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-mono-tech text-[10px] font-bold cursor-pointer ${
-                        quickPreviewActive
-                          ? 'border-[#84352b] bg-[#b82721] text-[#fff7e9]'
-                          : 'border-white/15 bg-white/[0.06] text-zinc-200'
-                      }`}
-                    >
-                      <Timer className="h-3 w-3" />
-                      <span>
-                        {quickPreviewActive
-                          ? `${t.v3.quickPreviewActive}: ${quickPreviewRemaining}s`
-                          : t.v3.quickPreview}
-                      </span>
-                    </button>
+                <div>
+                  <WaveformCanvas peaks={currentBeat.waveform} progress={progress} isActive height={42}
+                    barWidth={2} barGap={2} dropTime={dropTime} markers={currentBeat.markers}
+                    duration={duration || currentBeat.duration} onSeek={seekTo} />
+                  <div className="deck-line">
+                    <time>{formatDuration(currentTime)}</time>
+                    <time>{formatDuration(duration || currentBeat.duration)}</time>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleFavorite}
-                    aria-label={liked ? t.catalog.removeFromFavorites : t.catalog.addToFavorites}
-                    aria-pressed={liked}
-                    className={`inline-flex h-11 w-11 items-center justify-center rounded-2xl border cursor-pointer ${
-                      liked
-                        ? 'border-rose-500/45 bg-rose-500/15 text-rose-400'
-                        : 'border-white/12 bg-black/40 text-zinc-200'
-                    }`}
-                  >
-                    <Heart className={`h-5 w-5 ${liked ? 'fill-rose-400' : ''}`} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleShare}
-                    aria-label={t.player.copyLink}
-                    className="inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-white/12 bg-black/40 text-zinc-200 cursor-pointer"
-                  >
-                    {copied ? <Check className="h-5 w-5 text-[#cab38b]" /> : <Share2 className="h-5 w-5" />}
+                <DeckTransport />
+                <div className="deck-cues">
+                  {!!dropTime && <button className="deck-chip" onClick={() => playFromDrop(currentBeat)}>
+                    <Zap size={14} />{t.v3.skipToDrop} ({formatDuration(dropTime)})
+                  </button>}
+                  <button className="deck-chip" onClick={() => toggleQuickPreview(30)} aria-pressed={quickPreviewActive}>
+                    <Timer size={14} />
+                    {quickPreviewActive ? t.v3.quickPreviewActive + ' · ' + quickPreviewRemaining + (lang === 'ru' ? ' с' : 's') : t.v3.quickPreview}
                   </button>
                 </div>
-              </div>
-
-              {/* Interactive Scrubbing Waveform */}
-              <div className="mt-4">
-                <WaveformCanvas
-                  peaks={currentBeat.waveform}
-                  progress={progress}
-                  isActive={true}
-                  height={40}
-                  barWidth={3}
-                  barGap={2}
-                  onSeek={seekTo}
-                />
-                <div className="mt-1 flex justify-between font-mono-tech text-[11px] text-zinc-400">
-                  <span>{formatDuration(currentTime)}</span>
-                  <span>{formatDuration(duration || currentBeat.duration)}</span>
-                </div>
-              </div>
-
-              {/* Transport */}
-              <div className="mt-3 flex items-center justify-between px-2">
-                <button
-                  type="button"
-                  onClick={toggleShuffle}
-                  aria-label={t.player.shuffle}
-                  aria-pressed={isShuffle}
-                  className={`inline-flex h-11 w-11 items-center justify-center rounded-xl cursor-pointer ${
-                    isShuffle ? 'text-[#cab38b]' : 'text-zinc-400'
-                  }`}
-                >
-                  <Shuffle className="h-5 w-5" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={prev}
-                  aria-label={t.player.prev}
-                  className="inline-flex h-12 w-12 items-center justify-center rounded-2xl text-white cursor-pointer"
-                >
-                  <SkipBack className="h-6 w-6" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={togglePlay}
-                  aria-label={isPlaying ? t.player.pause : t.player.play}
-                  className="flex h-16 w-16 items-center justify-center rounded-full bg-[#b82721] text-[#fff7e9] shadow-xl cursor-pointer"
-                >
-                  {isPlaying ? (
-                    <Pause className="h-7 w-7 fill-current" />
-                  ) : (
-                    <Play className="h-7 w-7 fill-current translate-x-0.5" />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={next}
-                  aria-label={t.player.next}
-                  className="inline-flex h-12 w-12 items-center justify-center rounded-2xl text-white cursor-pointer"
-                >
-                  <SkipForward className="h-6 w-6" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={cycleRepeatMode}
-                  aria-label={
-                    repeatMode === 'one'
-                      ? t.player.repeatOne
-                      : repeatMode === 'all'
-                      ? t.player.repeatAll
-                      : t.player.repeatOff
-                  }
-                  className={`inline-flex h-11 w-11 items-center justify-center rounded-xl cursor-pointer ${
-                    repeatMode !== 'off' ? 'text-[#cab38b]' : 'text-zinc-400'
-                  }`}
-                >
-                  {repeatMode === 'one' ? (
-                    <Repeat1 className="h-5 w-5" />
-                  ) : (
-                    <Repeat className="h-5 w-5" />
-                  )}
+                <button type="button" className="deck-buy" disabled={currentBeat.status === 'sold'}
+                  onClick={() => { close(); onOpenLicenseModal(currentBeat); }}>
+                  <ShoppingBag size={18} />
+                  {currentBeat.status === 'sold' ? t.catalog.sold : displayPrice.isExclusive
+                    ? t.licensing.makeOffer : `${t.beatPage.buyLicense} — ${formatMoney(displayPrice.price ?? 29.99)}`}
                 </button>
               </div>
-
-              {/* Buy Button */}
-              <button
-                type="button"
-                disabled={currentBeat.status === 'sold'}
-                onClick={() => {
-                  setFullscreenOpen(false);
-                  onOpenLicenseModal(currentBeat);
-                }}
-                className="btn-accent mt-5 inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl text-sm font-bold disabled:opacity-40 cursor-pointer"
-              >
-                <ShoppingBag className="h-4 w-4" />
-                <span>
-                  {currentBeat.status === 'sold'
-                    ? t.catalog.sold
-                    : displayPrice.isExclusive
-                    ? `${t.licensing.makeOffer}`
-                    : `${t.beatPage.buyLicense} — ${formatMoney(displayPrice.price ?? 29.99)}`}
-                </span>
-              </button>
             </div>
           )}
         </div>
-      </div>
+      </section>
     </ModalPortal>
   );
 };
