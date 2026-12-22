@@ -51,10 +51,10 @@ function fmtCents(cents: number | null | undefined, currency = 'USD'): string {
 const STATE_LABELS: Record<string, { label: string; cls: string }> = {
   awaiting_link: { label: 'Ожидает ссылку', cls: 'bg-amber-500/20 text-amber-200 border-amber-500/40' },
   awaiting_payment: { label: 'Ожидает оплаты', cls: 'bg-white/10 text-zinc-200 border-white/20' },
-  under_review: { label: 'На проверке', cls: 'bg-sky-500/20 text-sky-200 border-sky-400/40' },
+  under_review: { label: 'На проверке', cls: 'bg-[var(--gold)]/20 text-[var(--gold)] border-[var(--gold)]/40' },
   needs_info: { label: 'Нужны сведения', cls: 'bg-amber-500/20 text-amber-200 border-amber-400/40' },
   on_hold: { label: 'Холд', cls: 'bg-orange-500/20 text-orange-200 border-orange-400/40' },
-  paid: { label: 'Оплачен', cls: 'bg-[#B9FF38]/20 text-[#B9FF38] border-[#B9FF38]/40' },
+  paid: { label: 'Оплачен', cls: 'bg-[var(--gold)]/20 text-[var(--gold)] border-[var(--gold)]/40' },
   conflict: { label: 'Конфликт / разбор', cls: 'bg-rose-500/20 text-rose-200 border-rose-500/40' },
   rejected: { label: 'Отклонён', cls: 'bg-rose-500/15 text-rose-300 border-rose-500/30' },
   cancelled: { label: 'Отменён', cls: 'bg-zinc-700/40 text-zinc-400 border-zinc-600/40' },
@@ -345,11 +345,11 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
     <div className="space-y-5">
       {/* Financial Accounting Overview */}
       {finance && (
-        <div className="rounded-3xl border border-white/10 bg-[#101013] p-5 space-y-4">
+        <div className="rounded-3xl border border-white/10 bg-[var(--bg-surface)] p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
-                <Wallet className="h-4 w-4 text-[#B9FF38]" />
+                <Wallet className="h-4 w-4 text-[var(--gold)]" />
                 Финансы: оплаты до комиссии и фактические выводы обменника
               </h3>
               <p className="mt-0.5 text-[11px] text-zinc-400">{finance.note}</p>
@@ -357,7 +357,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
             <button
               type="button"
               onClick={() => setShowPayoutForm((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#B9FF38]/40 bg-[#B9FF38]/10 px-3 py-2 text-xs font-bold text-[#B9FF38] hover:bg-[#B9FF38]/20 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--gold)]/40 bg-[var(--gold)]/10 px-3 py-2 text-xs font-bold text-[var(--gold)] hover:bg-[var(--gold)]/20 cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" /> Записать вывод обменника
             </button>
@@ -366,7 +366,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
           <div className="grid grid-cols-2 lg:grid-cols-6 gap-2.5">
             {[
               { label: 'Сумма заказов', val: fmtCents(finance.totalOrdersGrossCents, finance.currency), cls: 'text-white' },
-              { label: 'Оплачено до комиссии', val: fmtCents(finance.confirmedGrossCents, finance.currency), cls: 'text-[#B9FF38]' },
+              { label: 'Оплачено до комиссии', val: fmtCents(finance.confirmedGrossCents, finance.currency), cls: 'text-[var(--gold)]' },
               {
                 label: 'Прогноз к получению',
                 val: finance.estimatedNetCents !== null ? fmtCents(finance.estimatedNetCents, finance.currency) : 'Не задан',
@@ -374,7 +374,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
               },
               { label: 'Фактически получено', val: fmtCents(finance.actualReceivedNetCents, finance.currency), cls: 'text-emerald-300' },
               { label: 'Удержано обменником', val: fmtCents(finance.actualWithheldCents, finance.currency), cls: 'text-amber-300' },
-              { label: 'Ожидает вывода (Gross)', val: fmtCents(finance.pendingPayoutGrossCents, finance.currency), cls: 'text-sky-300' },
+              { label: 'Ожидает вывода (Gross)', val: fmtCents(finance.pendingPayoutGrossCents, finance.currency), cls: 'text-[var(--gold)]' },
             ].map((c, idx) => (
               <div key={idx} className="rounded-2xl border border-white/8 bg-black/40 p-3">
                 <p className="text-[10px] text-zinc-400">{c.label}</p>
@@ -392,7 +392,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
                 <select
                   value={payoutSource}
                   onChange={(e) => setPayoutSource(e.target.value)}
-                  className="rounded-xl border border-white/10 bg-[#101013] px-3 py-2 text-xs text-white"
+                  className="rounded-xl border border-white/10 bg-[var(--bg-surface)] px-3 py-2 text-xs text-white"
                 >
                   <option value="stripe">Stripe</option>
                   <option value="paypal">PayPal</option>
@@ -402,7 +402,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
                   value={payoutRef}
                   onChange={(e) => setPayoutRef(e.target.value)}
                   placeholder="Номер вывода обменника"
-                  className="rounded-xl border border-white/10 bg-[#101013] px-3 py-2 text-xs text-white"
+                  className="rounded-xl border border-white/10 bg-[var(--bg-surface)] px-3 py-2 text-xs text-white"
                 />
                 <input
                   required
@@ -412,13 +412,13 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
                   value={payoutNetUsd}
                   onChange={(e) => setPayoutNetUsd(e.target.value)}
                   placeholder="Получено фактически (напр. 42.40)"
-                  className="rounded-xl border border-white/10 bg-[#101013] px-3 py-2 text-xs text-white font-mono-tech"
+                  className="rounded-xl border border-white/10 bg-[var(--bg-surface)] px-3 py-2 text-xs text-white font-mono-tech"
                 />
                 <input
                   value={payoutNote}
                   onChange={(e) => setPayoutNote(e.target.value)}
                   placeholder="Комментарий (опционально)"
-                  className="rounded-xl border border-white/10 bg-[#101013] px-3 py-2 text-xs text-white"
+                  className="rounded-xl border border-white/10 bg-[var(--bg-surface)] px-3 py-2 text-xs text-white"
                 />
               </div>
 
@@ -439,7 +439,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
                           }
                           className={`rounded-lg border px-2.5 py-1 text-[11px] font-mono-tech cursor-pointer ${
                             active
-                              ? 'border-[#B9FF38] bg-[#B9FF38]/15 text-[#B9FF38]'
+                              ? 'border-[var(--gold)] bg-[var(--gold)]/15 text-[var(--gold)]'
                               : 'border-white/10 bg-white/5 text-zinc-300'
                           }`}
                         >
@@ -492,14 +492,14 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
       )}
 
       {/* Search & Filters */}
-      <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-white/10 bg-[#101013] p-3.5">
+      <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-white/10 bg-[var(--bg-surface)] p-3.5">
         <div className="relative flex-1 min-w-[200px]">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Поиск по MR-1042, email, артисту, ID транзакции, биту..."
-            className="w-full rounded-xl border border-white/10 bg-black/50 pl-9 pr-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#B9FF38]/50"
+            className="w-full rounded-xl border border-white/10 bg-black/50 pl-9 pr-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-[var(--gold)]/50"
           />
         </div>
         <select
@@ -539,11 +539,11 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
 
       {/* Orders List */}
       {loading && orders.length === 0 ? (
-        <div className="rounded-3xl border border-white/10 bg-[#101013] p-10 text-center text-xs text-zinc-400">
+        <div className="rounded-3xl border border-white/10 bg-[var(--bg-surface)] p-10 text-center text-xs text-zinc-400">
           Загрузка заказов...
         </div>
       ) : orders.length === 0 ? (
-        <div className="rounded-3xl border border-white/10 bg-[#101013] p-12 text-center">
+        <div className="rounded-3xl border border-white/10 bg-[var(--bg-surface)] p-12 text-center">
           <ShoppingBag className="mx-auto h-8 w-8 text-zinc-500" />
           <h3 className="font-display mt-3 text-base font-bold text-white">Заказов пока нет</h3>
           <p className="mt-1 text-xs text-zinc-400">Новые заказы, заявки на ссылки и чеки появятся здесь.</p>
@@ -572,7 +572,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
             return (
               <div
                 key={order.id}
-                className="rounded-2xl border border-white/10 bg-[#101013] p-4 sm:p-5 space-y-3"
+                className="rounded-2xl border border-white/10 bg-[var(--bg-surface)] p-4 sm:p-5 space-y-3"
               >
                 {/* Header */}
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -608,7 +608,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <span className="font-mono-tech text-base font-extrabold text-[#B9FF38]">
+                    <span className="font-mono-tech text-base font-extrabold text-[var(--gold)]">
                       {fmtCents(order.totalCents, order.currency)}
                     </span>
                     <button
@@ -637,7 +637,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
                   <div
                     className={`rounded-xl border px-3 py-2 text-xs ${
                       feedback[order.id].ok
-                        ? 'border-[#B9FF38]/35 bg-[#B9FF38]/10 text-[#D9FF8C]'
+                        ? 'border-[var(--gold)]/35 bg-[var(--gold)]/10 text-[var(--focus-gold)]'
                         : 'border-rose-500/40 bg-rose-500/10 text-rose-200'
                     }`}
                   >
@@ -655,7 +655,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
                         onClick={() => handleCopyExchanger(order)}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-bold text-white hover:bg-white/15 cursor-pointer"
                       >
-                        {copiedId === order.id ? <Check className="h-3.5 w-3.5 text-[#B9FF38]" /> : <Copy className="h-3.5 w-3.5" />}
+                        {copiedId === order.id ? <Check className="h-3.5 w-3.5 text-[var(--gold)]" /> : <Copy className="h-3.5 w-3.5" />}
                         Данные для обменника
                       </button>
 
@@ -664,7 +664,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
                           key={r.id}
                           type="button"
                           onClick={() => handleOpenReceipt(order, r.id)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/35 bg-sky-500/10 px-3 py-2 text-xs font-bold text-sky-200 hover:bg-sky-500/20 cursor-pointer"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--gold)]/35 bg-[var(--gold)]/10 px-3 py-2 text-xs font-bold text-[var(--gold)] hover:bg-[var(--gold)]/20 cursor-pointer"
                         >
                           <Eye className="h-3.5 w-3.5" /> Посмотреть чек #{idx + 1}
                         </button>
@@ -685,7 +685,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
                           type="button"
                           disabled={busyId === order.id}
                           onClick={() => handleTransition(order, 'resume')}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-[#B9FF38]/35 bg-[#B9FF38]/10 px-3 py-2 text-xs font-bold text-[#B9FF38] cursor-pointer"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--gold)]/35 bg-[var(--gold)]/10 px-3 py-2 text-xs font-bold text-[var(--gold)] cursor-pointer"
                         >
                           <PlayCircle className="h-3.5 w-3.5" /> Возобновить проверку
                         </button>
@@ -726,7 +726,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
                             type="button"
                             disabled={busyId === order.id}
                             onClick={() => handleRetryDelivery(order)}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-[#B9FF38]/40 bg-[#B9FF38]/10 px-3 py-2 text-xs font-bold text-[#B9FF38] cursor-pointer"
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--gold)]/40 bg-[var(--gold)]/10 px-3 py-2 text-xs font-bold text-[var(--gold)] cursor-pointer"
                           >
                             <RefreshCw className="h-3.5 w-3.5" /> Повторить выдачу
                           </button>
@@ -767,7 +767,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
                         <p>Время перевода: <strong>{sub.paidAt || '—'}</strong> {sub.timezone ? `(${sub.timezone})` : ''}</p>
                         <p>Email отправителя: <span className="font-mono-tech">{sub.payerEmail || order.email}</span></p>
                         {sub.payerName && <p>Имя отправителя: {sub.payerName}</p>}
-                        {sub.claimedTxId && <p>ID со слов покупателя: <code className="text-[#B9FF38]">{sub.claimedTxId}</code></p>}
+                        {sub.claimedTxId && <p>ID со слов покупателя: <code className="text-[var(--gold)]">{sub.claimedTxId}</code></p>}
                         {sub.comment && <p>Комментарий: {sub.comment}</p>}
                       </div>
                     )}
@@ -812,8 +812,8 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
 
                     {/* Manual Verification & Final Confirm ("Подтвердить и выдать") */}
                     {['under_review', 'awaiting_payment', 'needs_info'].includes(order.paymentState) && (
-                      <div className="rounded-xl border border-[#B9FF38]/30 bg-[#B9FF38]/[0.05] p-4 space-y-3">
-                        <p className="text-xs font-bold text-[#B9FF38] flex items-center gap-1.5">
+                      <div className="rounded-xl border border-[var(--gold)]/30 bg-[var(--gold)]/[0.05] p-4 space-y-3">
+                        <p className="text-xs font-bold text-[var(--gold)] flex items-center gap-1.5">
                           <CheckCircle2 className="h-4 w-4" /> Сверка и подтверждение оплаты владельцем
                         </p>
                         <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
@@ -896,7 +896,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
                     {job && (
                       <div className="rounded-xl border border-white/8 bg-black/40 p-3 text-[11px] text-zinc-300 space-y-1">
                         <p className="font-bold text-white">
-                          Задание выдачи: <span className="font-mono-tech text-[#B9FF38]">{job.status}</span> · Письмо:{' '}
+                          Задание выдачи: <span className="font-mono-tech text-[var(--gold)]">{job.status}</span> · Письмо:{' '}
                           <span className="font-mono-tech">{job.emailStatus}</span> (попыток: {job.attempts})
                         </p>
                         {job.lastError && <p className="text-rose-300">Ошибка: {job.lastError}</p>}
@@ -945,11 +945,11 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
       {receiptPreview && (
         <div
           onClick={closeReceiptPreview}
-          className="fixed inset-0 z-[200] flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+          className="studio-modal fixed inset-0 z-[200] flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[90dvh] max-w-3xl overflow-auto rounded-3xl border border-white/15 bg-[#0D0D12] p-4 space-y-3"
+            className="max-h-[90dvh] max-w-3xl overflow-auto rounded-3xl border border-white/15 bg-[var(--bg)] p-4 space-y-3"
           >
             <div className="flex items-center justify-between gap-3">
               <p className="text-xs font-bold text-white">{receiptPreview.title}</p>

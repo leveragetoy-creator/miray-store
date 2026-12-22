@@ -98,7 +98,7 @@ const RU_INSTRUMENT_MAP: Record<string, string> = {
   'vocal sample': 'Вокальный сэмпл',
 };
 
-function translatePhrase(raw: string | undefined, lang: 'en' | 'ru'): string {
+export function translatePhrase(raw: string | undefined, lang: 'en' | 'ru'): string {
   const s = String(raw || '').trim();
   if (!s || lang === 'en') return s;
   if (RU_TEXT_MAP[s]) return RU_TEXT_MAP[s];

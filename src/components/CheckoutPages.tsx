@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import '../orders.css';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -94,33 +95,33 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ mode, onNavigate }) 
 
   if (mode === 'sandbox') {
     return (
-      <div className="mx-auto max-w-xl px-4 py-12 sm:py-16">
-        <div className="rounded-3xl border border-amber-400/35 bg-[#151111] p-6 sm:p-8 shadow-2xl space-y-5">
-          <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/35 bg-amber-500/10 px-3 py-1 font-mono-tech text-[10px] font-bold uppercase text-amber-300">
+      <div className="order-page mx-auto max-w-xl px-4 py-12 sm:py-16">
+        <div className="order-paper space-y-5">
+          <div className="order-stamp">
             <CreditCard className="h-3.5 w-3.5" />
             <span>{t.checkout.sandboxBanner}</span>
           </div>
 
           {loading ? (
-            <p className="text-xs text-zinc-400">{t.account.loading}</p>
+            <p className="text-xs text-[var(--low)]">{t.account.loading}</p>
           ) : order ? (
             <>
               <div>
-                <h1 className="font-display text-2xl font-bold text-white">
+                <h1 className="font-poster text-3xl">
                   {t.checkout.orderCodeLabel} #{order.orderCode}
                 </h1>
-                <p className="mt-1 font-mono-tech text-lg font-bold text-[#cab38b]">
+                <p className="order-price mt-2">
                   {formatMoney(order.total)}
                 </p>
               </div>
 
-              <div className="space-y-1.5 rounded-2xl border border-white/10 bg-black/40 p-4 text-xs">
+              <div className="order-track space-y-2 text-sm">
                 {order.items.map((it, idx) => (
-                  <div key={idx} className="flex justify-between text-zinc-300">
+                  <div key={idx} className="flex justify-between text-[var(--order-ink)]">
                     <span>
                       {it.beatTitle} ({it.licenseName})
                     </span>
-                    <span className="font-mono-tech text-white">
+                    <span className="font-mono-tech text-[var(--fg)]">
                       {it.isFreeBogo ? 'FREE' : formatMoney(it.price)}
                     </span>
                   </div>
@@ -128,7 +129,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ mode, onNavigate }) 
               </div>
 
               {error && (
-                <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                <div className="order-warning" role="alert">
                   {error}
                 </div>
               )}
@@ -138,7 +139,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ mode, onNavigate }) 
                   type="button"
                   disabled={simulating}
                   onClick={() => handleSandboxOutcome('paid')}
-                  className="btn-accent h-12 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
+                  className="btn-accent h-12 rounded-[var(--radius-control)] text-xs font-bold cursor-pointer disabled:opacity-50"
                 >
                   {t.checkout.simulatePaid}
                 </button>
@@ -146,7 +147,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ mode, onNavigate }) 
                   type="button"
                   disabled={simulating}
                   onClick={() => handleSandboxOutcome('failed')}
-                  className="h-11 rounded-xl border border-rose-500/40 bg-rose-500/10 text-xs font-semibold text-rose-200 hover:bg-rose-500/20 cursor-pointer disabled:opacity-50"
+                  className="h-11 order-danger text-xs font-semibold text-[var(--order-alert)] cursor-pointer disabled:opacity-50"
                 >
                   {t.checkout.simulateFailed}
                 </button>
@@ -154,14 +155,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ mode, onNavigate }) 
                   type="button"
                   disabled={simulating}
                   onClick={() => handleSandboxOutcome('cancelled')}
-                  className="h-11 rounded-xl border border-white/15 bg-white/5 text-xs font-semibold text-zinc-300 hover:bg-white/10 cursor-pointer disabled:opacity-50"
+                  className="h-11 btn-night-outline text-xs font-semibold text-[var(--order-ink)] cursor-pointer disabled:opacity-50"
                 >
                   {t.checkout.simulateCancelled}
                 </button>
               </div>
             </>
           ) : (
-            <p className="text-xs text-rose-300">{error || 'Session not found.'}</p>
+            <p className="text-xs text-[var(--order-alert)]">{error || 'Session not found.'}</p>
           )}
         </div>
       </div>
@@ -170,17 +171,17 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ mode, onNavigate }) 
 
   if (mode === 'cancel') {
     return (
-      <div className="mx-auto max-w-lg px-4 py-16 text-center">
-        <div className="rounded-3xl border border-white/10 bg-[#151111] p-8 shadow-2xl">
-          <XCircle className="mx-auto h-12 w-12 text-rose-400" />
-          <h1 className="font-display mt-4 text-2xl font-bold text-white">
+      <div className="order-page mx-auto max-w-lg px-4 py-16 text-center">
+        <div className="order-paper">
+          <XCircle className="mx-auto h-12 w-12 text-[var(--order-alert)]" />
+          <h1 className="font-poster mt-4 text-3xl">
             {t.checkout.cancelTitle}
           </h1>
-          <p className="mt-2 text-sm text-zinc-400">{t.checkout.cancelDesc}</p>
+          <p className="mt-2 text-sm text-[var(--low)]">{t.checkout.cancelDesc}</p>
           {order && (
-            <p className="mt-3 font-mono-tech text-xs text-zinc-500">
+            <p className="mt-3 font-mono-tech text-xs text-[var(--low)]">
               {t.checkout.orderCodeLabel} #{order.orderCode} • {t.checkout.statusLabel}:{' '}
-              <span className="uppercase text-zinc-300">{order.status}</span>
+              <span className="uppercase text-[var(--order-ink)]">{order.status}</span>
             </p>
           )}
           <div className="mt-6 flex flex-wrap justify-center gap-3">
@@ -190,14 +191,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ mode, onNavigate }) 
                 onNavigate('/');
                 setIsOpen(true);
               }}
-              className="btn-accent inline-flex h-11 items-center gap-2 rounded-xl px-5 text-xs font-bold cursor-pointer"
+              className="btn-accent inline-flex h-11 items-center gap-2 rounded-[var(--radius-control)] px-5 text-xs font-bold cursor-pointer"
             >
               <ShoppingBag className="h-4 w-4" /> {t.checkout.openCart}
             </button>
             <button
               type="button"
               onClick={() => onNavigate('/')}
-              className="inline-flex h-11 items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-5 text-xs font-semibold text-white hover:bg-white/10 cursor-pointer"
+              className="inline-flex h-11 items-center gap-2 btn-night-outline px-5 text-xs font-semibold text-[var(--fg)] cursor-pointer"
             >
               <ArrowLeft className="h-4 w-4" /> {t.checkout.backToStore}
             </button>
@@ -211,38 +212,38 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ mode, onNavigate }) 
   const isPaid = order?.status === 'paid' || order?.status === 'delivered';
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-12 sm:py-16">
-      <div className="rounded-3xl border border-white/12 bg-[#151111] p-6 sm:p-8 shadow-2xl space-y-5">
+    <div className="order-page mx-auto max-w-2xl px-4 py-12 sm:py-16">
+      <div className="order-paper space-y-5">
         {loading ? (
-          <p className="py-10 text-center text-sm text-zinc-400">{t.account.loading}</p>
+          <p className="py-10 text-center text-sm text-[var(--low)]">{t.account.loading}</p>
         ) : error ? (
           <div className="text-center space-y-3">
-            <AlertTriangle className="mx-auto h-10 w-10 text-amber-400" />
-            <p className="text-sm text-rose-300">{error}</p>
+            <AlertTriangle className="mx-auto h-10 w-10 text-[var(--gold)]" />
+            <p className="text-sm text-[var(--order-alert)]">{error}</p>
             <button
               type="button"
               onClick={() => onNavigate('/')}
-              className="btn-accent rounded-xl px-5 py-2.5 text-xs font-bold cursor-pointer"
+              className="btn-accent rounded-[var(--radius-control)] px-5 py-2.5 text-xs font-bold cursor-pointer"
             >
               {t.checkout.backToStore}
             </button>
           </div>
         ) : order ? (
           <>
-            <div className="flex items-start gap-3.5">
+            <div className="order-access-head">
               {isPaid ? (
-                <CheckCircle2 className="h-9 w-9 shrink-0 text-[#cab38b]" />
+                <CheckCircle2 className="h-9 w-9 shrink-0 text-[var(--gold)]" />
               ) : (
-                <Clock className="h-9 w-9 shrink-0 text-amber-400" />
+                <Clock className="h-9 w-9 shrink-0 text-[var(--gold)]" />
               )}
               <div>
-                <span className="font-mono-tech text-[11px] uppercase text-[#cab38b]">
+                <span className="order-eyebrow">
                   {t.checkout.orderCodeLabel} #{order.orderCode} • {order.status}
                 </span>
-                <h1 className="font-display mt-1 text-2xl font-bold text-white">
+                <h1 className="font-poster mt-1 text-3xl">
                   {isPaid ? t.checkout.successTitle : t.checkout.successPendingTitle}
                 </h1>
-                <p className="mt-1.5 text-xs sm:text-sm text-zinc-400">
+                <p className="mt-1.5 text-xs sm:text-sm text-[var(--low)]">
                   {isPaid ? t.checkout.successPaidDesc : t.checkout.successPendingDesc}
                 </p>
               </div>
@@ -252,7 +253,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ mode, onNavigate }) 
               <button
                 type="button"
                 onClick={loadOrder}
-                className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-white hover:bg-white/10 cursor-pointer"
+                className="inline-flex items-center gap-2 btn-night-outline px-4 py-2 text-xs font-semibold text-[var(--fg)] cursor-pointer"
               >
                 <RefreshCw className="h-3.5 w-3.5" /> {t.checkout.refreshStatus}
               </button>
@@ -262,14 +263,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ mode, onNavigate }) 
               {order.items.map((it, idx) => (
                 <div
                   key={idx}
-                  className="rounded-2xl border border-white/10 bg-black/40 p-4 space-y-2.5"
+                  className="order-track space-y-2.5"
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <p className="font-display text-sm font-bold text-white">{it.beatTitle}</p>
-                      <p className="text-xs text-zinc-400">{it.licenseName}</p>
+                      <p className="font-poster text-xl">{it.beatTitle}</p>
+                      <p className="text-xs text-[var(--low)]">{it.licenseName}</p>
                     </div>
-                    <span className="font-mono-tech text-xs font-bold text-[#cab38b]">
+                    <span className="font-mono-tech text-xs font-bold text-[var(--gold)]">
                       {it.isFreeBogo ? 'FREE' : formatMoney(it.price)}
                     </span>
                   </div>
@@ -280,7 +281,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ mode, onNavigate }) 
                         href={getOrderContractPdfUrl(order.id, idx, false, guestToken)}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#84352b] bg-[#2c1614] px-3 py-2 text-xs font-bold text-[#cab38b] hover:bg-[#2c1614]"
+                        className="btn-night-outline inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold"
                       >
                         <FileText className="h-3.5 w-3.5" /> {t.cart.downloadContract}
                       </a>
@@ -289,7 +290,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ mode, onNavigate }) 
                           href={it.downloads.mp3Url}
                           target="_blank"
                           rel="noreferrer"
-                          className="btn-accent inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold"
+                          className="btn-accent inline-flex items-center gap-1.5 rounded-[var(--radius-control)] px-3 py-2 text-xs font-bold"
                         >
                           <Download className="h-3.5 w-3.5" /> Untagged MP3
                         </a>
@@ -299,7 +300,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ mode, onNavigate }) 
                           href={it.downloads.wavUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="btn-accent inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold"
+                          className="btn-accent inline-flex items-center gap-1.5 rounded-[var(--radius-control)] px-3 py-2 text-xs font-bold"
                         >
                           <Download className="h-3.5 w-3.5" /> 24-Bit WAV
                         </a>
@@ -309,7 +310,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ mode, onNavigate }) 
                           href={it.downloads.stemsUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="btn-accent inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold"
+                          className="btn-accent inline-flex items-center gap-1.5 rounded-[var(--radius-control)] px-3 py-2 text-xs font-bold"
                         >
                           <Download className="h-3.5 w-3.5" /> Stems ZIP
                         </a>
@@ -323,7 +324,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({ mode, onNavigate }) 
             <button
               type="button"
               onClick={() => onNavigate('/')}
-              className="inline-flex h-11 items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-5 text-xs font-semibold text-white hover:bg-white/10 cursor-pointer"
+              className="inline-flex h-11 items-center gap-2 btn-night-outline px-5 text-xs font-semibold text-[var(--fg)] cursor-pointer"
             >
               <ArrowLeft className="h-4 w-4" /> {t.checkout.backToStore}
             </button>

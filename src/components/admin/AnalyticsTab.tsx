@@ -68,7 +68,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
   return (
     <div className="space-y-6">
       {/* Server-Verified Sales Funnel & Method Breakdown */}
-      <div className="rounded-3xl border border-white/10 bg-[#101014] p-5 space-y-4">
+      <div className="rounded-3xl border border-white/10 bg-[var(--bg-surface)] p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h4 className="font-display text-sm font-bold text-white">
@@ -122,7 +122,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
               ].map((s, idx) => (
                 <div key={idx} className="rounded-xl border border-white/8 bg-black/40 p-2.5">
                   <p className="text-[10px] text-zinc-400">{s.label}</p>
-                  <p className={`font-mono-tech mt-1 text-base font-extrabold ${s.accent ? 'text-[#B9FF38]' : 'text-white'}`}>
+                  <p className={`font-mono-tech mt-1 text-base font-extrabold ${s.accent ? 'text-[var(--gold)]' : 'text-white'}`}>
                     {s.val}
                   </p>
                 </div>
@@ -132,7 +132,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/8 bg-black/30 px-3.5 py-2.5 text-[11px] text-zinc-300">
               <span>
                 Конверсия ({funnelData.conversionFormula}, период <strong>{range}</strong>):{' '}
-                <strong className="font-mono-tech text-[#B9FF38]">{funnelData.funnel.orderToPaidPct}%</strong>
+                <strong className="font-mono-tech text-[var(--gold)]">{funnelData.funnel.orderToPaidPct}%</strong>
               </span>
               <span className="font-mono-tech text-zinc-400">
                 Stripe: {funnelData.byMethod.stripe?.confirmedSales || 0}/{funnelData.byMethod.stripe?.orders || 0} · PayPal:{' '}
@@ -154,7 +154,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {onRangeChange && (
-            <div className="inline-flex items-center rounded-xl border border-white/10 bg-[#101014] p-1">
+            <div className="inline-flex items-center rounded-xl border border-white/10 bg-[var(--bg-surface)] p-1">
               {(
                 [
                   { id: 'today', label: 'Today' },
@@ -170,7 +170,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
                   onClick={() => onRangeChange(r.id)}
                   className={`rounded-lg px-2.5 py-1 font-mono-tech text-[11px] font-bold transition-colors cursor-pointer ${
                     range === r.id
-                      ? 'bg-[#B9FF38] text-[#070709]'
+                      ? 'bg-[var(--gold)] text-[var(--bg)]'
                       : 'text-zinc-400 hover:text-white'
                   }`}
                 >
@@ -183,7 +183,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
             type="button"
             disabled={exporting}
             onClick={handleExportCsv}
-            className="inline-flex items-center gap-2 rounded-xl border border-[#B9FF38]/35 bg-[#B9FF38]/12 px-4 py-2 text-xs font-bold text-[#B9FF38] hover:bg-[#B9FF38]/20 disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-2 rounded-xl border border-[var(--gold)]/35 bg-[var(--gold)]/12 px-4 py-2 text-xs font-bold text-[var(--gold)] hover:bg-[var(--gold)]/20 disabled:opacity-50 cursor-pointer"
           >
             <Download className="h-3.5 w-3.5" />
             {exporting ? 'Exporting...' : 'Export CSV Report'}
@@ -193,16 +193,16 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
 
       {/* Engagement KPI Cards */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
-        <div className="rounded-2xl border border-white/[0.08] bg-[#101014] p-4">
+        <div className="rounded-2xl border border-white/[0.08] bg-[var(--bg-surface)] p-4">
           <span className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
-            <Play className="h-3.5 w-3.5 text-[#B9FF38]" /> Total Plays
+            <Play className="h-3.5 w-3.5 text-[var(--gold)]" /> Total Plays
           </span>
           <p className="font-display mt-1.5 text-2xl font-bold text-white">
             {analytics.totalPlays.toLocaleString()}
           </p>
         </div>
 
-        <div className="rounded-2xl border border-white/[0.08] bg-[#101014] p-4">
+        <div className="rounded-2xl border border-white/[0.08] bg-[var(--bg-surface)] p-4">
           <span className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
             <Users className="h-3.5 w-3.5" /> Unique Listeners
           </span>
@@ -211,7 +211,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
           </p>
         </div>
 
-        <div className="rounded-2xl border border-white/[0.08] bg-[#101014] p-4">
+        <div className="rounded-2xl border border-white/[0.08] bg-[var(--bg-surface)] p-4">
           <span className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
             <Heart className="h-3.5 w-3.5 text-rose-400" /> Saved Likes
           </span>
@@ -220,7 +220,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
           </p>
         </div>
 
-        <div className="rounded-2xl border border-white/[0.08] bg-[#101014] p-4">
+        <div className="rounded-2xl border border-white/[0.08] bg-[var(--bg-surface)] p-4">
           <span className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
             <ShoppingBag className="h-3.5 w-3.5" /> Add-to-Carts
           </span>
@@ -230,18 +230,18 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
           <span className="font-mono-tech text-[10px] text-zinc-500">{cartRate}% of plays</span>
         </div>
 
-        <div className="rounded-2xl border border-white/[0.08] bg-[#101014] p-4">
+        <div className="rounded-2xl border border-white/[0.08] bg-[var(--bg-surface)] p-4">
           <span className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
-            <TrendingUp className="h-3.5 w-3.5 text-[#B9FF38]" /> Paid Orders
+            <TrendingUp className="h-3.5 w-3.5 text-[var(--gold)]" /> Paid Orders
           </span>
-          <p className="font-display mt-1.5 text-2xl font-bold text-[#B9FF38]">
+          <p className="font-display mt-1.5 text-2xl font-bold text-[var(--gold)]">
             {analytics.paidOrdersCount}{' '}
             <span className="text-xs font-normal text-zinc-500">/ {analytics.totalOrders}</span>
           </p>
           <span className="font-mono-tech text-[10px] text-zinc-500">{conversionRate}% cart conv.</span>
         </div>
 
-        <div className="rounded-2xl border border-white/[0.08] bg-[#101014] p-4">
+        <div className="rounded-2xl border border-white/[0.08] bg-[var(--bg-surface)] p-4">
           <span className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
             <Sliders className="h-3.5 w-3.5" /> Free Demos / Custom
           </span>
@@ -254,7 +254,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
 
       {/* Funnel & Revenue by License Breakdown */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="rounded-2xl border border-white/[0.08] bg-[#101014] p-5">
+        <div className="rounded-2xl border border-white/[0.08] bg-[var(--bg-surface)] p-5">
           <h4 className="font-display text-sm font-bold text-white mb-3">Conversion Funnel (Real Data)</h4>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
             <div className="rounded-xl border border-white/10 bg-black/35 p-3">
@@ -271,7 +271,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
             </div>
             <div className="rounded-xl border border-white/10 bg-black/35 p-3">
               <span className="text-zinc-400">Paid Orders</span>
-              <p className="font-mono-tech mt-1 text-lg font-bold text-[#B9FF38]">
+              <p className="font-mono-tech mt-1 text-lg font-bold text-[var(--gold)]">
                 {analytics.paidOrdersCount}
               </p>
             </div>
@@ -284,13 +284,13 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
           </div>
         </div>
 
-        <div className="rounded-2xl border border-white/[0.08] bg-[#101014] p-5">
+        <div className="rounded-2xl border border-white/[0.08] bg-[var(--bg-surface)] p-5">
           <h4 className="font-display text-sm font-bold text-white mb-3">Revenue by License Tier</h4>
           <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 text-xs">
             {(['mp3', 'wav', 'stems', 'unlimited', 'exclusive'] as const).map((tier) => (
               <div key={tier} className="rounded-xl border border-white/10 bg-black/35 p-2.5 text-center">
                 <span className="font-mono-tech text-[10px] uppercase text-zinc-400">{tier}</span>
-                <p className="font-mono-tech mt-1 text-xs font-bold text-[#B9FF38]">
+                <p className="font-mono-tech mt-1 text-xs font-bold text-[var(--gold)]">
                   {formatMoney(analytics.revenueByLicense?.[tier] || 0)}
                 </p>
               </div>
@@ -302,7 +302,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
       {/* 14-Day Plays & Revenue Charts */}
       {daily.length > 0 && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <div className="rounded-2xl border border-white/[0.08] bg-[#101014] p-5">
+          <div className="rounded-2xl border border-white/[0.08] bg-[var(--bg-surface)] p-5">
             <div className="mb-4 flex items-center justify-between">
               <h4 className="font-display text-sm font-bold text-white">Plays (Last 14 Days)</h4>
               <span className="font-mono-tech text-[10px] text-zinc-500 uppercase">Daily Volume</span>
@@ -315,7 +315,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
                     <div
                       title={`${d.date}: ${d.plays} plays`}
                       className={`w-full rounded-t-md transition-all ${
-                        d.plays > 0 ? 'bg-[#B9FF38]/85 group-hover:bg-[#B9FF38]' : 'bg-white/10'
+                        d.plays > 0 ? 'bg-[var(--gold)]/85 group-hover:bg-[var(--gold)]' : 'bg-white/10'
                       }`}
                       style={{ height: `${pct}%` }}
                     />
@@ -328,7 +328,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
             </div>
           </div>
 
-          <div className="rounded-2xl border border-white/[0.08] bg-[#101014] p-5">
+          <div className="rounded-2xl border border-white/[0.08] bg-[var(--bg-surface)] p-5">
             <div className="mb-4 flex items-center justify-between">
               <h4 className="font-display text-sm font-bold text-white">Paid Revenue (Last 14 Days)</h4>
               <span className="font-mono-tech text-[10px] text-zinc-500 uppercase">USD</span>
@@ -357,10 +357,10 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
       )}
 
       {/* Top Beats Breakdown */}
-      <div className="rounded-2xl border border-white/[0.08] bg-[#101014] overflow-hidden">
+      <div className="rounded-2xl border border-white/[0.08] bg-[var(--bg-surface)] overflow-hidden">
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
           <div className="flex items-center gap-2">
-            <BarChart3 className="h-4 w-4 text-[#B9FF38]" />
+            <BarChart3 className="h-4 w-4 text-[var(--gold)]" />
             <h3 className="font-display text-base font-bold text-white">Beat Performance Ranking</h3>
           </div>
           <span className="font-mono-tech text-[11px] text-zinc-500">
@@ -404,7 +404,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
                   <div className="hidden md:block pr-3">
                     <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
                       <div
-                        className="h-full rounded-full bg-[#B9FF38]"
+                        className="h-full rounded-full bg-[var(--gold)]"
                         style={{ width: `${barWidth}%` }}
                       />
                     </div>
@@ -436,7 +436,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
 
                   <div className="flex items-center justify-between md:block md:text-right">
                     <span className="text-[11px] text-zinc-500 md:hidden">Revenue</span>
-                    <span className="font-mono-tech text-xs font-bold text-[#B9FF38]">
+                    <span className="font-mono-tech text-xs font-bold text-[var(--gold)]">
                       {formatMoney(beat.revenue)}
                     </span>
                     <span className="hidden md:block text-[10px] text-zinc-500">
@@ -452,7 +452,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
 
       {/* Listen Engagement, Search Insights, Genres & BPM Breakdown */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="rounded-2xl border border-white/10 bg-[#101014] p-4 space-y-3">
+        <div className="rounded-2xl border border-white/10 bg-[var(--bg-surface)] p-4 space-y-3">
           <h4 className="font-display text-sm font-bold text-white">
             Playback Engagement &amp; Search Insights
           </h4>
@@ -465,7 +465,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
             </div>
             <div className="rounded-xl border border-white/[0.08] bg-black/35 p-3">
               <p className="font-mono-tech text-[10px] text-zinc-400 uppercase">Completion Rate</p>
-              <p className="font-mono-tech mt-1 text-lg font-bold text-[#B9FF38]">
+              <p className="font-mono-tech mt-1 text-lg font-bold text-[var(--gold)]">
                 {analytics.completionRate || 0}%
               </p>
             </div>
@@ -509,7 +509,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
           </div>
         </div>
 
-        <div className="rounded-2xl border border-white/10 bg-[#101014] p-4 space-y-3">
+        <div className="rounded-2xl border border-white/10 bg-[var(--bg-surface)] p-4 space-y-3">
           <h4 className="font-display text-sm font-bold text-white">
             Catalog Breakdown by Genre &amp; BPM
           </h4>
@@ -536,7 +536,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
               <div className="space-y-1.5">
                 {(analytics.popularBpms || []).slice(0, 6).map((b) => (
                   <div key={b.bpm} className="flex items-center justify-between text-xs">
-                    <span className="font-mono-tech text-[#B9FF38] font-semibold">
+                    <span className="font-mono-tech text-[var(--gold)] font-semibold">
                       {b.bpm} BPM
                     </span>
                     <span className="font-mono-tech text-[11px] text-zinc-400">

@@ -37,17 +37,18 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       {/* Toast stack */}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed right-4 top-20 z-[80] flex max-w-sm flex-col gap-2"
+        className="house-notices pointer-events-none fixed z-[80] flex max-w-sm flex-col gap-2"
       >
         {toasts.map((item) => (
           <div
             key={item.id}
-            className={`pointer-events-auto flex items-center gap-2.5 rounded-2xl border px-3.5 py-2.5 text-xs font-medium shadow-2xl backdrop-blur-xl transition-all duration-200 ${
+            data-kind={item.kind}
+            className={`flex items-center gap-2.5 rounded border px-3.5 py-2.5 text-xs font-medium shadow-2xl backdrop-blur-xl ${
               item.kind === 'error'
                 ? 'border-rose-500/40 bg-[#181014]/95 text-rose-100'
                 : item.kind === 'success'
-                ? 'border-[#84352b] bg-[#111310]/95 text-white'
-                : 'border-white/15 bg-[#121216]/95 text-zinc-100'
+                ? 'border-[#865039] bg-[#19120e]/95 text-[#fff3dd]'
+                : 'border-white/15 bg-[#181411]/95 text-zinc-100'
             }`}
           >
             {item.kind === 'success' && (
@@ -61,8 +62,8 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             <button
               type="button"
               onClick={() => dismiss(item.id)}
-              aria-label="Dismiss notification"
-              className="ml-1 text-zinc-500 hover:text-white cursor-pointer"
+              aria-label={document.documentElement.lang === 'ru' ? 'Закрыть уведомление' : 'Dismiss notification'}
+              className="pointer-events-auto -my-2 -mr-2 ml-auto grid size-9 shrink-0 place-items-center text-zinc-400 hover:text-white cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
             </button>

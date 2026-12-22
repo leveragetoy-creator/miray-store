@@ -122,12 +122,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   };
 
   const inputClass =
-    'w-full rounded-xl border border-white/10 bg-black/45 px-3 py-2 text-sm text-white outline-none focus:border-[#B9FF38]/45';
+    'w-full rounded-xl border border-white/10 bg-black/45 px-3 py-2 text-sm text-white outline-none focus:border-[var(--gold)]/45';
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
       {/* Storefront Branding & Visibility */}
-      <div className="rounded-3xl border border-white/[0.08] bg-[#101014] p-6 space-y-4">
+      <div className="rounded-3xl border border-white/[0.08] bg-[var(--bg-surface)] p-6 space-y-4">
         <h3 className="font-display text-lg font-bold text-white">Storefront Branding &amp; Visibility</h3>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -188,7 +188,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               type="checkbox"
               checked={Boolean(form.showPublicPlays)}
               onChange={(e) => setForm({ ...form, showPublicPlays: e.target.checked })}
-              className="accent-[#B9FF38]"
+              className="accent-[var(--gold)]"
             />
             Show Public Total Plays Counter
           </label>
@@ -198,7 +198,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               type="checkbox"
               checked={form.showSpotlight !== false}
               onChange={(e) => setForm({ ...form, showSpotlight: e.target.checked })}
-              className="accent-[#B9FF38]"
+              className="accent-[var(--gold)]"
             />
             Show Spotlight Selection Section
           </label>
@@ -208,7 +208,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               type="checkbox"
               checked={form.heroAnimationEnabled !== false}
               onChange={(e) => setForm({ ...form, heroAnimationEnabled: e.target.checked })}
-              className="accent-[#B9FF38]"
+              className="accent-[var(--gold)]"
             />
             Enable Animated Hero Background
           </label>
@@ -218,7 +218,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               type="checkbox"
               checked={Boolean(form.paymentSandboxEnabled)}
               onChange={(e) => setForm({ ...form, paymentSandboxEnabled: e.target.checked })}
-              className="accent-[#B9FF38]"
+              className="accent-[var(--gold)]"
             />
             Enable Test Payment Sandbox Mode
           </label>
@@ -242,7 +242,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   key={p.label}
                   className={`rounded-lg border px-2.5 py-1 font-mono-tech text-[11px] ${
                     p.ready
-                      ? 'border-[#B9FF38]/35 bg-[#B9FF38]/12 text-[#B9FF38]'
+                      ? 'border-[var(--gold)]/35 bg-[var(--gold)]/12 text-[var(--gold)]'
                       : 'border-white/10 bg-white/5 text-zinc-500'
                   }`}
                 >
@@ -268,7 +268,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       </div>
 
       {/* Social Links & Payments */}
-      <div className="rounded-3xl border border-white/[0.08] bg-[#101014] p-6 space-y-4">
+      <div className="rounded-3xl border border-white/[0.08] bg-[var(--bg-surface)] p-6 space-y-4">
         <h3 className="font-display text-lg font-bold text-white">Social Channels &amp; Payment</h3>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -346,10 +346,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       </div>
 
       {/* Real Placements Manager */}
-      <div className="rounded-3xl border border-white/[0.08] bg-[#101014] p-6 space-y-4">
+      <div className="rounded-3xl border border-white/[0.08] bg-[var(--bg-surface)] p-6 space-y-4">
         <div>
           <h3 className="font-display text-lg font-bold text-white flex items-center gap-2">
-            <Disc3 className="h-4 w-4 text-[#B9FF38]" /> Official Placements (Hidden When Empty)
+            <Disc3 className="h-4 w-4 text-[var(--gold)]" /> Official Placements (Hidden When Empty)
           </h3>
           <p className="mt-1 text-xs text-zinc-400">
             Add only real released tracks. The Placements section stays hidden on the storefront if this list is empty.
@@ -417,7 +417,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       </div>
 
       {/* Email Verification SMTP + Telegram OAuth */}
-      <div className="rounded-3xl border border-white/[0.08] bg-[#101014] p-6 space-y-5">
+      <div className="rounded-3xl border border-white/[0.08] bg-[var(--bg-surface)] p-6 space-y-5">
         <div>
           <h3 className="font-display text-lg font-bold text-white">
             Auth &amp; Notification Integrations (SMTP / Telegram)
@@ -541,7 +541,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
       </div>
 
       {/* License Tiers Editor */}
-      <div className="rounded-3xl border border-white/[0.08] bg-[#101014] p-6 space-y-5">
+      <div className="rounded-3xl border border-white/[0.08] bg-[var(--bg-surface)] p-6 space-y-5">
         <h3 className="font-display text-lg font-bold text-white">
           License Tiers, Prices &amp; PDF Contract Terms
         </h3>

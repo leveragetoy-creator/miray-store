@@ -165,14 +165,14 @@ export const ExchangePaymentsTab: React.FC<ExchangePaymentsTabProps> = ({ onStor
 
   if (loading || !draft || !data) {
     return (
-      <div className="rounded-3xl border border-white/10 bg-[#101013] p-8 text-center text-xs text-zinc-400">
+      <div className="rounded-3xl border border-white/10 bg-[var(--bg-surface)] p-8 text-center text-xs text-zinc-400">
         Загрузка настроек оплаты...
       </div>
     );
   }
 
   const inputCls =
-    'w-full rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-[#B9FF38]/60';
+    'w-full rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-[var(--gold)]/60';
 
   return (
     <form onSubmit={handleSave} className="space-y-5">
@@ -188,10 +188,10 @@ export const ExchangePaymentsTab: React.FC<ExchangePaymentsTabProps> = ({ onStor
       </div>
 
       {/* System Readiness Checklist */}
-      <div className="rounded-3xl border border-white/10 bg-[#101013] p-5 space-y-3">
+      <div className="rounded-3xl border border-white/10 bg-[var(--bg-surface)] p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
-            <ShieldCheck className="h-4 w-4 text-[#B9FF38]" />
+            <ShieldCheck className="h-4 w-4 text-[var(--gold)]" />
             Проверка готовности инфраструктуры
           </h3>
           <div className="flex flex-wrap gap-2">
@@ -247,12 +247,12 @@ export const ExchangePaymentsTab: React.FC<ExchangePaymentsTabProps> = ({ onStor
             <div
               key={i}
               className={`rounded-2xl border p-3 ${
-                item.ok ? 'border-[#B9FF38]/25 bg-[#B9FF38]/[0.04]' : 'border-amber-400/25 bg-amber-500/[0.04]'
+                item.ok ? 'border-[var(--gold)]/25 bg-[var(--gold)]/[0.04]' : 'border-amber-400/25 bg-amber-500/[0.04]'
               }`}
             >
               <div className="flex items-center gap-1.5 font-semibold text-white">
                 {item.ok ? (
-                  <CheckCircle2 className="h-3.5 w-3.5 text-[#B9FF38] shrink-0" />
+                  <CheckCircle2 className="h-3.5 w-3.5 text-[var(--gold)] shrink-0" />
                 ) : (
                   <AlertTriangle className="h-3.5 w-3.5 text-amber-300 shrink-0" />
                 )}
@@ -268,7 +268,7 @@ export const ExchangePaymentsTab: React.FC<ExchangePaymentsTabProps> = ({ onStor
         <div
           className={`rounded-2xl border px-4 py-3 text-xs font-medium ${
             feedback.type === 'ok'
-              ? 'border-[#B9FF38]/40 bg-[#B9FF38]/10 text-[#D9FF8C]'
+              ? 'border-[var(--gold)]/40 bg-[var(--gold)]/10 text-[var(--focus-gold)]'
               : 'border-rose-500/40 bg-rose-500/10 text-rose-200'
           }`}
         >
@@ -277,7 +277,7 @@ export const ExchangePaymentsTab: React.FC<ExchangePaymentsTabProps> = ({ onStor
       )}
 
       {/* General Exchange Settings */}
-      <div className="rounded-3xl border border-white/10 bg-[#101013] p-5 space-y-4">
+      <div className="rounded-3xl border border-white/10 bg-[var(--bg-surface)] p-5 space-y-4">
         <h3 className="font-display text-sm font-bold text-white">Общие параметры обменника и резервов</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div>
@@ -340,7 +340,7 @@ export const ExchangePaymentsTab: React.FC<ExchangePaymentsTabProps> = ({ onStor
             type="checkbox"
             checked={draft.allowManualLinkRequest !== false}
             onChange={(e) => setDraft({ ...draft, allowManualLinkRequest: e.target.checked })}
-            className="h-4 w-4 accent-[#B9FF38]"
+            className="h-4 w-4 accent-[var(--gold)]"
           />
           <span>
             Разрешить ручной запрос ссылки на оплату (если активных ссылок нет — при выключении покупатель увидит контакты поддержки без создания пустого заказа)
@@ -357,11 +357,11 @@ export const ExchangePaymentsTab: React.FC<ExchangePaymentsTabProps> = ({ onStor
         return (
           <div
             key={methodId}
-            className="rounded-3xl border border-white/10 bg-[#101013] p-5 space-y-4"
+            className="rounded-3xl border border-white/10 bg-[var(--bg-surface)] p-5 space-y-4"
           >
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/8 pb-3">
               <div className="flex items-center gap-2.5">
-                <CreditCard className="h-4 w-4 text-[#B9FF38]" />
+                <CreditCard className="h-4 w-4 text-[var(--gold)]" />
                 <div>
                   <h3 className="font-display text-sm font-bold text-white">
                     {methodId === 'stripe' ? 'Карта через Stripe (Apple Pay / Link на странице Stripe)' : 'PayPal (Goods & Services)'}
@@ -386,7 +386,7 @@ export const ExchangePaymentsTab: React.FC<ExchangePaymentsTabProps> = ({ onStor
                     type="checkbox"
                     checked={m.enabled}
                     onChange={(e) => updateMethod(methodId, { enabled: e.target.checked })}
-                    className="h-4 w-4 accent-[#B9FF38]"
+                    className="h-4 w-4 accent-[var(--gold)]"
                   />
                   <span>{m.enabled ? 'Включён' : 'Выключен'}</span>
                 </label>
@@ -415,7 +415,7 @@ export const ExchangePaymentsTab: React.FC<ExchangePaymentsTabProps> = ({ onStor
                       href={cleanPreview}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="ml-2 inline-flex items-center gap-1 text-[#B9FF38] shrink-0"
+                      className="ml-2 inline-flex items-center gap-1 text-[var(--gold)] shrink-0"
                     >
                       Открыть <ExternalLink className="h-3 w-3" />
                     </a>
@@ -509,7 +509,7 @@ export const ExchangePaymentsTab: React.FC<ExchangePaymentsTabProps> = ({ onStor
                     type="checkbox"
                     checked={m.requireReceipt}
                     onChange={(e) => updateMethod(methodId, { requireReceipt: e.target.checked })}
-                    className="h-4 w-4 accent-[#B9FF38]"
+                    className="h-4 w-4 accent-[var(--gold)]"
                   />
                   <span>Требовать скриншот/чек при «Я оплатил»</span>
                 </label>
@@ -613,9 +613,9 @@ export const ExchangePaymentsTab: React.FC<ExchangePaymentsTabProps> = ({ onStor
       </div>
 
       {/* Audit Log */}
-      <div className="rounded-3xl border border-white/10 bg-[#101013] p-5 space-y-3">
+      <div className="rounded-3xl border border-white/10 bg-[var(--bg-surface)] p-5 space-y-3">
         <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
-          <History className="h-4 w-4 text-[#B9FF38]" />
+          <History className="h-4 w-4 text-[var(--gold)]" />
           Журнал изменений реквизитов ({draft.auditLog.length})
         </h3>
         {draft.auditLog.length === 0 ? (
@@ -628,7 +628,7 @@ export const ExchangePaymentsTab: React.FC<ExchangePaymentsTabProps> = ({ onStor
                 className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/8 bg-black/35 px-3 py-2 text-[11px]"
               >
                 <span className="text-zinc-200">
-                  <strong className="uppercase text-[#B9FF38]">{entry.method}</strong> — {entry.summary}
+                  <strong className="uppercase text-[var(--gold)]">{entry.method}</strong> — {entry.summary}
                 </span>
                 <span className="font-mono-tech text-zinc-500">
                   {new Date(entry.at).toLocaleString()}

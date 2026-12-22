@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { chromium } from 'playwright-core';
+import { blockExternalRequests } from './test-local-store.mjs';
 
 const TEST_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'miray-verify-e2e-'));
 process.env.DATA_ROOT = TEST_ROOT;
@@ -1288,8 +1289,7 @@ try {
       const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       const page = await ctx.newPage();
       page.setDefaultTimeout(10000);
-      await page.route('https://fonts.googleapis.com/**', (r) => r.abort());
-      await page.route('https://fonts.gstatic.com/**', (r) => r.abort());
+      await blockExternalRequests(page, baseUrl);
 
       const gotoHome = async (url) => {
         await page.goto(url, { waitUntil: 'domcontentloaded' });
@@ -1312,6 +1312,10 @@ try {
       await ensureLang('en');
       const enBody = await page.textContent('body');
       assert.ok(!/Instant Lease Contract PDF/i.test(enBody || ''), 'No "Instant Lease Contract PDF" in EN');
+      const filters = page.getByTestId('desktop-filters-toggle');
+      assert.equal(await filters.getAttribute('aria-expanded'), 'false', 'No active filters on first load');
+      await filters.click();
+      assert.equal(await filters.getAttribute('aria-expanded'), 'true');
       assert.equal(await page.locator('[data-testid="desktop-filter-mood-select"]').count(), 0, 'Non-narrowing Mood filter hidden');
 
       // Switch to RU
@@ -1331,26 +1335,31 @@ try {
 
       // Verify URL filter restoration for hidden mood (?mood=Dark) still shows removable chip!
       await gotoHome(`${baseUrl}/?mood=Dark`);
-      assert.ok((await page.locator('[data-testid="desktop-filter-mood-select"]').count()) === 1, 'URL-restored mood filter visible & cancellable');
+      assert.equal(await filters.getAttribute('aria-expanded'), 'true', 'URL filters automatically expand the panel');
+      await page.getByTestId('desktop-filter-mood-select').waitFor({ state: 'visible' });
+      assert.equal(await page.getByTestId('desktop-filter-mood-select').inputValue(), 'Dark');
 
       // Regressions: XORT Unlimited ($199.99) + SORT MP3 ($29.99) = $229.98; switch XORT to WAV = $79.98; player XORT -> XG
       await gotoHome(baseUrl);
       await ensureLang('ru');
 
       // Start playing XORT via catalog row click, then press Next track
-      const xortRow = page.locator('#catalog a[href="/beats/xort"]').first().locator('xpath=ancestor::div[contains(@class,"rounded-2xl")][1]');
+      const catalogRow = (slug) => page.locator('#catalog .miray-track-row').filter({
+        has: page.locator(`a[href="/beats/${slug}"]`),
+      });
+      const xortRow = catalogRow('xort');
       await xortRow.scrollIntoViewIfNeeded();
-      await xortRow.click({ position: { x: 24, y: 24 } });
-      await page.waitForTimeout(250);
-      const nextBtn = page.locator('button[aria-label*="Следующий"], button[aria-label*="Next"]').first();
-      if (await nextBtn.isVisible().catch(() => false)) {
-        await nextBtn.click();
-        await page.waitForTimeout(200);
-      }
+      await xortRow.locator('button.mr-cover').click();
+      const activeTitle = page.locator('#catalog .miray-track-row.is-current .mr-title');
+      await activeTitle.waitFor({ state: 'visible' });
+      assert.equal(await activeTitle.textContent(), 'XORT');
+      const nextBtn = page.locator('[data-sticky-player="true"]').locator('button[aria-label*="Следующий"], button[aria-label*="Next"]').first();
+      await nextBtn.click();
+      await page.locator('#catalog .miray-track-row.is-current .mr-title:not([href="/beats/xort"])').waitFor();
 
       // Open XORT license modal -> Unlimited -> Add to cart; then SORT -> MP3 -> Add to cart
       const addBeatViaModal = async (slug, tierNameRegex) => {
-        const row = page.locator(`#catalog a[href="/beats/${slug}"]`).first().locator('xpath=ancestor::div[contains(@class,"rounded-2xl")][1]');
+        const row = catalogRow(slug);
         const buyBtn = row.locator('button').filter({ hasText: /\$/ }).first();
         await buyBtn.scrollIntoViewIfNeeded();
         await buyBtn.click();
@@ -1449,7 +1458,7 @@ try {
       const countBefore = await page.locator('[data-testid="catalog-result-count-mobile"]').textContent();
       assert.ok(/9\s+бит/.test(countBefore || ''), `Expected 9 beats for 159 bpm, got: ${countBefore}`);
 
-      await page.locator('button').filter({ hasText: /Фильтры|Filters/i }).first().click();
+      await page.getByTestId('mobile-filters-open-btn').click();
       await page.waitForSelector('[data-testid="mobile-filter-key-select"]');
       await page.locator('[data-testid="mobile-filter-key-select"]').selectOption('C Min');
       await page.waitForTimeout(150);
@@ -1464,7 +1473,7 @@ try {
       assert.ok(!page.url().includes('key=C'), 'Cancel preserved URL');
 
       // Reopen & Apply -> becomes 3 beats!
-      await page.locator('button').filter({ hasText: /Фильтры|Filters/i }).first().click();
+      await page.getByTestId('mobile-filters-open-btn').click();
       await page.locator('[data-testid="mobile-filter-key-select"]').selectOption('C Min');
       await page.locator('[data-testid="mobile-filters-apply-btn"]').click();
       await page.waitForTimeout(200);

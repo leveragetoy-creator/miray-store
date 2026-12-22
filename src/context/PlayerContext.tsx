@@ -891,6 +891,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Keyboard hotkeys (ignored when typing in inputs/textareas/selects)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // The topmost modal owns Escape and keyboard navigation.
+      if (e.defaultPrevented || document.querySelector('dialog[open], [aria-modal="true"]')) return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase() || '';
       const isTyping =
@@ -906,6 +908,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       if (isTyping) return;
       if (!currentBeatRef.current) return;
+      if (e.code === 'Space' && target?.closest('button,a,[role="button"],[role="slider"]')) return;
 
       if (e.code === 'Space') {
         e.preventDefault();

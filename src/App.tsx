@@ -6,6 +6,8 @@ import {
   recordSearchTerm,
   recordStoreVisit,
 } from './api/client';
+import './shell.css';
+import { useMotion, useEntrance } from './utils/useMotion';
 import { AccountModal } from './components/AccountModal';
 import { AuthModal } from './components/AuthModal';
 import { BeatCard } from './components/BeatCard';
@@ -211,7 +213,7 @@ const BeatStoreApp: React.FC = () => {
           });
         });
       } else {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        window.scrollTo({ top: 0 });
       }
     },
     [visibleCount]
@@ -642,7 +644,7 @@ const BeatStoreApp: React.FC = () => {
       navigate('/');
     }
     setTimeout(() => {
-      document.getElementById('full-catalog-list')?.scrollIntoView({ behavior: 'smooth' });
+      document.getElementById('full-catalog-list')?.scrollIntoView();
     }, 60);
   };
 
@@ -696,6 +698,9 @@ const BeatStoreApp: React.FC = () => {
     }
   }, [route, activeDetailBeat, store]);
 
+  const motion = useMotion(store?.settings.heroAnimationEnabled !== false);
+  useEntrance(motion.active, route.type, Boolean(store && !loading));
+
   if (loading) {
     return (
       <div className="min-h-screen bg-[#0b0a0a]">
@@ -707,13 +712,13 @@ const BeatStoreApp: React.FC = () => {
   if (error || !store) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-[#0b0a0a] px-4 text-center">
-        <h2 className="font-poster text-2xl text-[#f2eade]">Store Server Unavailable</h2>
+        <h2 className="font-poster text-2xl text-[#f2eade]">{lang === 'ru' ? 'Магазин временно недоступен' : 'Store temporarily unavailable'}</h2>
         <p className="mt-2 max-w-md text-sm text-[#afa79d]">{error || 'Unable to load beats.'}</p>
         <button
           onClick={loadStore}
           className="btn-accent mt-6 inline-flex items-center gap-2 rounded-[4px] px-5 py-2.5 text-sm font-bold cursor-pointer"
         >
-          <RotateCcw className="h-4 w-4" /> Retry Connection
+          <RotateCcw className="h-4 w-4" /> {lang === 'ru' ? 'Повторить' : 'Try again'}
         </button>
       </div>
     );
@@ -721,7 +726,8 @@ const BeatStoreApp: React.FC = () => {
 
   return (
     <div
-      className="min-h-screen bg-[#0b0a0a] text-[#f2eade]"
+      className="miray-app min-h-screen text-[#f2eade]"
+      data-page={route.type}
       style={{
         paddingBottom: currentBeat
           ? 'calc(var(--sticky-player-height, 76px) + 1rem + env(safe-area-inset-bottom, 0px))'
@@ -742,11 +748,11 @@ const BeatStoreApp: React.FC = () => {
             setFavoritesOnly(true);
             navigate('/');
             setTimeout(() => {
-              document.getElementById('full-catalog-list')?.scrollIntoView({ behavior: 'smooth' });
+              document.getElementById('full-catalog-list')?.scrollIntoView();
             }, 90);
           } else {
             setFavoritesOnly((v) => !v);
-            document.getElementById('full-catalog-list')?.scrollIntoView({ behavior: 'smooth' });
+            document.getElementById('full-catalog-list')?.scrollIntoView();
           }
         }}
         onNavigate={(to) => navigate(to)}
@@ -835,31 +841,19 @@ const BeatStoreApp: React.FC = () => {
       ) : (
         <>
           <HeroSpotlight
-            settings={store.settings}
             beats={visibleBeats}
             spotlightBeat={heroFeaturedBeat}
-            searchQuery={searchInput}
-            recentSearches={recentSearches}
-            popularSearches={popularSearches}
-            selectedGenre={selectedGenre}
-            onSearchChange={setSearchInput}
-            onCommitSearch={commitSearch}
-            onClearRecentSearches={clearRecentSearches}
-            onSelectGenre={(g) => {
-              setSelectedGenre(g);
-              document.getElementById('full-catalog-list')?.scrollIntoView({ behavior: 'smooth' });
-            }}
-            onOpenLicenseModal={(beat) => openLicenseModal(beat)}
+            motion={motion}
             onOpenCustomBeat={() => setCustomBeatOpen(true)}
             onOpenBeatPage={handleOpenBeatPage}
           />
 
           <main id="catalog" className="mx-auto w-[min(92%,1420px)] sm:w-[min(88%,1420px)] py-8 sm:py-10">
-            {/* Full Catalog Header (Theatrical Poster Bar + Quick Genre Pills + Active Global License) */}
-            <div id="full-catalog-list" className="mb-4">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            {/* Catalog header and quick genre filters */}
+            <>
+              <div id="full-catalog-list" className="archive-head mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-4 sm:gap-6">
-                  <div className="flex items-start gap-2">
+                  <div className="archive-title flex items-start gap-2">
                     <h2 className="font-poster text-[28px] sm:text-[36px] lg:text-[42px] leading-[1.05] text-[#f2eade]">
                       {lang === 'ru' ? 'КАТАЛОГ' : 'BEATS'}
                     </h2>
@@ -870,7 +864,7 @@ const BeatStoreApp: React.FC = () => {
 
                   {/* Quick Genre Pills directly alongside poster title */}
                   {genres.length > 2 && (
-                    <div className="flex flex-wrap items-center gap-1" role="group" aria-label={t.catalog.genreLabel}>
+                    <div className="archive-genres flex flex-wrap items-center gap-1" role="group" aria-label={t.catalog.genreLabel}>
                       {genres.slice(0, 6).map((g) => {
                         const active = selectedGenre === g;
                         return (
@@ -920,10 +914,13 @@ const BeatStoreApp: React.FC = () => {
 
               <FilterBar
                 searchQuery={searchInput}
+                recentSearches={recentSearches}
+                popularSearches={popularSearches}
+                onClearRecentSearches={clearRecentSearches}
                 onSearchChange={setSearchInput}
-                onSearchSubmit={() => {
-                  commitSearch(searchInput);
-                  document.getElementById('full-catalog-list')?.scrollIntoView({ behavior: 'smooth' });
+                onSearchSubmit={(term) => {
+                  commitSearch(term);
+                  document.getElementById('full-catalog-list')?.scrollIntoView();
                 }}
                 genres={genres}
                 keys={keys}
@@ -962,7 +959,7 @@ const BeatStoreApp: React.FC = () => {
                 onApplyMobileFilters={handleApplyMobileFilters}
                 computeDraftCount={computeDraftFilterCount}
               />
-            </div>
+            </>
 
             {/* Catalog List / Cards / Empty Favorites / No Exact Matches + Separate Similar Results */}
             {isEmptyFavoritesView ? (
@@ -1133,7 +1130,7 @@ const BeatStoreApp: React.FC = () => {
                           onClick={() =>
                             document
                               .getElementById('full-catalog-list')
-                              ?.scrollIntoView({ behavior: 'smooth' })
+                              ?.scrollIntoView()
                           }
                           className="btn-night-outline inline-flex h-11 items-center gap-1.5 rounded-[4px] px-4 text-xs font-semibold cursor-pointer"
                         >
@@ -1149,7 +1146,7 @@ const BeatStoreApp: React.FC = () => {
 
             {/* Spotlight Selection (preserved admin-curated shelf below primary catalog) */}
             {viewMode === 'hybrid' && !hasActiveFilters && spotlightBeats.length > 0 && (
-              <section className="mt-12 border-t border-[#312b29] pt-10">
+              <section data-entrance className="mt-12 border-t border-[#312b29] pt-10">
                 <div className="mb-4 flex items-end justify-between">
                   <div>
                     <span className="font-mono-tech text-[10px] tracking-[0.2em] text-[#cab38b] uppercase">
@@ -1161,11 +1158,11 @@ const BeatStoreApp: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex gap-3.5 overflow-x-auto pb-2 snap-x snap-mandatory no-scrollbar sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:overflow-visible sm:pb-0">
+                <div className="shelf-covers no-scrollbar">
                   {spotlightBeats.map((beat) => (
                     <div
                       key={beat.id}
-                      className="min-w-[235px] max-w-[255px] snap-start sm:min-w-0 sm:max-w-none"
+                      className="min-w-0 snap-start"
                     >
                       <BeatCard
                         beat={beat}
@@ -1184,7 +1181,7 @@ const BeatStoreApp: React.FC = () => {
 
             {/* Type Beat Collections & Browse by Mood */}
             {!hasActiveFilters && (
-              <div className="mt-12 border-t border-[#312b29] pt-10">
+              <div data-entrance className="mt-12 border-t border-[#312b29] pt-10">
                 <CollectionsSection
                   beats={visibleBeats}
                   onOpenCollection={(slug) => navigate(`/type-beats/${slug}`)}
@@ -1192,7 +1189,7 @@ const BeatStoreApp: React.FC = () => {
                     setSelectedMood(mood);
                     document
                       .getElementById('full-catalog-list')
-                      ?.scrollIntoView({ behavior: 'smooth' });
+                      ?.scrollIntoView();
                   }}
                 />
               </div>

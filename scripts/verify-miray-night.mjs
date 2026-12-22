@@ -1,8 +1,8 @@
 /**
- * MIRAY Night Theme & Storefront End-to-End Playwright Verification
+ * MIRAY After Hours theme and storefront verification
  *
  * Verifies in an isolated temp DATA_ROOT (zero prod/Render impact):
- * - RU & EN layouts at 360, 390, 768, 1440 widths (zero horizontal overflow, zero clipping)
+ * - RU & EN layouts from 320 to 1440 pixels (no horizontal page overflow)
  * - Theatrical hero poster (brand/miray.svg + brand/stage.webp + no slogans + viewfinder)
  * - Keyboard navigation, visible focus ring (:focus-visible), '/' search shortcut, Escape closes modals
  * - BPM & key search (159, Cm) + active player track & position preserved across search/filter/cart
@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
+import { blockExternalRequests } from './test-local-store.mjs';
 
 const TEST_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'miray-night-verify-'));
 const SHOT_DIR = process.env.SHOT_DIR || path.join(TEST_ROOT, 'screenshots');
@@ -221,15 +222,14 @@ try {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
   page.setDefaultTimeout(12000);
-  await page.route('https://fonts.googleapis.com/**', (r) => r.abort());
-  await page.route('https://fonts.gstatic.com/**', (r) => r.abort());
-  await page.route('https://telegram.org/**', (r) => r.abort());
+  await blockExternalRequests(page, baseUrl);
 
   const ensureLang = async (lang) => {
     await page.evaluate((l) => localStorage.setItem('miray_lang_v1', l), lang);
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#full-catalog-list');
-    await page.waitForTimeout(300);
+    await page.evaluate(async () => { await document.fonts.ready; });
+    await page.waitForTimeout(620);
   };
 
   await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
@@ -258,14 +258,57 @@ try {
   // Capture Desktop 1440 RU
   await page.screenshot({ path: path.join(SHOT_DIR, 'night_desktop_1440_ru.png') });
 
-  // 2. Check all 4 viewports (360, 390, 768, 1440) in RU & EN for zero overflow & clean rendering
+  await page.evaluate(async () => {
+    const img = new Image();
+    img.src = '/brand/studio.webp';
+    await img.decode();
+  });
+  const sceneButton = page.getByTestId('stage-scene');
+  const motionButton = page.getByTestId('stage-motion');
+  await sceneButton.click();
+  await page.waitForSelector('[data-scene="portrait"]');
+  await page.waitForTimeout(740);
+  await page.screenshot({path: path.join(SHOT_DIR, 'portrait.png')});
+  await sceneButton.click();
+  await page.waitForSelector('[data-scene="studio"]');
+  await motionButton.click();
+  await page.waitForSelector('html[data-motion="off"]');
+  assert.equal(await page.locator('.booth-dust').count(), 0);
+  await ensureLang('ru');
+  assert.equal(await page.locator('html').getAttribute('data-motion'), 'off');
+  await motionButton.click();
+  await page.waitForSelector('.booth-dust');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.waitForSelector('html[data-motion="off"]');
+  assert.equal(await page.locator('.booth-dust').count(), 0);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.waitForSelector('html[data-motion="on"]');
+  const filterToggle = page.getByTestId('desktop-filters-toggle');
+  assert.equal(await filterToggle.getAttribute('aria-expanded'), 'false');
+  await filterToggle.click();
+  await page.waitForSelector('#mr-expanded-filters[aria-hidden="false"] select');
+  await filterToggle.click();
+  await page.waitForSelector('#mr-expanded-filters[aria-hidden="true"]');
+  await page.locator('.house-profile').click();
+  await page.waitForSelector('.pass-login');
+  await page.waitForTimeout(410);
+  await page.screenshot({path: path.join(SHOT_DIR, 'login.png')});
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.pass-login', {state:'detached'});
+  console.log('  [PASS] Scene swap, persistent motion preference, reduced motion, desktop filters & sign-in panel');
+
+  // 2. Check responsive viewports in RU & EN for zero overflow & clean rendering
   for (const lang of ['ru', 'en']) {
     await ensureLang(lang);
     for (const [w, h] of [
       [1440, 900],
+      [1120, 800],
+      [980, 960],
       [768, 1024],
+      [720, 880],
       [390, 844],
       [360, 740],
+      [320, 690],
     ]) {
       await page.setViewportSize({ width: w, height: h });
       await page.waitForTimeout(180);
@@ -274,11 +317,27 @@ try {
         clientW: document.documentElement.clientWidth,
         heroVisible: Boolean(document.querySelector('[data-testid="hero-listen-btn"]')?.getBoundingClientRect().height),
       }));
+      if (overflow.scrollW > overflow.clientW + 1) {
+        await page.screenshot({path: path.join(SHOT_DIR, 'overflow.png')});
+        console.log('Overflow candidates', await page.evaluate(() =>
+          Array.from(document.querySelectorAll('body *')).filter(el =>
+            el.getBoundingClientRect().right > window.innerWidth + 2 && el.clientWidth > 100)
+            .filter(el => {
+              let parent = el.parentElement;
+              while (parent && parent !== document.body) {
+                if (getComputedStyle(parent).overflowX !== 'visible') return false;
+                parent = parent.parentElement;
+              }
+              return true;
+            })
+            .slice(0, 16).map(el => [el.tagName, el.getAttribute('class')?.slice(0,92), el.clientWidth, el.getBoundingClientRect().right])));
+      }
       assert.ok(
         overflow.scrollW <= overflow.clientW + 1,
         `No horizontal overflow at ${w}x${h} (${lang}): scrollW=${overflow.scrollW}, clientW=${overflow.clientW}`
       );
       assert.equal(overflow.heroVisible, true, `Hero CTA visible at ${w}x${h} (${lang})`);
+      if (w === 768 && lang === 'ru') await page.screenshot({ path: path.join(SHOT_DIR, 'tablet.png') });
       if (w === 390 && lang === 'ru') {
         await page.screenshot({ path: path.join(SHOT_DIR, 'night_mobile_390_ru.png') });
       }
@@ -290,7 +349,15 @@ try {
       }
     }
   }
-  console.log('  [PASS] 2. RU & EN verified across 360, 390, 768, 1440 (zero horizontal overflow)');
+  await page.locator('.house-hamburger').click();
+  await page.waitForSelector('#house-menu[open]');
+  await page.waitForTimeout(380);
+  await page.screenshot({path: path.join(SHOT_DIR, 'menu_320.png')});
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#house-menu[open]', {state:'hidden'});
+  await page.getByTestId('mobile-filters-open-btn').click();
+  await page.getByTestId('mobile-filters-close-btn').click();
+  console.log('  [PASS] 2. RU & EN verified across 320–1440 (zero horizontal overflow), mobile menu & filters');
 
   // 3. Keyboard shortcut '/', focus-visible, player persistence across search/filter/cart, seek & track switch
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -338,6 +405,7 @@ try {
   assert.ok(nextTrackText?.includes('SORT'), 'Next track switched player to SORT');
   console.log('  [PASS] 3. Keyboard "/", focus ring, BPM+Key search, seek & player persistence verified');
 
+  await page.screenshot({path: path.join(SHOT_DIR, 'catalog-player.png')});
   // 4. Open License Modal with active StickyPlayer on mobile (390x844), check elementFromPoint & Escape close
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(200);
@@ -355,6 +423,8 @@ try {
   await xortPriceBtn.click();
   await page.waitForSelector('[data-testid="license-add-to-cart-btn"]');
   await page.locator('[role="dialog"]').getByText(/WAV/i).first().click();
+  await page.waitForTimeout(340);
+  await page.screenshot({path: path.join(SHOT_DIR, 'license.png')});
   const hitCheck = await page.evaluate(() => {
     const btn = document.querySelector('[data-testid="license-add-to-cart-btn"]');
     if (!btn) return { ok: false };
@@ -402,6 +472,7 @@ try {
   await page.waitForURL(/\/order\/MR-/);
   await page.waitForTimeout(350);
 
+  await page.screenshot({path: path.join(SHOT_DIR, 'order-status.png')});
   const orderUrl = page.url();
   const orderCode = orderUrl.match(/\/order\/(MR-\d+)/)?.[1];
   assert.ok(orderCode, `Guest manual_request order created (${orderCode})`);
@@ -435,7 +506,30 @@ try {
   assert.ok(historyText?.includes(orderCode), `/my-orders recovery displays guest order ${orderCode}`);
   console.log(`  [PASS] 5. Guest manual_request order (${orderCode}), locked files (403), and /my-orders OTP recovery verified`);
 
-  console.log(`\n✅ ALL 5/5 MIRAY NIGHT VERIFICATION CHECKS PASSED!`);
+  await page.goto(baseUrl + '/admin', { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#studio-password');
+  await page.waitForTimeout(350);
+  await page.screenshot({path: path.join(SHOT_DIR, 'studio-gate.png')});
+  await page.locator('#studio-password').fill(process.env.ADMIN_PASSWORD);
+  await page.locator('.studio-gate button[type="submit"]').click();
+  await page.waitForSelector('.studio-workspace');
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({width, height: 900});
+    await page.waitForTimeout(380);
+    await page.screenshot({path: path.join(SHOT_DIR, 'studio-' + width + '.png')});
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'Studio overflow at ' + width);
+  }
+  await page.goto(baseUrl, {waitUntil:'domcontentloaded'});
+  await page.getByTestId('hero-next').click();
+  await page.waitForSelector('.booth-cue strong:text-is("SORT")');
+  await page.getByTestId('hero-prev').click();
+  await page.waitForSelector('.booth-cue strong:text-is("XORT")');
+  await page.locator('.deck-ident > button').first().click();
+  await page.waitForSelector('.deck-full');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.deck-full', {state:'hidden'});
+  console.log('  [PASS] 6. Studio test login, responsive layout, hero queue and expanded player verified');
+  console.log(`\n✅ ALL MIRAY AFTER HOURS VERIFICATION CHECKS PASSED!`);
   console.log(`   Screenshots saved to: ${SHOT_DIR}\n`);
 } finally {
   await browser.close();

@@ -236,35 +236,35 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
   const offerLinks = confirmedOffer ? buildChannelLinks(settings, offerSummaryText) : null;
 
   const inputClass =
-    'w-full rounded-xl border border-white/10 bg-black/50 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#cab38b]';
+    'commerce-field w-full px-3.5 py-2.5 text-sm';
 
   return (
     <>
       <ModalPortal isOpen={Boolean(beat)} onClose={onClose} zIndexClass="z-[120]">
         <div
           onClick={onClose}
-          className="flex h-[100dvh] w-full items-end sm:items-center justify-center bg-black/82 sm:p-4 backdrop-blur-md"
+          className="commerce-backdrop flex h-[100dvh] w-full items-end sm:items-center justify-center sm:p-4"
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-label={beat.title}
             onClick={(e) => e.stopPropagation()}
-            className="relative flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl border border-white/12 bg-[#151111] shadow-2xl"
+            className="commerce-dialog relative flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden"
           >
             {/* Sticky Header */}
-            <div className="flex items-center justify-between gap-3 border-b border-white/10 px-5 py-4 shrink-0">
+            <div className="commerce-heading">
               <div className="flex items-center gap-3 min-w-0">
                 <img
                   src={beat.coverUrl}
                   alt={beat.title}
-                  className="h-12 w-12 shrink-0 rounded-xl border border-white/10 object-cover"
+                  className="h-12 w-12 shrink-0 rounded-[var(--radius-control)] border border-[var(--rule)] object-cover"
                 />
                 <div className="min-w-0">
-                  <h3 className="font-display truncate text-base sm:text-lg font-bold text-white">
+                  <h3 className="font-poster truncate text-2xl">
                     {beat.title}
                   </h3>
-                  <p className="font-mono-tech text-[11px] text-zinc-400">
+                  <p className="font-mono-tech truncate text-[11px] text-[var(--gold)]">
                     {beat.bpm} BPM • {beat.musicalKey} • {beat.genre}
                   </p>
                 </div>
@@ -274,34 +274,26 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label={t.licensing.closeModal}
-                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-400 hover:text-white cursor-pointer"
+                className="commerce-icon"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {/* Tabs */}
-            <div className="px-5 pt-3.5 shrink-0">
-              <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-white/10 bg-black/45 p-1">
+            <div className="commerce-tabs shrink-0">
+              <div className="grid grid-cols-2">
                 <button
                   type="button"
                   onClick={() => setTab('lease')}
-                  className={`h-9 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                    tab === 'lease'
-                      ? 'bg-[#b82721] text-[#fff7e9]'
-                      : 'text-zinc-400 hover:text-white'
-                  }`}
+                  aria-pressed={tab === 'lease'}
                 >
                   {t.licensing.leaseTab}
                 </button>
                 <button
                   type="button"
                   onClick={() => setTab('exclusive')}
-                  className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                    tab === 'exclusive'
-                      ? 'bg-[#b82721] text-[#fff7e9]'
-                      : 'text-zinc-400 hover:text-white'
-                  }`}
+                  aria-pressed={tab === 'exclusive'}
                 >
                   <Crown className="h-3.5 w-3.5" />
                   <span>{t.licensing.exclusiveTab}</span>
@@ -310,80 +302,54 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
             </div>
 
             {/* Scrollable Body */}
-            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+            <div className="commerce-scroll flex-1 overflow-y-auto px-5 py-4 space-y-4">
               {isSold && (
-                <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
+                <div role="alert" className="commerce-error">
                   {t.catalog.licenseUnavailable}
                 </div>
               )}
 
               {tab === 'lease' ? (
                 <>
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div className="commerce-choices grid grid-cols-1 gap-3 sm:grid-cols-2">
                     {leaseTiers.map((tier) => {
                       const key = tier.key as LeaseLicenseKey;
                       const price = getTierPrice(key);
                       const isSelected = selectedKey === key;
                       return (
-                        <div
-                          key={key}
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => handleSelectTier(key)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              handleSelectTier(key);
-                            }
-                          }}
-                          className={`rounded-2xl border p-4 transition-all cursor-pointer ${
-                            isSelected
-                              ? 'border-[#84352b] bg-[#2c1614]/60'
-                              : 'border-white/10 bg-black/35 hover:border-white/25'
-                          }`}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <span
-                                className={`inline-block rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider ${
-                                  isSelected
-                                    ? 'bg-[#b82721] text-[#fff7e9]'
-                                    : 'bg-white/10 text-zinc-400'
-                                }`}
-                              >
-                                {tier.badge}
-                              </span>
-                              <h4 className="font-display mt-1.5 text-sm font-bold text-white">
-                                {tier.name}
-                              </h4>
-                            </div>
-                            <span className="font-mono-tech text-lg font-bold text-[#cab38b]">
-                              {formatMoney(price)}
-                            </span>
-                          </div>
-
-                          <p className="mt-1.5 font-mono-tech text-[11px] text-zinc-300">
-                            {tier.format}
-                          </p>
-
-                          <ul className="mt-3 space-y-1 text-[11px] text-zinc-400">
-                            {tier.features.slice(0, 3).map((f, idx) => (
-                              <li key={idx} className="flex items-center gap-1.5">
-                                <Check className="h-3 w-3 shrink-0 text-[#cab38b]" />
-                                <span>{f}</span>
-                              </li>
-                            ))}
-                          </ul>
-
+                        <div key={key} className="license-choice" data-selected={isSelected}>
                           <button
                             type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setContractPreviewKey(key);
-                            }}
-                            className="mt-3 inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 hover:text-white cursor-pointer"
+                            aria-pressed={isSelected}
+                            onClick={() => handleSelectTier(key)}
+                            className="license-pick"
                           >
-                            <FileText className="h-3 w-3" /> {t.licensing.previewContract}
+                            <span className="flex items-center justify-between gap-2">
+                              <span className="ticket-stamp">
+                                <span className="choice-mark" aria-hidden="true">
+                                  {isSelected && <Check size={12} strokeWidth={3} />}
+                                </span>
+                                {tier.badge}
+                              </span>
+                              <span className="choice-price">{formatMoney(price)}</span>
+                            </span>
+                            <span className="font-poster mt-1 block text-xl">{tier.name}</span>
+                            <span className="ticket-format font-mono-tech">{tier.format}</span>
+                            <span className="choice-features">
+                              {tier.features.slice(0, 3).map((f, idx) => (
+                                <span key={idx} className="flex items-center gap-1.5">
+                                  <Check className="h-3 w-3 shrink-0 text-[var(--gold)]" aria-hidden="true" />
+                                  <span>{f}</span>
+                                </span>
+                              ))}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setContractPreviewKey(key)}
+                            className="ticket-preview"
+                          >
+                            <FileText className="h-3.5 w-3.5" /> {t.licensing.previewContract}
                           </button>
                         </div>
                       );
@@ -394,7 +360,8 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowCompare((v) => !v)}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-300 hover:text-[#f35b4f] cursor-pointer"
+                    aria-expanded={showCompare}
+                    className="btn-night-outline inline-flex w-full min-h-10 items-center justify-center gap-2 text-xs font-semibold cursor-pointer"
                   >
                     <span>
                       {showCompare ? t.licensing.hideCompare : t.licensing.compareToggle}
@@ -407,32 +374,32 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                   </button>
 
                   {showCompare && (
-                    <div className="overflow-x-auto rounded-2xl border border-white/10 bg-black/40">
+                    <div className="ticket-compare" tabIndex={0} role="region" aria-label={t.licensing.compareToggle}>
                       <table className="w-full min-w-[460px] text-left text-[11px]">
                         <thead>
-                          <tr className="border-b border-white/10 text-zinc-400 font-mono-tech uppercase text-[10px]">
+                          <tr className="border-b border-[var(--rule)] text-[var(--low)] font-mono-tech uppercase text-[10px]">
                             <th className="px-3 py-2">{t.licensing.compareFeature}</th>
                             {leaseTiers.map((tier) => (
-                              <th key={tier.key} className="px-3 py-2 text-white">
+                              <th key={tier.key} className="px-3 py-2 text-[var(--fg)]">
                                 {tier.name}
                               </th>
                             ))}
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-white/[0.06] text-zinc-300">
+                        <tbody className="divide-y divide-[var(--rule)] text-[var(--fg)]">
                           <tr>
-                            <td className="px-3 py-2 text-zinc-400">{t.licensing.comparePrice}</td>
+                            <td className="px-3 py-2 text-[var(--low)]">{t.licensing.comparePrice}</td>
                             {leaseTiers.map((tier) => (
                               <td
                                 key={tier.key}
-                                className="px-3 py-2 font-mono-tech font-bold text-[#cab38b]"
+                                className="px-3 py-2 font-mono-tech font-bold text-[var(--gold)]"
                               >
                                 {formatMoney(getTierPrice(tier.key as LeaseLicenseKey))}
                               </td>
                             ))}
                           </tr>
                           <tr>
-                            <td className="px-3 py-2 text-zinc-400">{t.licensing.compareStreams}</td>
+                            <td className="px-3 py-2 text-[var(--low)]">{t.licensing.compareStreams}</td>
                             {leaseTiers.map((tier) => (
                               <td key={tier.key} className="px-3 py-2">
                                 {tier.streamsCap}
@@ -440,7 +407,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                             ))}
                           </tr>
                           <tr>
-                            <td className="px-3 py-2 text-zinc-400">{t.licensing.compareVideos}</td>
+                            <td className="px-3 py-2 text-[var(--low)]">{t.licensing.compareVideos}</td>
                             {leaseTiers.map((tier) => (
                               <td key={tier.key} className="px-3 py-2">
                                 {tier.musicVideos}
@@ -453,16 +420,16 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                   )}
                 </>
               ) : confirmedOffer ? (
-                <div className="space-y-4 rounded-2xl border border-[#84352b] bg-[#2c1614]/60 p-4">
+                <div className="space-y-4 commerce-alert p-4">
                   <div>
-                    <span className="font-mono-tech text-xs font-bold text-[#cab38b]">
+                    <span className="font-mono-tech text-xs font-bold text-[var(--gold)]">
                       #{confirmedOffer.orderCode}
                     </span>
-                    <h4 className="font-display mt-1 text-lg font-bold text-white">
+                    <h4 className="font-display mt-1 text-lg font-bold text-[var(--fg)]">
                       {t.licensing.offerSentTitle}
                     </h4>
                   </div>
-                  <div className="rounded-xl border border-white/10 bg-black/45 p-3 font-mono-tech text-[11px] text-zinc-300 whitespace-pre-wrap">
+                  <div className="rounded-[var(--radius-control)] border border-[var(--rule)] bg-[var(--bg)] p-3 font-mono-tech text-[11px] text-[var(--fg)] whitespace-pre-wrap">
                     {offerSummaryText}
                   </div>
                   <div className="grid grid-cols-1 gap-2">
@@ -471,7 +438,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                         href={offerLinks.telegramUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="btn-accent inline-flex items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold"
+                        className="btn-accent inline-flex items-center justify-center gap-2 rounded-[var(--radius-control)] py-2.5 text-xs font-bold"
                       >
                         <Send className="h-3.5 w-3.5" /> {t.cart.sendTelegram}
                       </a>
@@ -481,7 +448,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                         href={offerLinks.instagramUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 py-2.5 text-xs font-semibold text-white"
+                        className="inline-flex items-center justify-center gap-2 btn-night-outline py-2.5 text-xs font-semibold text-[var(--fg)]"
                       >
                         <ExternalLink className="h-3.5 w-3.5" /> {t.cart.sendInstagram}
                       </a>
@@ -490,24 +457,24 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                 </div>
               ) : (
                 <form id="exclusive-offer-form" onSubmit={handleExclusiveSubmit} className="space-y-3">
-                  <div className="rounded-2xl border border-[#84352b] bg-[#2c1614]/60 p-3.5">
+                  <div className="commerce-alert p-3.5">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="font-display text-sm font-bold text-white">
+                      <p className="font-display text-sm font-bold text-[var(--fg)]">
                         {t.licensing.exclusiveOfferTitle}
                       </p>
                       <button
                         type="button"
                         onClick={() => setContractPreviewKey('exclusive')}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#cab38b] hover:underline cursor-pointer"
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--gold)] hover:underline cursor-pointer"
                       >
                         <FileText className="h-3 w-3" /> {t.licensing.samplePdf}
                       </button>
                     </div>
-                    <p className="mt-1 text-xs text-zinc-400">{t.licensing.exclusiveOfferDesc}</p>
+                    <p className="mt-1 text-xs text-[var(--low)]">{t.licensing.exclusiveOfferDesc}</p>
                   </div>
 
                   {offerError && (
-                    <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                    <div role="alert" className="commerce-error">
                       {offerError}
                     </div>
                   )}
@@ -525,10 +492,11 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
-                      <label className="mb-1 block text-xs font-medium text-zinc-300">
+                      <label htmlFor="licensemodal-artistName" className="mb-1 block text-xs font-medium text-[var(--fg)]">
                         {t.cart.artistName}
                       </label>
                       <input
+                        id="licensemodal-artistName"
                         required
                         value={artistName}
                         onChange={(e) => setArtistName(e.target.value)}
@@ -537,10 +505,11 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-medium text-zinc-300">
+                      <label htmlFor="licensemodal-email" className="mb-1 block text-xs font-medium text-[var(--fg)]">
                         {t.customModal.emailLabel}
                       </label>
                       <input
+                        id="licensemodal-email"
                         required
                         type="email"
                         value={email}
@@ -553,10 +522,11 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
-                      <label className="mb-1 block text-xs font-medium text-zinc-300">
+                      <label htmlFor="licensemodal-socialHandle" className="mb-1 block text-xs font-medium text-[var(--fg)]">
                         {t.cart.handleLabel}
                       </label>
                       <input
+                        id="licensemodal-socialHandle"
                         value={socialHandle}
                         onChange={(e) => setSocialHandle(e.target.value)}
                         placeholder={t.cart.handlePlaceholder}
@@ -564,10 +534,11 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-medium text-zinc-300">
+                      <label htmlFor="licensemodal-offerAmount" className="mb-1 block text-xs font-medium text-[var(--fg)]">
                         {t.licensing.offerAmountLabel}
                       </label>
                       <input
+                        id="licensemodal-offerAmount"
                         required
                         type="number"
                         min={50}
@@ -579,10 +550,11 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-zinc-300">
+                    <label htmlFor="licensemodal-notes" className="mb-1 block text-xs font-medium text-[var(--fg)]">
                       {t.customModal.notesLabel}
                     </label>
                     <textarea
+                      id="licensemodal-notes"
                       rows={2}
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
@@ -595,14 +567,14 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
             </div>
 
             {/* Pinned Sticky Action Footer — ALWAYS above StickyPlayer & 100% clickable! */}
-            <div className="shrink-0 border-t border-white/10 bg-[#151111] px-5 py-3.5 pb-safe space-y-2">
+            <div className="commerce-actions shrink-0 px-5 py-3.5 pb-safe space-y-2">
               {tab === 'lease' && leaseOfferAllowed && leaseOfferOpen && (
                 <form
                   onSubmit={handleLeasePriceOfferSubmit}
                   data-testid="lease-price-offer-form"
-                  className="rounded-2xl border border-[#84352b] bg-black/55 p-3 space-y-2"
+                  className="commerce-offer p-3 space-y-2"
                 >
-                  <div className="flex items-center justify-between text-xs font-bold text-[#cab38b]">
+                  <div className="flex items-center justify-between text-xs font-bold text-[var(--gold)]">
                     <span>
                       {lang === 'ru'
                         ? `Предложить свою цену (${selectedKey.toUpperCase()})`
@@ -611,31 +583,34 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setLeaseOfferOpen(false)}
-                      className="text-[11px] text-zinc-400 hover:text-white cursor-pointer"
+                      className="text-[11px] text-[var(--low)] hover:text-[var(--fg)] cursor-pointer"
                     >
                       {lang === 'ru' ? 'Скрыть' : 'Close'}
                     </button>
                   </div>
                   {leaseOfferError && (
-                    <p className="text-[11px] text-rose-300">{leaseOfferError}</p>
+                    <p className="text-[11px] commerce-error">{leaseOfferError}</p>
                   )}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <input
+                      aria-label={t.cart.artistName}
                       required
                       value={artistName}
                       onChange={(e) => setArtistName(e.target.value)}
                       placeholder={t.cart.artistPlaceholder}
-                      className="rounded-xl border border-white/10 bg-black/60 px-2.5 py-2 text-xs text-white outline-none focus:border-[#cab38b]"
+                      className="commerce-field min-w-0 px-2.5 py-2 text-xs"
                     />
                     <input
+                      aria-label={t.cart.emailLabel}
                       required
                       type="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder={t.cart.emailPlaceholder}
-                      className="rounded-xl border border-white/10 bg-black/60 px-2.5 py-2 text-xs text-white outline-none focus:border-[#cab38b]"
+                      className="commerce-field min-w-0 px-2.5 py-2 text-xs"
                     />
                     <input
+                      aria-label={lang === 'ru' ? 'Цена USD' : 'Offer USD'}
                       required
                       type="number"
                       step="0.01"
@@ -643,10 +618,10 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                       value={leaseOfferAmount}
                       onChange={(e) => setLeaseOfferAmount(e.target.value)}
                       placeholder={lang === 'ru' ? 'Цена USD' : 'Offer USD'}
-                      className="rounded-xl border border-white/10 bg-black/60 px-2.5 py-2 font-mono-tech text-xs text-white outline-none focus:border-[#cab38b]"
+                      className="commerce-field min-w-0 px-2.5 py-2 font-mono-tech text-xs"
                     />
                   </div>
-                  <p className="text-[10px] text-zinc-400">
+                  <p className="text-[10px] text-[var(--low)]">
                     {lang === 'ru'
                       ? 'Согласование цены не открывает файлы — после одобрения создаётся заказ на оплату и ручную проверку.'
                       : 'Agreeing on a price never unlocks files — once accepted, an order is created for payment and manual owner verification.'}
@@ -654,7 +629,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                   <button
                     type="submit"
                     disabled={leaseOfferSubmitting}
-                    className="btn-accent inline-flex h-9 w-full items-center justify-center rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
+                    className="btn-accent inline-flex h-9 w-full items-center justify-center rounded-[var(--radius-control)] text-xs font-bold cursor-pointer disabled:opacity-50"
                   >
                     {leaseOfferSubmitting
                       ? lang === 'ru'
@@ -674,10 +649,10 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                     data-testid="license-add-to-cart-btn"
                     disabled={isSold}
                     onClick={handleAddToCart}
-                    className="btn-accent inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl text-sm font-bold disabled:opacity-40 cursor-pointer"
+                    className="btn-accent inline-flex h-12 w-full items-center justify-center gap-2 rounded-[var(--radius-control)] text-sm font-bold disabled:opacity-40 cursor-pointer"
                   >
                     <ShoppingBag className="h-4 w-4" />
-                    <span>
+                    <span aria-live="polite" aria-atomic="true">
                       {cartEntry
                         ? `${t.licensing.updateCart} • ${formatMoney(getTierPrice(selectedKey))}`
                         : `${t.licensing.addToCart} • ${formatMoney(getTierPrice(selectedKey))}`}
@@ -691,7 +666,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                         setLeaseOfferAmount(String(Math.max(10, Math.round(getTierPrice(selectedKey) * 0.8))));
                         setLeaseOfferOpen(true);
                       }}
-                      className="inline-flex h-9 w-full items-center justify-center rounded-xl border border-white/15 bg-white/[0.04] text-xs font-semibold text-zinc-200 hover:border-[#cab38b] hover:text-white cursor-pointer"
+                      className="btn-night-outline inline-flex min-h-10 w-full items-center justify-center text-xs font-semibold cursor-pointer"
                     >
                       {lang === 'ru' ? 'Предложить свою цену' : 'Make a Price Offer'}
                     </button>
@@ -702,7 +677,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                   type="submit"
                   form="exclusive-offer-form"
                   disabled={submitting || isSold}
-                  className="btn-accent inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl text-sm font-bold disabled:opacity-40 cursor-pointer"
+                  className="btn-accent inline-flex h-12 w-full items-center justify-center gap-2 rounded-[var(--radius-control)] text-sm font-bold disabled:opacity-40 cursor-pointer"
                 >
                   <Crown className="h-4 w-4" />
                   <span>{submitting ? t.licensing.sendingOffer : t.licensing.submitOffer}</span>
@@ -711,7 +686,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="h-11 w-full rounded-xl border border-white/15 bg-white/5 text-xs font-semibold text-white hover:bg-white/10 cursor-pointer"
+                  className="h-11 w-full btn-night-outline text-xs font-semibold text-[var(--fg)]  cursor-pointer"
                 >
                   {t.cart.continueBrowsing}
                 </button>

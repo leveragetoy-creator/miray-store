@@ -98,35 +98,23 @@ export const BeatPacksPage: React.FC<BeatPacksPageProps> = ({
     return (
       <div
         key={pack.id}
-        className="overflow-hidden rounded-3xl border border-white/10 bg-[#151111] p-5 sm:p-6 flex flex-col justify-between gap-5"
+        className="mr-pack"
       >
         <div className={detailed ? 'grid grid-cols-1 gap-6 lg:grid-cols-12' : 'space-y-4'}>
           <div className={detailed ? 'lg:col-span-5' : ''}>
-            <div
-              onClick={() => info.tracks.length > 0 && playAll(info.tracks)}
-              className="relative aspect-square w-full max-w-[360px] mx-auto overflow-hidden rounded-2xl border border-white/10 bg-zinc-900 cursor-pointer group"
-            >
-              <img src={coverSrc} alt={pack.title} loading="lazy" className="h-full w-full object-cover" />
-              <div className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-85 group-hover:opacity-100 transition-opacity">
-                <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[#b82721] text-[#fff7e9] shadow-xl group-hover:scale-105 transition-transform">
-                  <Play className="h-5 w-5 fill-current translate-x-0.5" />
-                </span>
-              </div>
-              <span className="absolute left-3 top-3 rounded-lg bg-[#e44337] px-2.5 py-1 font-mono-tech text-[10px] font-bold text-[#fff7e9] uppercase">
-                {info.tracks.length} {t.v3.beatsCountShort}
-              </span>
-              {info.savings > 0 && (
-                <span className="absolute right-3 top-3 rounded-lg bg-black/80 border border-[#84352b] px-2.5 py-1 font-mono-tech text-[10px] font-bold text-[#cab38b]">
-                  {t.v3.packSavings} {formatMoney(info.savings)}
-                </span>
-              )}
-            </div>
+            <button type="button" className="mr-artwork" aria-label={t.v3.packPlayAll}
+              onClick={() => playAll(info.tracks)} disabled={info.tracks.length === 0}>
+              <img src={coverSrc} alt={pack.title} loading="lazy" decoding="async" />
+              <span className="mr-round-play"><Play size={21} fill="currentColor" /></span>
+              <span className="mr-label">{info.tracks.length} {t.v3.beatsCountShort}</span>
+              {info.savings > 0 && <span className="mr-discount">{t.v3.packSavings} {formatMoney(info.savings)}</span>}
+            </button>
           </div>
 
           <div className={detailed ? 'lg:col-span-7 flex flex-col justify-between space-y-4' : 'space-y-4'}>
             <div>
               <div className="flex flex-wrap items-center gap-2 font-mono-tech text-[11px] text-zinc-400">
-                <span className="inline-flex items-center gap-1 text-[#cab38b]">
+                <span className="inline-flex items-center gap-1 text-[var(--gold)]">
                   <Layers className="h-3.5 w-3.5" />
                   BEAT PACK
                 </span>
@@ -145,7 +133,7 @@ export const BeatPacksPage: React.FC<BeatPacksPageProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenPack(pack.slug)}
-                  className="font-display mt-2 text-xl font-bold text-white hover:text-[#f35b4f] transition-colors cursor-pointer text-left"
+                  className="mr-pack-heading"
                 >
                   {pack.title}
                 </button>
@@ -156,7 +144,7 @@ export const BeatPacksPage: React.FC<BeatPacksPageProps> = ({
               )}
 
               {/* Included Tracklist */}
-              <div className="mt-4 rounded-2xl border border-white/[0.08] bg-black/35 p-3">
+              <div className="mr-pack-tracks">
                 <p className="mb-2 font-mono-tech text-[10px] text-zinc-500 uppercase">
                   {t.v3.packTracks} ({info.tracks.length})
                 </p>
@@ -169,7 +157,7 @@ export const BeatPacksPage: React.FC<BeatPacksPageProps> = ({
                       <button
                         type="button"
                         onClick={() => playBeat(tr, info.tracks)}
-                        className="flex items-center gap-2 min-w-0 text-left text-zinc-200 hover:text-[#f35b4f] cursor-pointer"
+                        className="flex items-center gap-2 min-w-0 text-left text-zinc-200 hover:text-[var(--focus-gold)] cursor-pointer"
                       >
                         <span className="font-mono-tech text-[10px] text-zinc-500 w-4">{i + 1}.</span>
                         <span className="truncate font-semibold">{tr.title}</span>
@@ -187,7 +175,7 @@ export const BeatPacksPage: React.FC<BeatPacksPageProps> = ({
               </div>
 
               {/* License selector */}
-              <div className="mt-4 flex flex-wrap gap-1.5">
+              <div className="mr-pack-licenses">
                 {info.allowed.map((lk) => {
                   const lic = localizedLicenses.find((l) => l.key === lk);
                   const active = info.tierKey === lk;
@@ -198,11 +186,7 @@ export const BeatPacksPage: React.FC<BeatPacksPageProps> = ({
                       onClick={() =>
                         setSelectedTierByPack((prev) => ({ ...prev, [pack.id]: lk }))
                       }
-                      className={`rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer transition-all ${
-                        active
-                          ? 'border-[#84352b] bg-[#2c1614] text-[#cab38b]'
-                          : 'border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/25'
-                      }`}
+                      aria-pressed={active}
                     >
                       {lic?.name || lk.toUpperCase()}
                     </button>
@@ -224,7 +208,7 @@ export const BeatPacksPage: React.FC<BeatPacksPageProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="flex items-baseline gap-2">
-                    <span className="font-mono-tech text-2xl font-bold text-[#cab38b]">
+                    <span className="font-mono-tech text-2xl font-bold text-[var(--gold)]">
                       {formatMoney(info.packPrice)}
                     </span>
                     {info.standardPrice > info.packPrice && (
@@ -234,14 +218,14 @@ export const BeatPacksPage: React.FC<BeatPacksPageProps> = ({
                     )}
                   </div>
                   {info.savings > 0 && (
-                    <p className="text-[11px] text-emerald-300">
+                    <p className="text-xs text-zinc-300">
                       {t.v3.packSavings} {formatMoney(info.savings)} ({t.v3.packStandardPrice}{' '}
                       {formatMoney(info.standardPrice)})
                     </p>
                   )}
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="mr-pack-buttons">
                   <button
                     type="button"
                     onClick={() => info.tracks.length > 0 && playAll(info.tracks)}
@@ -285,7 +269,7 @@ export const BeatPacksPage: React.FC<BeatPacksPageProps> = ({
 
   return (
     <div
-      className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8"
+      className="mr-library-page mr-packs mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8"
       style={{
         paddingBottom: 'calc(var(--sticky-player-height, 0px) + 3rem + env(safe-area-inset-bottom, 0px))',
       }}
@@ -293,7 +277,7 @@ export const BeatPacksPage: React.FC<BeatPacksPageProps> = ({
       <button
         type="button"
         onClick={onBack}
-        className="mb-5 inline-flex items-center gap-2 rounded-xl border border-white/10 bg-[#151111] px-3.5 py-2 text-xs font-semibold text-zinc-300 hover:border-white/25 hover:text-white cursor-pointer"
+        className="mb-5 inline-flex items-center gap-2 rounded-xl border border-[var(--border-warm)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs font-semibold text-zinc-300 hover:border-white/25 hover:text-white cursor-pointer"
       >
         <ArrowLeft className="h-3.5 w-3.5" />
         <span>{t.beatPage.backToCatalog}</span>
@@ -303,16 +287,16 @@ export const BeatPacksPage: React.FC<BeatPacksPageProps> = ({
         singlePack ? (
           renderPackCard(singlePack, true)
         ) : (
-          <div className="rounded-3xl border border-white/10 bg-[#151111] p-12 text-center">
-            <p className="font-mono-tech text-xs text-[#cab38b]">404</p>
+          <div className="rounded-3xl border border-[var(--border-warm)] bg-[var(--bg-surface)] p-12 text-center">
+            <p className="font-mono-tech text-xs text-[var(--gold)]">404</p>
             <h1 className="font-display mt-2 text-2xl font-bold text-white">{t.notFound.title}</h1>
             <p className="mt-1 text-sm text-zinc-400">{t.notFound.desc}</p>
           </div>
         )
       ) : (
         <>
-          <div className="mb-8">
-            <span className="font-mono-tech text-[11px] tracking-[0.2em] text-[#cab38b] uppercase">
+          <div className="mr-section-head mb-8">
+            <span className="font-mono-tech text-[11px] tracking-[0.2em] text-[var(--gold)] uppercase">
               CURATED BUNDLES
             </span>
             <h1 className="font-display mt-1 text-3xl sm:text-4xl font-bold text-white">
@@ -322,12 +306,12 @@ export const BeatPacksPage: React.FC<BeatPacksPageProps> = ({
           </div>
 
           {publishedPacks.length === 0 ? (
-            <div className="rounded-3xl border border-white/10 bg-[#151111] p-12 text-center">
+            <div className="rounded-3xl border border-[var(--border-warm)] bg-[var(--bg-surface)] p-12 text-center">
               <Music className="mx-auto h-10 w-10 text-zinc-600" />
               <p className="mt-3 text-sm text-zinc-400">{t.v3.packsEmpty}</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
               {publishedPacks.map((pack) => renderPackCard(pack, false))}
             </div>
           )}

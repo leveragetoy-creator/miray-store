@@ -108,16 +108,16 @@ export const GrowthTab: React.FC = () => {
   return (
     <div className="space-y-6">
       {msg && (
-        <div className="rounded-2xl border border-[#B9FF38]/35 bg-[#B9FF38]/10 px-4 py-3 text-xs text-[#D9FF8C]">
+        <div className="rounded-2xl border border-[var(--gold)]/35 bg-[var(--gold)]/10 px-4 py-3 text-xs text-[var(--focus-gold)]">
           {msg}
         </div>
       )}
 
       {/* 1. Personal Artist Discounts */}
-      <div className="rounded-3xl border border-white/10 bg-[#101013] p-5 space-y-4">
+      <div className="rounded-3xl border border-white/10 bg-[var(--bg-surface)] p-5 space-y-4">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
-            <Percent className="h-4 w-4 text-[#B9FF38]" />
+            <Percent className="h-4 w-4 text-[var(--gold)]" />
             Персональные скидки артистам (привязаны к подтверждённому email)
           </h3>
           <button
@@ -188,9 +188,9 @@ export const GrowthTab: React.FC = () => {
               >
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2">
-                    <Tag className="h-3.5 w-3.5 text-[#B9FF38]" />
+                    <Tag className="h-3.5 w-3.5 text-[var(--gold)]" />
                     <span className="font-mono-tech font-bold text-white">{d.code}</span>
-                    <span className="text-[#B9FF38] font-bold">
+                    <span className="text-[var(--gold)] font-bold">
                       {d.discountType === 'percent' ? `-${d.value}%` : `-${d.value} ${d.currency}`}
                     </span>
                     <span className="text-zinc-400">для {d.targetEmail}</span>
@@ -219,10 +219,10 @@ export const GrowthTab: React.FC = () => {
       </div>
 
       {/* 2. Price Offers («Предложить свою цену») */}
-      <div className="rounded-3xl border border-white/10 bg-[#101013] p-5 space-y-4">
+      <div className="rounded-3xl border border-white/10 bg-[var(--bg-surface)] p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
-            <MessageSquare className="h-4 w-4 text-[#B9FF38]" />
+            <MessageSquare className="h-4 w-4 text-[var(--gold)]" />
             Предложения цены («Предложить свою цену», {offers.length})
           </h3>
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -236,7 +236,7 @@ export const GrowthTab: React.FC = () => {
                   onClick={() => toggleOfferLicense(lic)}
                   className={`rounded-lg border px-2 py-0.5 uppercase font-mono-tech cursor-pointer ${
                     active
-                      ? 'border-[#B9FF38] bg-[#B9FF38]/15 text-[#B9FF38]'
+                      ? 'border-[var(--gold)] bg-[var(--gold)]/15 text-[var(--gold)]'
                       : 'border-white/10 bg-white/5 text-zinc-400'
                   }`}
                 >
@@ -267,7 +267,7 @@ export const GrowthTab: React.FC = () => {
                   </div>
                   <p className="text-zinc-300">
                     Артист: <strong>{o.artistName}</strong> ({o.email}) · Предложено:{' '}
-                    <strong className="font-mono-tech text-[#B9FF38]">
+                    <strong className="font-mono-tech text-[var(--gold)]">
                       {((Number(o.offeredCents) || 0) / 100).toFixed(2)} {o.currency}
                     </strong>
                     {o.counterCents ? (

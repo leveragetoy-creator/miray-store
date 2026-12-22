@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
+import { blockExternalRequests } from './test-local-store.mjs';
 
 const TEST_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'miray-owner-tg-'));
 process.env.DATA_ROOT = TEST_ROOT;
@@ -350,8 +351,7 @@ try {
       const cCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
       const cPage = await cCtx.newPage();
       cPage.setDefaultTimeout(10000);
-      await cPage.route('https://fonts.googleapis.com/**', (r) => r.abort());
-      await cPage.route('https://fonts.gstatic.com/**', (r) => r.abort());
+      await blockExternalRequests(cPage, baseUrl);
       await cPage.goto(baseUrl, { waitUntil: 'domcontentloaded' });
       await cPage.evaluate((tok) => {
         localStorage.setItem('miray_user_token', tok);
@@ -369,8 +369,7 @@ try {
       const oCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
       const oPage = await oCtx.newPage();
       oPage.setDefaultTimeout(10000);
-      await oPage.route('https://fonts.googleapis.com/**', (r) => r.abort());
-      await oPage.route('https://fonts.gstatic.com/**', (r) => r.abort());
+      await blockExternalRequests(oPage, baseUrl);
       await oPage.goto(baseUrl, { waitUntil: 'domcontentloaded' });
       await oPage.evaluate((tok) => {
         localStorage.setItem('miray_user_token', tok);
