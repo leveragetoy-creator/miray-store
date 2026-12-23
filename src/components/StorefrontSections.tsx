@@ -355,7 +355,7 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
                   rel="noreferrer"
                   className="btn-accent inline-flex h-11 items-center gap-2 rounded-xl px-4 text-xs font-bold"
                 >
-                  <Send className="h-3.5 w-3.5" /> Telegram
+                  <Send className="h-3.5 w-3.5" /> Telegram (@{settings.telegramHandle.replace(/^@/, '')})
                 </a>
               )}
               {instagramHref && (
@@ -365,7 +365,7 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
                   rel="noreferrer"
                   className="inline-flex h-11 items-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] px-4 text-xs font-semibold text-white hover:bg-white/12"
                 >
-                  <ExternalLink className="h-3.5 w-3.5" /> Instagram
+                  <ExternalLink className="h-3.5 w-3.5" /> Instagram (@{settings.instagramHandle.replace(/^@/, '')})
                 </a>
               )}
               {emailHref && (
@@ -373,7 +373,7 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
                   href={emailHref}
                   className="inline-flex h-11 items-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-4 text-xs font-semibold text-zinc-200 hover:bg-white/10"
                 >
-                  <Mail className="h-3.5 w-3.5" /> Email
+                  <Mail className="h-3.5 w-3.5" /> {settings.contactEmail}
                 </a>
               )}
               {youtubeHref && (
@@ -412,6 +412,23 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
               <p className="max-w-sm text-xs leading-relaxed text-[#afa79d]">
                 {settings.tagline}
               </p>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1 text-xs text-zinc-400">
+                {telegramHref && (
+                  <a href={telegramHref} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 hover:text-white">
+                    <Send className="h-3 w-3 text-[#cab38b]" /> @{settings.telegramHandle.replace(/^@/, '')}
+                  </a>
+                )}
+                {instagramHref && (
+                  <a href={instagramHref} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 hover:text-white">
+                    <ExternalLink className="h-3 w-3 text-[#cab38b]" /> @{settings.instagramHandle.replace(/^@/, '')}
+                  </a>
+                )}
+                {emailHref && (
+                  <a href={emailHref} className="inline-flex items-center gap-1.5 hover:text-white">
+                    <Mail className="h-3 w-3 text-[#cab38b]" /> {settings.contactEmail}
+                  </a>
+                )}
+              </div>
             </div>
 
             <div>

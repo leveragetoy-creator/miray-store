@@ -778,7 +778,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
                       <div className="rounded-xl border border-white/8 bg-black/40 p-3.5 text-xs text-zinc-300 space-y-1">
                         <p className="font-bold text-white">Данные от покупателя (отправлено {new Date(sub.submittedAt).toLocaleString()}):</p>
                         <p>Время перевода: <strong>{sub.paidAt || '—'}</strong> {sub.timezone ? `(${sub.timezone})` : ''}</p>
-                        <p>Email отправителя: <span className="font-mono-tech">{sub.payerEmail || order.email}</span></p>
+                        {sub.payerEmail && <p>Email отправителя: <span className="font-mono-tech">{sub.payerEmail}</span></p>}
                         {sub.payerName && <p>Имя отправителя: {sub.payerName}</p>}
                         {sub.claimedTxId && <p>ID со слов покупателя: <code className="text-[var(--gold)]">{sub.claimedTxId}</code></p>}
                         {sub.comment && <p>Комментарий: {sub.comment}</p>}

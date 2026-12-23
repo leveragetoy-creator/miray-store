@@ -111,12 +111,12 @@ export function createDefaultStore() {
       tagline: 'BEAT CATALOG',
       bio: 'Instrumentals, trackouts, and exclusive rights.',
       location: 'Los Angeles / Worldwide',
-      instagramHandle: 'miraystore',
-      telegramHandle: 'miraystore',
+      instagramHandle: 'prod_miray',
+      telegramHandle: 'TroiNight',
       whatsappNumber: '',
       youtubeUrl: '',
       soundcloudUrl: '',
-      contactEmail: 'contact@miraystore.com',
+      contactEmail: 'leverage.toy@gmail.com',
       paypalMeUrl: '',
       paymentInstructions:
         'The owner verifies every payment manually before delivery. Once confirmed, clean untagged files and your personalized PDF license are automatically emailed to you and unlocked on your order page.',
@@ -412,6 +412,20 @@ function normalizeStoreShape(parsed) {
     placements: Array.isArray(parsed?.settings?.placements) ? parsed.settings.placements : [],
   };
 
+  // Replace legacy generic placeholder contacts/copy with owner's real links (without overriding custom edits)
+  if (!mergedSettings.telegramHandle || /^@?miraystore$/i.test(String(mergedSettings.telegramHandle).trim())) {
+    mergedSettings.telegramHandle = 'TroiNight';
+  }
+  if (!mergedSettings.instagramHandle || /^@?miraystore$/i.test(String(mergedSettings.instagramHandle).trim())) {
+    mergedSettings.instagramHandle = 'prod_miray';
+  }
+  if (!mergedSettings.contactEmail || /^contact@miraystore\.com$/i.test(String(mergedSettings.contactEmail).trim())) {
+    mergedSettings.contactEmail = 'leverage.toy@gmail.com';
+  }
+  if (/dark trap, rage, and underground instrumentals/i.test(String(mergedSettings.aboutProducer || ''))) {
+    mergedSettings.aboutProducer = defaults.settings.aboutProducer;
+  }
+
   const base = {
     settings: mergedSettings,
     licenses: mergedLicenses,
@@ -455,7 +469,15 @@ function normalizeStoreShape(parsed) {
     authConfig: { ...defaults.authConfig, ...(parsed?.authConfig || {}) },
     authSecret,
   };
-  return applyExchangePaymentsMigration(base);
+  const migrated = applyExchangePaymentsMigration(base);
+  if (
+    migrated.exchangeSettings &&
+    (!migrated.exchangeSettings.supportContact ||
+      /^@?miraystore$/i.test(String(migrated.exchangeSettings.supportContact).trim()))
+  ) {
+    migrated.exchangeSettings.supportContact = '@TroiNight';
+  }
+  return migrated;
 }
 
 function writeLocalStoreFile(storeObj) {

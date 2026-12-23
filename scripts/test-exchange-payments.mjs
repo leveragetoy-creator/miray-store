@@ -970,6 +970,12 @@ await test('Playwright Mobile (390x844) Checkout -> Order Page -> Upload Receipt
     // Click "Я оплатил" / "I Paid", upload receipt PNG, submit
     await page.locator('[data-testid="i-paid-btn"]').click();
     await page.waitForSelector('[data-testid="payment-proof-form"]', { timeout: 5000 });
+    const proofForm = page.locator('[data-testid="payment-proof-form"]');
+    assert.deepEqual(await proofForm.locator('input,textarea,select').evaluateAll(nodes => nodes.map(n => n.type)),
+      ['date', 'time', 'text', 'file']);
+    await proofForm.locator('input[type="time"]').fill('12:34');
+    await proofForm.locator('#order-payerName').fill('Test Sender');
+    assert.equal(await proofForm.evaluate(el => el.scrollWidth > el.clientWidth + 1), false);
     await page.locator('[data-testid="receipt-file-input"]').setInputFiles(receiptFilePath);
     await page.locator('[data-testid="submit-proof-btn"]').click();
 

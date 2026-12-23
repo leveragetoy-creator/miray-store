@@ -537,8 +537,8 @@ export function formatExchangerCopyText(order) {
     `Сумма: ${formatMoneyCents(order.totalCents, order.currency)}`,
     `Тип: ${sourceLabel}`,
     `Дата и время: ${sub.paidAt ? `${sub.paidAt}${sub.timezone ? ` (${sub.timezone})` : ''}` : ''}`,
-    `Почта отправителя: ${sub.payerEmail || order.email || ''}`,
   ];
+  if (sub.payerEmail) lines.push('Почта отправителя: ' + sub.payerEmail);
   if (sub.payerName) {
     lines.push(`Имя отправителя: ${sub.payerName}`);
   }

@@ -40,23 +40,20 @@ function formatCents(cents: number, currency = 'USD'): string {
   return `${((Number(cents) || 0) / 100).toFixed(2)} ${currency || 'USD'}`;
 }
 
-function defaultLocalDateTime(): string {
-  const d = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+function localDate(d = new Date()): string {
+  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
 }
 
-function defaultTimezone(): string {
+function paymentTimezone(d: Date): string {
+  const offset = -d.getTimezoneOffset();
+  const minutes = Math.abs(offset) % 60;
+  const utc = 'UTC' + (offset >= 0 ? '+' : '-') + Math.floor(Math.abs(offset) / 60)
+    + (minutes ? ':' + String(minutes).padStart(2, '0') : '');
   try {
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const offsetMin = -new Date().getTimezoneOffset();
-    const sign = offsetMin >= 0 ? '+' : '-';
-    const hrs = Math.floor(Math.abs(offsetMin) / 60);
-    const mins = Math.abs(offsetMin) % 60;
-    const utcStr = `UTC${sign}${hrs}${mins ? `:${String(mins).padStart(2, '0')}` : ''}`;
-    return tz ? `${tz} (${utcStr})` : utcStr;
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return zone ? zone + ' (' + utc + ')' : utc;
   } catch {
-    return 'UTC+0';
+    return utc;
   }
 }
 
@@ -97,14 +94,10 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
 
   // Payment proof form ("Я оплатил")
   const [showProofForm, setShowProofForm] = useState(false);
-  const [differentPayerEmail, setDifferentPayerEmail] = useState(false);
-  const [payerEmail, setPayerEmail] = useState('');
-  const [paidAt, setPaidAt] = useState(defaultLocalDateTime);
-  const [timezone, setTimezone] = useState(defaultTimezone);
-  const [claimedTxId, setClaimedTxId] = useState('');
+  const [paidDate, setPaidDate] = useState(() => localDate());
+  const [paidTime, setPaidTime] = useState('');
   const [payerName, setPayerName] = useState('');
-  const [comment, setComment] = useState('');
-  const [files, setFiles] = useState<Array<{ file: File; previewUrl: string }>>([]);
+  const [receipt, setReceipt] = useState<{ file: File; previewUrl: string } | null>(null);
   const [proofError, setProofError] = useState<string | null>(null);
   const [submittingProof, setSubmittingProof] = useState(false);
   const [copiedAmount, setCopiedAmount] = useState(false);
@@ -162,14 +155,9 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
     return () => window.clearInterval(timer);
   }, [order, loadOrder]);
 
-  // Cleanup object URLs
-  useEffect(() => {
-    return () => {
-      for (const f of files) {
-        URL.revokeObjectURL(f.previewUrl);
-      }
-    };
-  }, [files]);
+  useEffect(() => () => {
+    if (receipt) URL.revokeObjectURL(receipt.previewUrl);
+  }, [receipt]);
 
   const handleCopyAmount = async () => {
     if (!order) return;
@@ -190,44 +178,35 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
 
   const handleFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
     setProofError(null);
-    const picked = Array.from(e.target.files || []);
-    if (!picked.length) return;
-    if (files.length + picked.length > 3) {
-      setProofError(isRu ? 'Можно прикрепить не более 3 изображений.' : 'Maximum 3 receipt images allowed.');
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setProofError(isRu ? 'Выберите PNG, JPEG или WebP.' : 'Choose a PNG, JPEG or WebP image.');
       return;
     }
-    const next: Array<{ file: File; previewUrl: string }> = [];
-    for (const f of picked) {
-      if (!['image/png', 'image/jpeg', 'image/webp'].includes(f.type)) {
-        setProofError(isRu ? 'Разрешены только PNG, JPEG или WebP.' : 'Only PNG, JPEG, or WebP images are allowed.');
-        return;
-      }
-      if (f.size > 8 * 1024 * 1024) {
-        setProofError(isRu ? 'Размер файла не должен превышать 8 МБ.' : 'Each receipt image must be under 8 MB.');
-        return;
-      }
-      next.push({ file: f, previewUrl: URL.createObjectURL(f) });
+    if (!file.size || file.size > 8 * 1024 * 1024) {
+      setProofError(isRu ? 'Выберите непустое изображение до 8 МБ.' : 'Choose a non-empty image up to 8 MB.');
+      return;
     }
-    setFiles((prev) => [...prev, ...next]);
-    if (fileInputRef.current) fileInputRef.current.value = '';
-  };
-
-  const removeFileAt = (idx: number) => {
-    setFiles((prev) => {
-      const target = prev[idx];
-      if (target) URL.revokeObjectURL(target.previewUrl);
-      return prev.filter((_, i) => i !== idx);
-    });
+    setReceipt({ file, previewUrl: URL.createObjectURL(file) });
   };
 
   const handleSubmitProof = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!order) return;
+    if (!order || submittingProof) return;
     setProofError(null);
+    const paidAt = paidDate + 'T' + paidTime;
+    const instant = new Date(paidAt);
+    if (!paidDate || !paidTime || !Number.isFinite(instant.getTime()) ||
+        localDate(instant) !== paidDate || instant.toTimeString().slice(0, 5) !== paidTime) {
+      setProofError(isRu ? 'Проверьте местные дату и время перевода.' : 'Check your local transfer date and time.');
+      return;
+    }
 
     const requireReceipt = order.paymentLink?.requireReceipt !== false;
     const alreadyUploaded = order.payerSubmission?.receiptsCount || 0;
-    if (requireReceipt && files.length === 0 && alreadyUploaded === 0) {
+    if (requireReceipt && !receipt && alreadyUploaded === 0) {
       setProofError(
         isRu
           ? 'Прикрепите скриншот или чек об оплате (PNG, JPEG или WebP).'
@@ -239,20 +218,15 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
     setSubmittingProof(true);
     try {
       const fd = new FormData();
-      fd.append('payerEmail', differentPayerEmail ? payerEmail.trim() : order.email);
-      fd.append('paidAt', paidAt.trim());
-      fd.append('timezone', timezone.trim());
-      fd.append('claimedTxId', claimedTxId.trim());
-      fd.append('payerName', payerName.trim());
-      fd.append('comment', comment.trim());
-      for (const item of files) {
-        fd.append('receipts', item.file);
-      }
+      fd.append('paidAt', paidAt);
+      fd.append('timezone', paymentTimezone(instant));
+      if (payerName.trim()) fd.append('payerName', payerName.trim());
+      if (receipt) fd.append('receipts', receipt.file);
 
       const res = await submitExchangeOrderProof(order.orderCode, accessToken, fd);
       setOrder(res.order);
       setShowProofForm(false);
-      setFiles([]);
+      setReceipt(null);
       showToast(
         isRu
           ? 'Чек отправлен на проверку владельцу. Статус обновится автоматически.'
@@ -719,17 +693,11 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
         >
           <div className="order-subhead">
             <h2 className="font-poster text-2xl" id="proof-heading">
-              {isRu ? 'Подтверждение оплаты' : 'Submit Payment Proof'}
+              {isRu ? 'Чек об оплате' : 'Payment receipt'}
             </h2>
             <span className="font-mono-tech text-xs text-[var(--gold)]">
               {order.orderCode} · {formatCents(order.totalCents, order.currency)} · {order.paymentMethod.toUpperCase()}
             </span>
-          </div>
-
-          <div className="order-note">
-            {isRu
-              ? 'Сведения о переводе и чек передаются владельцу и обменнику исключительно для сверки платежа. Пожалуйста, закройте на скриншоте лишние личные данные, баланс и посторонние операции. Отправка формы переводит заказ только в статус «На проверке».'
-              : 'Your transfer details and receipt are shared with the owner and payment processor solely to verify payment. Please hide unrelated personal or banking info on the screenshot. Submitting moves the order to "Under Review" only.'}
           </div>
 
           {proofError && (
@@ -738,163 +706,58 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
             </div>
           )}
 
-          <label className="flex items-center gap-2 text-xs text-[var(--fg)] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={differentPayerEmail}
-              onChange={(e) => setDifferentPayerEmail(e.target.checked)}
-              className="h-4 w-4 shrink-0 accent-[var(--accent)]"
-            />
-            <span>
-              {isRu
-                ? `Email отправителя отличается от email доставки (${order.email})`
-                : `Payer email differs from delivery email (${order.email})`}
-            </span>
+          <div className="grid grid-cols-1 min-[400px]:grid-cols-2 gap-3">
+            <label className="min-w-0 text-sm" htmlFor="order-paidDate">
+              {isRu ? 'Дата перевода' : 'Transfer date'}
+              <input id="order-paidDate" className="order-field mt-1 block" type="date" required
+                value={paidDate} onChange={(e) => setPaidDate(e.target.value)} />
+            </label>
+            <label className="min-w-0 text-sm" htmlFor="order-paidTime">
+              {isRu ? 'Время перевода' : 'Transfer time'}
+              <input id="order-paidTime" className="order-field mt-1 block" type="time" required
+                value={paidTime} onChange={(e) => setPaidTime(e.target.value)} />
+            </label>
+          </div>
+          <label className="block text-sm" htmlFor="order-payerName">
+            {isRu ? 'Имя на аккаунте отправителя' : 'Name on the sending account'}
+            <input id="order-payerName" type="text" maxLength={100} className="order-field mt-1 block"
+              value={payerName} onChange={(e) => setPayerName(e.target.value)}
+              placeholder={isRu ? 'Как в чеке, если указано' : 'As shown on the receipt, if available'} />
           </label>
-
-          {differentPayerEmail && (
-            <div>
-              <label htmlFor="order-payerEmail" className="mb-1 block text-xs font-medium text-[var(--order-ink)]">
-                {isRu ? 'Email отправителя платежа' : 'Payer Email'}
-              </label>
-              <input
-                id="order-payerEmail"
-                type="email"
-                required
-                value={payerEmail}
-                onChange={(e) => setPayerEmail(e.target.value)}
-                placeholder="payer@gmail.com"
-                className="order-field"
-              />
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="order-paidAt" className="mb-1 block text-xs font-medium text-[var(--order-ink)]">
-                {isRu ? 'Фактические дата и время перевода' : 'Actual Payment Date & Time'}
-              </label>
-              <input
-                id="order-paidAt"
-                type="datetime-local"
-                required
-                value={paidAt}
-                onChange={(e) => setPaidAt(e.target.value)}
-                className="order-field"
-              />
-            </div>
-            <div>
-              <label htmlFor="order-timezone" className="mb-1 block text-xs font-medium text-[var(--order-ink)]">
-                {isRu ? 'Часовой пояс' : 'Timezone'}
-              </label>
-              <input
-                id="order-timezone"
-                type="text"
-                required
-                value={timezone}
-                onChange={(e) => setTimezone(e.target.value)}
-                placeholder="UTC+3"
-                className="order-field"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="order-claimedTxId" className="mb-1 block text-xs font-medium text-[var(--order-ink)]">
-                {isRu ? 'ID транзакции (если есть)' : 'Transaction ID (if shown)'}
-              </label>
-              <input
-                id="order-claimedTxId"
-                type="text"
-                value={claimedTxId}
-                onChange={(e) => setClaimedTxId(e.target.value)}
-                placeholder="pi_... / 4AB12345..."
-                className="order-field font-mono-tech"
-              />
-            </div>
-            <div>
-              <label htmlFor="order-payerName" className="mb-1 block text-xs font-medium text-[var(--order-ink)]">
-                {isRu ? 'Имя отправителя (необязательно)' : 'Payer Name (optional)'}
-              </label>
-              <input
-                id="order-payerName"
-                type="text"
-                value={payerName}
-                onChange={(e) => setPayerName(e.target.value)}
-                placeholder={isRu ? 'Как указано в чеке' : 'Name shown on receipt'}
-                className="order-field"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor="order-comment" className="mb-1 block text-xs font-medium text-[var(--order-ink)]">
-              {isRu ? 'Комментарий (необязательно)' : 'Comment (optional)'}
-            </label>
-            <textarea
-              id="order-comment"
-              rows={2}
-              value={comment}
-              onChange={(e) => setComment(e.target.value)}
-              placeholder={isRu ? 'Любые детали, которые помогут быстрее сверить платёж' : 'Any helpful details for verification'}
-              className="order-field"
-            />
-          </div>
-
-          {/* Receipt Upload with preview & removal */}
           <div className="space-y-2">
-            <label className="block text-xs font-medium" htmlFor="proof-files" id="proof-label">
-              {isRu ? 'Скриншот / чек оплаты' : 'Payment Receipt Screenshot'}{' '}
-              {order.paymentLink?.requireReceipt !== false ? (
-                <span className="text-[var(--gold)]">({isRu ? 'обязательно' : 'required'})</span>
-              ) : (
-                <span className="text-[var(--low)]">({isRu ? 'необязательно' : 'optional'})</span>
-              )}
-            </label>
-
-            <input
-              id="proof-files"
-              ref={fileInputRef}
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              multiple
-              onChange={handleFilePick}
-              className="hidden"
-              data-testid="receipt-file-input"
-            />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="order-upload"
-              aria-describedby="proof-label"
-            >
-              <ImagePlus className="h-4 w-4 text-[var(--gold)]" />
-              <span>
-                {isRu ? 'Выбрать PNG, JPEG или WebP (до 8 МБ, макс. 3 файла)' : 'Choose PNG, JPEG, or WebP (up to 8 MB, max 3 files)'}
-              </span>
-            </button>
-
-            {files.length > 0 && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1">
-                {files.map((item, idx) => (
-                  <div key={idx} className="order-thumb relative p-1.5">
-                    <img
-                      src={item.previewUrl}
-                      alt={`${isRu ? 'Чек' : 'Receipt'} ${idx + 1}`}
-                      className="h-28 w-full rounded-lg object-cover"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => removeFileAt(idx)}
-                      aria-label={`${isRu ? 'Удалить чек' : 'Remove receipt'} ${idx + 1}`}
-                      className="order-remove absolute top-2 right-2 cursor-pointer"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
+            {(order.payerSubmission?.receiptsCount || 0) > 0 && (
+              <p className="text-sm">{isRu ? 'Чек уже сохранён.' : 'Receipt already saved.'}</p>
+            )}
+            {(order.payerSubmission?.receiptsCount || 0) < 3 && (
+              <>
+                <input id="proof-files" ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp"
+                  aria-label={isRu ? 'Скриншот перевода' : 'Transfer screenshot'}
+                  onChange={handleFilePick} className="hidden" data-testid="receipt-file-input" />
+                <button type="button" onClick={() => fileInputRef.current?.click()} disabled={submittingProof}
+                  className="order-upload" aria-describedby="proof-hint">
+                  <ImagePlus className="h-4 w-4 shrink-0 text-[var(--gold)]" />
+                  <span>{receipt
+                    ? (isRu ? 'Заменить скриншот' : 'Replace screenshot')
+                    : (isRu ? 'Прикрепить скриншот' : 'Attach screenshot')}
+                    {order.paymentLink?.requireReceipt === false || order.payerSubmission?.receiptsCount
+                      ? (isRu ? ' (необязательно)' : ' (optional)') : ' *'}
+                  </span>
+                </button>
+                {receipt && (
+                  <div className="order-thumb flex items-center gap-3 p-2">
+                    <img src={receipt.previewUrl} alt={isRu ? 'Чек' : 'Receipt'} className="h-16 w-16 object-contain" />
+                    <span className="min-w-0 flex-1 truncate text-sm">{receipt.file.name}</span>
+                    <button type="button" onClick={() => setReceipt(null)} disabled={submittingProof}
+                      aria-label={isRu ? 'Удалить чек' : 'Remove receipt'} className="order-remove p-3">
+                      <Trash2 className="h-4 w-4" />
                     </button>
                   </div>
-                ))}
-              </div>
+                )}
+                <p id="proof-hint" className="text-xs leading-relaxed text-[var(--order-ink)]">
+                  {isRu ? 'PNG, JPEG или WebP до 8 МБ. Скройте баланс и данные карты. Чек увидят владелец и обменник для сверки.'
+                    : 'PNG, JPEG or WebP up to 8 MB. Hide your balance and card details. The owner and exchanger use the receipt to verify payment.'}
+                </p>
+              </>
             )}
           </div>
 

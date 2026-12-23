@@ -14,7 +14,7 @@ import {
   transitionOrderByOwner,
 } from './orderEngine.js';
 import { escapeHtml, safeEqualStrings } from './security.js';
-import { mutateStore, readStore, resolveTelegramOrdersConfig } from './storage.js';
+import { mutateStore, readPrivateObject, readStore, resolveTelegramOrdersConfig } from './storage.js';
 
 // Pluggable Telegram Bot API transport (real fetch in prod, mockable in automated tests)
 let telegramTransport = null;
@@ -36,12 +36,28 @@ async function callTelegramApi(botToken, method, body, timeoutMs = 12000) {
   if (telegramTransport) {
     return telegramTransport(method, body, botToken);
   }
-  const res = await fetch(`https://api.telegram.org/bot${botToken}/${method}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
+  let res;
+  if (method === 'sendPhoto' && Buffer.isBuffer(body?.photoBuffer)) {
+    const fd = new FormData();
+    fd.append('chat_id', String(body.chat_id));
+    if (body.caption) fd.append('caption', String(body.caption).slice(0, 1024));
+    if (body.parse_mode) fd.append('parse_mode', String(body.parse_mode));
+    if (body.reply_to_message_id) fd.append('reply_to_message_id', String(body.reply_to_message_id));
+    const blob = new Blob([body.photoBuffer], { type: body.mime || 'image/png' });
+    fd.append('photo', blob, body.filename || 'receipt.png');
+    res = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
+      method: 'POST',
+      body: fd,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } else {
+    res = await fetch(`https://api.telegram.org/bot${botToken}/${method}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.ok) {
     throw new Error(data.description || `Telegram API ${method} failed (${res.status})`);
@@ -195,6 +211,14 @@ function buildOrderCardKeyboard(store, order, cfg, siteUrl) {
     return { inline_keyboard: rows };
   }
 
+  if (order.paymentState === 'awaiting_payment') {
+    rows.push([
+      { text: '❌ Отклонить', callback_data: mk('prompt_reject') },
+      { text: '📂 Открыть заказ', url: adminOrderUrl },
+    ]);
+    return { inline_keyboard: rows };
+  }
+
   if (order.paymentState === 'under_review') {
     rows.push([
       { text: '📋 Данные для обменника', callback_data: mk('exchanger_text') },
@@ -255,7 +279,9 @@ export async function notifyOwnerTelegram(eventType, order, extra = {}, siteUrl 
   }
 
   let text = formatOrderCardHtml(order, store);
-  if (eventType === 'link_requested') {
+  if (eventType === 'order_created') {
+    text = `💳 <b>Новый заказ — клиент перешёл к оплате</b>\n<i>Как только покупатель оплатит и отправит чек через «Я оплатил», скриншот придёт сюда на проверку.</i>\n\n${text}`;
+  } else if (eventType === 'link_requested') {
     text = `🔔 <b>Запрос индивидуальной ссылки на оплату</b>\n\n${text}`;
   } else if (eventType === 'proof_submitted') {
     text = `🧾 <b>Покупатель отправил чек на проверку</b>\n\n${text}`;
@@ -303,6 +329,52 @@ export async function notifyOwnerTelegram(eventType, order, extra = {}, siteUrl 
         return s;
       });
     }
+
+    // Forward sanitized receipt screenshot(s) directly to owner's Telegram chat on proof submission
+    if (eventType === 'proof_submitted') {
+      const sub = order.payerSubmission || {};
+      const receipts = Array.isArray(sub.receipts) ? sub.receipts.slice(0, 3) : [];
+      for (let i = 0; i < receipts.length; i++) {
+        const r = receipts[i];
+        const storageKey = r?.key || r?.storageKey;
+        if (!storageKey) continue;
+        try {
+          const photoBuffer = await readPrivateObject(storageKey);
+          if (!photoBuffer || !photoBuffer.length) continue;
+          const captionLines = [
+            `🧾 <b>Чек ${receipts.length > 1 ? `${i + 1}/${receipts.length} ` : ''}· ${escapeHtml(order.orderCode)}</b>`,
+            `Сумма: <b>${escapeHtml(formatMoneyCents(order.totalCents, order.currency))}</b>`,
+          ];
+          if (sub.paidAt) {
+            captionLines.push(`Время: ${escapeHtml(sub.paidAt)}${sub.timezone ? ` (${escapeHtml(sub.timezone)})` : ''}`);
+          }
+          if (sub.payerName) {
+            captionLines.push(`Отправитель: ${escapeHtml(sub.payerName)}`);
+          }
+          if (r.duplicateWarning) {
+            captionLines.push('⚠️ <b>ВНИМАНИЕ: найден дубль чека в другом заказе!</b>');
+          }
+          const ext = r.mime === 'image/jpeg' ? 'jpg' : r.mime === 'image/webp' ? 'webp' : 'png';
+          await callTelegramApi(
+            cfg.botToken,
+            'sendPhoto',
+            {
+              chat_id: cfg.ownerChatId,
+              photoBuffer,
+              mime: r.mime || 'image/png',
+              filename: `${order.orderCode}-receipt-${i + 1}.${ext}`,
+              caption: captionLines.join('\n'),
+              parse_mode: 'HTML',
+              ...(sent?.message_id ? { reply_to_message_id: sent.message_id } : {}),
+            },
+            20000
+          );
+        } catch (photoErr) {
+          console.warn('[MIRAY TG] Failed to forward receipt photo:', photoErr?.message || photoErr);
+        }
+      }
+    }
+
     return { ok: true, messageId: sent?.message_id || null };
   } catch (err) {
     // Queue in durable outbox for retry when Telegram comes back
@@ -582,7 +654,7 @@ export async function handleTelegramWebhookUpdate(update, { siteUrl = '' } = {})
             `Сумма до комиссии: <b>${escapeHtml(formatMoneyCents(order.totalCents, order.currency))}</b> · Метод: <b>${escapeHtml(order.paymentMethod)}</b>`,
             order.payerSubmission?.claimedTxId
               ? `ID со слов покупателя: <code>${escapeHtml(order.payerSubmission.claimedTxId)}</code>`
-              : 'Покупатель не указал ID транзакции.',
+              : 'Сверьте сумму, время и чек с поступлением.',
             '',
             'Ответьте на это сообщение <b>проверенным уникальным ID транзакции или операции обменника</b> (номер общего вывода не подходит).',
           ].join('\n'),

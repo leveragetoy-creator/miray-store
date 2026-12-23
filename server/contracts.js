@@ -81,7 +81,7 @@ export function buildContractData({
   const producerAlias = 'MIRAY';
   const licensorLegalName = settings.producerLegalName || 'MIRAY';
   const producerBrand = settings.storeName || 'MIRAY PRODUCTION';
-  const licensorEmail = settings.contactEmail || 'contact@miraystore.com';
+  const licensorEmail = settings.contactEmail || 'leverage.toy@gmail.com';
 
   const licenseeName = order?.artistName || '[ARTIST STAGE NAME / LEGAL NAME]';
   const licenseeEmail = order?.email || '[ARTIST EMAIL]';

@@ -14,9 +14,9 @@ globalThis.fetch = async () => {
 };
 
 const { initStorage, mutateStore, readStore, savePrivateObject } = await import('../server/storage.js');
-const { sanitizePublicExchangeMethods } = await import('../server/exchange.js');
+const { sanitizePublicExchangeMethods, formatExchangerCopyText, validateAndSanitizeReceiptImage } = await import('../server/exchange.js');
 const {
-  assignOrderPaymentLink, createExchangeOrder, serializeOrderForBuyer, setOrderEngineAdapters, verifyOrderGuestAccess,
+  assignOrderPaymentLink, createExchangeOrder, submitBuyerPaymentProof, serializeOrderForBuyer, setOrderEngineAdapters, verifyOrderGuestAccess,
 } = await import('../server/orderEngine.js');
 
 const paypalUrl = 'https://www.paypal.com/ncp/payment/TESTMIRAYMANUAL';
@@ -189,5 +189,35 @@ await test('Two simultaneous clicks create one order, one notice and no payment 
   assert.equal(readStore().orders.length, before + 1);
   assert.deepEqual(inbox.slice(mailStart).map(m => m.kind), ['order_created']);
   assert.ok(!events.slice(eventStart).some(e => e.event === 'link_requested'));
+  assert.deepEqual(events.slice(eventStart), [{ event: 'order_created', orderId: first.order.id }]);
+  assert.equal(networkAttempts, 0);
+});
+
+await test('Short PayPal form only queues review, never assumes payer email or releases files', async () => {
+  const data = { ...request('en', 'paypal'), idempotencyKey: 'short-proof', email: 'delivery@example.test' };
+  const created = await createExchangeOrder(data);
+  const proof = { orderId: created.order.id, paidAt: '2026-01-12T18:48', timezone: 'Europe/Samara (UTC+4)', payerName: 'Иван' };
+  assert.equal((await submitBuyerPaymentProof(proof)).status, 400);
+  const png = validateAndSanitizeReceiptImage(Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAGUlEQVR4nO3BMQEAAADCoPVP7WENoAAAAG4MIAABt9NlCQAAAABJRU5ErkJggg==', 'base64'));
+  assert.equal(png.ok, true);
+  const input = { ...proof, sanitizedReceipts: [png] };
+  const result = await submitBuyerPaymentProof(input);
+  assert.equal(result.ok, true);
+  assert.equal(result.order.email, data.email);
+  const sub = result.order.payerSubmission;
+  assert.equal(sub.paidAt, proof.paidAt);
+  assert.equal(sub.timezone, proof.timezone);
+  assert.equal(sub.payerName, proof.payerName);
+  assert.equal(sub.receipts.length, 1);
+  assert.equal(sub.payerEmail, '');
+  assert.equal(sub.comment, '');
+  assert.equal(sub.claimedTxId, '');
+  const text = formatExchangerCopyText(result.order);
+  assert.ok(text.includes(proof.payerName) && text.includes(proof.timezone));
+  assert.ok(!text.includes(data.email));
+  assert.equal((await submitBuyerPaymentProof(input)).status, 409);
+  assert.equal(events.filter(e => e.event === 'proof_submitted' && e.orderId === proof.orderId).length, 1);
+  assert.equal(lockedBuyerView(created).paymentState, 'under_review');
   assert.equal(networkAttempts, 0);
 });

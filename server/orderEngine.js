@@ -769,11 +769,18 @@ export async function createExchangeOrder({
     });
   }
 
-  // Notify owner in Telegram if customer requested an individual payment link
-  if (createdOrder.paymentState === 'awaiting_link' && telegramNotifierAdapter) {
-    telegramNotifierAdapter('link_requested', createdOrder).catch((err) => {
-      console.warn('[MIRAY TG] Link-request notification queued/failed:', err?.message || err);
-    });
+  // Notify owner in Telegram when customer requests an individual payment link
+  // OR creates an instant-payment order (so owner knows a client is paying right now)
+  if (telegramNotifierAdapter) {
+    if (createdOrder.paymentState === 'awaiting_link') {
+      telegramNotifierAdapter('link_requested', createdOrder).catch((err) => {
+        console.warn('[MIRAY TG] Link-request notification queued/failed:', err?.message || err);
+      });
+    } else if (createdOrder.paymentState === 'awaiting_payment') {
+      telegramNotifierAdapter('order_created', createdOrder).catch((err) => {
+        console.warn('[MIRAY TG] Order-created notification queued/failed:', err?.message || err);
+      });
+    }
   }
 
   return {
@@ -869,7 +876,7 @@ export async function submitBuyerPaymentProof({
 
     // Note: payerEmail does NOT overwrite order.email (delivery address remains immutable!)
     order.payerSubmission = {
-      payerEmail: clampText(payerEmail, 160).toLowerCase() || order.payerSubmission?.payerEmail || order.email,
+      payerEmail: clampText(payerEmail, 160).toLowerCase() || order.payerSubmission?.payerEmail || '',
       paidAt: clampText(paidAt, 64) || order.payerSubmission?.paidAt || '',
       timezone: clampText(timezone, 64) || order.payerSubmission?.timezone || '',
       claimedTxId: clampText(claimedTxId, 120) || order.payerSubmission?.claimedTxId || '',
