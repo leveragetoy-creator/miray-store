@@ -147,7 +147,7 @@ export function createDefaultStore() {
       featuredBeatId: '',
       spotlightBeatIds: [],
       aboutProducer:
-        'Independent producer crafting dark trap, rage, and underground instrumentals engineered for modern artists worldwide.',
+        'Independent producer crafting original instrumentals engineered for modern artists worldwide.',
       placements: [],
       heroAnnouncement: '',
       adminPassword: 'admin123',

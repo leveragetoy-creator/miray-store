@@ -787,6 +787,7 @@ export async function updateStoreSettings(payload: {
 // ==================== EXCHANGERBOTALI PAYMENTS & ORDER STATUS API ====================
 
 export async function createExchangeOrderApi(payload: {
+  locale: 'ru' | 'en';
   artistName: string;
   email: string;
   socialHandle?: string;
@@ -855,12 +856,13 @@ export async function cancelExchangeOrder(
 
 export async function recoverExchangeOrderAccess(
   email: string,
-  orderCode?: string
+  orderCode?: string,
+  locale?: 'ru' | 'en'
 ): Promise<{ ok: boolean; message: string }> {
   const res = await fetch('/api/exchange/orders/recover', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, orderCode }),
+    body: JSON.stringify({ email, orderCode, locale }),
   });
   return handleJson(res);
 }
@@ -965,6 +967,7 @@ export async function fetchAdminReceiptBlobUrl(orderId: string, receiptId: strin
 export async function assignAdminOrderLink(
   orderId: string,
   payload: {
+    expectedVersion?: number;
     methodId?: ExchangeMethodId;
     url: string;
     recipientName?: string;
@@ -1067,11 +1070,11 @@ export async function cleanupAdminExpiredReceipts(): Promise<{ ok: boolean; purg
 
 // ==================== GUEST ORDER HISTORY, PERSONAL DISCOUNTS, PRICE OFFERS & FUNNEL ====================
 
-export async function requestGuestHistoryCodeApi(email: string): Promise<{ ok: boolean; message: string }> {
+export async function requestGuestHistoryCodeApi(email: string, locale?: 'ru' | 'en'): Promise<{ ok: boolean; message: string }> {
   const res = await fetch('/api/exchange/guest-history/request-code', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email }),
+    body: JSON.stringify({ email, locale }),
   });
   return handleJson(res);
 }

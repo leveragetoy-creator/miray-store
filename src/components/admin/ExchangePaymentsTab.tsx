@@ -434,7 +434,7 @@ export const ExchangePaymentsTab: React.FC<ExchangePaymentsTabProps> = ({ onStor
             className="h-4 w-4 accent-[var(--gold)]"
           />
           <span>
-            Разрешить ручной запрос ссылки на оплату (если активных ссылок нет — при выключении покупатель увидит контакты поддержки без создания пустого заказа)
+            Разрешить запрос ссылки у меня в Telegram, если покупателю не подходит ни одна прямая ссылка
           </span>
         </label>
       </div>
@@ -605,6 +605,35 @@ export const ExchangePaymentsTab: React.FC<ExchangePaymentsTabProps> = ({ onStor
                   <span>Требовать скриншот/чек при «Я оплатил»</span>
                 </label>
               </div>
+            </div>
+
+            <div className="space-y-2 rounded-xl border border-white/10 bg-black/30 p-3 text-xs leading-relaxed">
+              {methodId === 'paypal' && (
+                <label className="flex items-center gap-3 text-zinc-200">
+                  Валюта ссылки PayPal
+                  <input
+                    value={m.currency}
+                    maxLength={3}
+                    onChange={(e) => updateMethod(methodId, { currency: e.target.value.toUpperCase().replace(/[^A-Z]/g, '') })}
+                    className={`${inputCls} max-w-24 font-mono-tech`}
+                  />
+                </label>
+              )}
+              <p role="status" className="text-[var(--gold)]">
+                {!m.enabled || !m.url.trim()
+                  ? 'Для прямой оплаты вставьте проверенную ссылку и включите способ.'
+                  : m.amountMode === 'unknown'
+                  ? 'Выберите режим суммы. Пока он неизвестен, прямая оплата недоступна.'
+                  : m.currency !== draft.currency
+                  ? 'Валюта ссылки отличается от валюты магазина. Прямая оплата недоступна.'
+                  : m.amountMode === 'manual'
+                  ? 'После сохранения покупатель сразу увидит ссылку и сможет скопировать сумму заказа.'
+                  : 'После сохранения ссылка доступна только при точном совпадении суммы и валюты.'}
+              </p>
+              <p className="text-zinc-300">
+                Сверьте получателя и убедитесь, что обменник разрешает принимать по этой ссылке несколько покупок лицензий.
+                Для страницы с пустым полем суммы выберите «Клиент вводит сумму сам». Поступление денег по-прежнему подтверждаете вы.
+              </p>
             </div>
 
             {/* Fee Estimate (clearly separated from actual payouts & never called profit) */}

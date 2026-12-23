@@ -26,10 +26,10 @@ import { useLanguage } from '../context/LanguageContext';
 import { useToast } from '../context/ToastContext';
 import { BeatCover } from './BeatCover';
 import type {
-  ExchangeMethodId,
   LicenseTier,
   Order,
   PaymentProvidersSummary,
+  PublicExchangeMethod,
   PublicExchangePaymentsSummary,
   StoreSettings,
 } from '../types/store';
@@ -48,6 +48,12 @@ interface CartDrawerProps {
   paymentProviders?: PaymentProvidersSummary;
   exchangePayments?: PublicExchangePaymentsSummary;
   onNavigate?: (path: string) => void;
+}
+
+function supportsDirectPayment(method: PublicExchangeMethod, cents: number, currency: string) {
+  if (method.currency?.toUpperCase() !== currency.toUpperCase()) return false;
+  return method.amountMode === 'manual' ||
+    (method.amountMode === 'fixed' && cents > 0 && method.fixedAmountCents === cents);
 }
 
 export const CartDrawer: React.FC<CartDrawerProps> = ({
@@ -81,7 +87,6 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
   // Exchange methods (only configured & enabled: 'stripe' and/or 'paypal')
   const exchangeMethods = exchangePayments?.methods || [];
-  const hasExchangeMethods = exchangeMethods.length > 0;
   const allowManualLinkRequest = exchangePayments?.allowManualLinkRequest !== false;
   const orderCurrency = exchangePayments?.currency || 'USD';
   const supportContact =
@@ -90,15 +95,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     settings.contactEmail ||
     '';
 
-  // Payment method selection (prefers configured exchange methods, otherwise online/manual fallback)
-  const availableProviders = paymentProviders?.providers || [
+  const availableProviders = (paymentProviders?.providers || [
     { id: 'manual' as const, name: t.cart.payManual, mode: 'live' as const, available: true },
-  ];
-  const hasOnlineProvider = availableProviders.some((p) => p.id !== 'manual');
-  const paymentsUnavailable = !hasExchangeMethods && !hasOnlineProvider && !allowManualLinkRequest;
-  const [selectedProvider, setSelectedProvider] = useState<string>(
-    hasExchangeMethods ? `exchange:${exchangeMethods[0].id}` : 'manual'
-  );
+  ]).filter((p) => p.available && (p.id !== 'manual' || allowManualLinkRequest));
+  // Persist explicit choices only. An early fallback must not override methods loaded later.
+  const [preferredProvider, setPreferredProvider] = useState<string | null>(null);
   const [checkoutIdemKey, setCheckoutIdemKey] = useState<string>(() =>
     `ord-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   );
@@ -121,23 +122,6 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       setSocialHandle((prev) => prev || user.socialHandle || '');
     }
   }, [user]);
-
-  useEffect(() => {
-    const validIds = [
-      ...exchangeMethods.map((m) => `exchange:${m.id}`),
-      ...availableProviders.map((p) => p.id),
-    ];
-    if (!validIds.includes(selectedProvider)) {
-      setSelectedProvider(
-        exchangeMethods.length > 0 ? `exchange:${exchangeMethods[0].id}` : availableProviders[0]?.id || 'manual'
-      );
-    }
-  }, [availableProviders, exchangeMethods, selectedProvider]);
-
-  // Regenerate idempotency key only when cart composition changes (protects against double-clicks!)
-  useEffect(() => {
-    setCheckoutIdemKey(`ord-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
-  }, [items, packItems, selectedProvider]);
 
   const summary = calculateCartSummary(
     items,
@@ -165,11 +149,6 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [summary.subtotal, totalCartCount]);
 
-  if (!isOpen) return null;
-
-  const leaseTiers = licenses
-    .filter((l) => l.key !== 'exclusive')
-    .map((l) => localizeLicenseTier(l, lang));
   const bundleDiscount = summary.discount;
   const promoDiscount = appliedPromo ? appliedPromo.discountAmount : 0;
 
@@ -190,6 +169,33 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   }
 
   const finalTotal = Math.max(0, Number((summary.subtotal - activeDiscount).toFixed(2)));
+  const totalCents = Math.round(finalTotal * 100);
+  const directMethods = exchangeMethods.filter((m) => supportsDirectPayment(m, totalCents, orderCurrency));
+  const eligibleMethods = directMethods.length ? directMethods : allowManualLinkRequest ? exchangeMethods : [];
+  const activeExMethod = eligibleMethods.find((m) => `exchange:${m.id}` === preferredProvider)
+    ?? eligibleMethods[0];
+  const legacyProvider = availableProviders.find((p) => p.id === preferredProvider)
+    ?? availableProviders.find((p) => p.id !== 'manual');
+  const selectedProvider = activeExMethod ? `exchange:${activeExMethod.id}`
+    : legacyProvider?.id ?? (allowManualLinkRequest ? 'manual' : '');
+  const paymentsUnavailable = !selectedProvider;
+  const isLinkRequestFlow = activeExMethod ? !directMethods.length : selectedProvider === 'manual';
+  const providerChanged = preferredProvider !== null && preferredProvider !== selectedProvider;
+
+  useEffect(() => {
+    if (!totalCartCount) setPreferredProvider(null);
+  }, [totalCartCount]);
+
+  // Keep the key stable across retries for the same checkout.
+  useEffect(() => {
+    setCheckoutIdemKey(`ord-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  }, [items, packItems, selectedProvider, totalCents, orderCurrency, appliedPromo?.code, isLinkRequestFlow]);
+
+  if (!isOpen) return null;
+
+  const leaseTiers = licenses
+    .filter((l) => l.key !== 'exclusive')
+    .map((l) => localizeLicenseTier(l, lang));
 
   const handleApplyPromo = async () => {
     const clean = promoInput.trim().toUpperCase();
@@ -213,7 +219,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     }
   };
 
-  const handlePlaceOrder = async (e: React.FormEvent, explicitExchangeMethod?: ExchangeMethodId) => {
+  const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (totalCartCount === 0 || submitting || paymentsUnavailable) return;
     setCheckoutError(null);
@@ -234,17 +240,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     }));
 
     const idempotencyKey = checkoutIdemKey;
-    const chosenExchangeMethod: ExchangeMethodId | 'manual_request' | null = explicitExchangeMethod
-      ? explicitExchangeMethod
-      : selectedProvider.startsWith('exchange:')
-      ? (selectedProvider.replace('exchange:', '') as ExchangeMethodId)
-      : selectedProvider === 'manual' && allowManualLinkRequest
-      ? 'manual_request'
-      : null;
+    const chosenExchangeMethod = activeExMethod?.id ?? (isLinkRequestFlow ? 'manual_request' : null);
 
     try {
       if (chosenExchangeMethod) {
         const res = await createExchangeOrderApi({
+          locale: lang,
           artistName: artistName.trim(),
           email: email.trim(),
           socialHandle: socialHandle.trim(),
@@ -830,7 +831,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   />
 
                   {/* Exchange Payment Methods (Карта через Stripe & PayPal — only enabled & validated methods) */}
-                  {hasExchangeMethods ? (
+                  {activeExMethod ? (
                     <div className="space-y-2">
                       <h3 className="ticket-eyebrow">
                         {lang === 'ru' ? 'Способ оплаты' : 'Payment Method'} ({orderCurrency})
@@ -844,20 +845,21 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                               key={m.id}
                               type="button"
                               data-testid={`exchange-method-${m.id}`}
-                              onClick={() => setSelectedProvider(provKey)}
+                              onClick={() => setPreferredProvider(provKey)}
+                              disabled={!eligibleMethods.includes(m) || submitting}
                               aria-pressed={isSelected}
-                              className="payment-choice flex flex-col gap-1 px-3.5 py-2.5 text-left"
+                              className="payment-choice flex flex-col gap-1 px-3.5 py-2.5 text-left disabled:opacity-60"
                             >
-                              <div className="flex items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
                                 <span className="inline-flex items-center gap-2 text-xs font-bold">
                                   {isSelected ? <Check size={16} /> : <CreditCard size={16} />}
                                   <span>{lang === 'ru' ? m.label : m.labelEn}</span>
                                 </span>
-                                {m.amountMode === 'unknown' ||
-                                (m.amountMode === 'fixed' &&
-                                  m.fixedAmountCents !== Math.round(finalTotal * 100)) ? (
+                                {!directMethods.includes(m) ? (
                                   <span className="rounded-[3px] border border-[var(--gold)]/35 bg-[var(--gold)]/12 px-1.5 py-0.5 font-mono-tech text-[9px] text-[var(--gold)]">
-                                    {lang === 'ru' ? 'Запрос ссылки' : 'Link Request'}
+                                    {isLinkRequestFlow
+                                      ? lang === 'ru' ? 'Запрос ссылки' : 'Link Request'
+                                      : lang === 'ru' ? 'Недоступно для заказа' : 'Unavailable for this order'}
                                   </span>
                                 ) : null}
                               </div>
@@ -869,7 +871,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         })}
                       </div>
                     </div>
-                  ) : availableProviders.length > 1 ? (
+                  ) : availableProviders.length > 1 || (legacyProvider && legacyProvider.id !== 'manual') ? (
                     <div className="space-y-1.5">
                       <h3 className="ticket-eyebrow">
                         {t.cart.paymentMethodLabel}
@@ -879,7 +881,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                           <button
                             key={prov.id}
                             type="button"
-                            onClick={() => setSelectedProvider(prov.id)}
+                            onClick={() => setPreferredProvider(prov.id)}
+                            disabled={submitting}
                             aria-pressed={selectedProvider === prov.id}
                             className="payment-choice flex items-center justify-between px-3 py-2 text-left text-xs font-semibold"
                           >
@@ -898,35 +901,17 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     </div>
                   ) : null}
 
-                  {/* Single Consolidated Checkout & Delivery Notice per Language */}
-                  {(() => {
-                    const activeMethod = selectedProvider.startsWith('exchange:')
-                      ? exchangeMethods.find((x) => `exchange:${x.id}` === selectedProvider)
-                      : null;
-                    const isLinkRequestFlow =
-                      !hasExchangeMethods ||
-                      Boolean(
-                        activeMethod &&
-                          (activeMethod.amountMode === 'unknown' ||
-                            (activeMethod.amountMode === 'fixed' &&
-                              activeMethod.fixedAmountCents !== Math.round(finalTotal * 100)))
-                      );
-                    return (
-                      <div
-                        data-testid="cart-manual-verification-notice"
-                        aria-live="polite"
-                        className="cart-delivery"
-                      >
-                        {lang === 'ru'
-                          ? isLinkRequestFlow
-                            ? 'Без регистрации. Ссылка на оплату появится на странице заказа и придёт на email. После подтверждения оплаты владельцем откроются файлы и именная PDF-лицензия.'
-                            : 'Без регистрации. После проверки и подтверждения оплаты владельцем файлы и именная PDF-лицензия откроются на странице заказа и придут на email.'
-                          : isLinkRequestFlow
-                          ? 'No account required. Your payment link will appear on the order page and arrive by email. After the owner confirms payment, you receive the files and a personalized PDF license.'
-                          : 'No account required. After the owner verifies and confirms payment, your files and personalized PDF license unlock on the order page and arrive by email.'}
-                      </div>
-                    );
-                  })()}
+                  <div data-testid="cart-manual-verification-notice" aria-live="polite" className="cart-delivery">
+                    {isLinkRequestFlow && (lang === 'ru'
+                      ? 'Когда ссылка будет готова, она появится на странице заказа. Уведомим по email. '
+                      : 'We’ll email you when the payment link is ready on your order page. ')}
+                    {activeExMethod && !isLinkRequestFlow && (lang === 'ru'
+                      ? 'Ссылка на оплату появится сразу на странице заказа. '
+                      : 'Your payment link will appear immediately on your order page. ')}
+                    {lang === 'ru'
+                      ? 'Без регистрации. После подтверждения оплаты владельцем откроются файлы и именная PDF-лицензия.'
+                      : 'No account required. Your files and personalized PDF license unlock after the owner confirms payment.'}
+                  </div>
 
                   <h3 className="ticket-eyebrow pt-2">{lang === 'ru' ? 'Данные покупателя' : 'Buyer details'}</h3>
                   <div>
@@ -1015,29 +1000,24 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
           {/* Sticky Bottom Checkout CTA */}
           {totalCartCount > 0 && !confirmedOrder && !paymentsUnavailable && (() => {
-            const activeExMethod = selectedProvider.startsWith('exchange:')
-              ? exchangeMethods.find((m) => `exchange:${m.id}` === selectedProvider)
-              : null;
-            const needsCustomLink = Boolean(
-              activeExMethod &&
-                (activeExMethod.amountMode === 'unknown' ||
-                  (activeExMethod.amountMode === 'fixed' &&
-                    activeExMethod.fixedAmountCents !== Math.round(finalTotal * 100)))
-            );
             const ctaText = submitting
               ? t.cart.creatingOrder
+              : isLinkRequestFlow
+              ? `${lang === 'ru' ? 'Запросить ссылку на оплату' : 'Request Payment Link'} · ${formatMoney(finalTotal)} ${orderCurrency}`
               : activeExMethod
-              ? needsCustomLink
-                ? `${lang === 'ru' ? 'Запросить ссылку на оплату' : 'Request Payment Link'} · ${formatMoney(finalTotal)} ${orderCurrency}`
-                : `${lang === 'ru' ? 'Перейти к оплате' : 'Proceed to Payment'} · ${formatMoney(finalTotal)} ${orderCurrency}`
+              ? `${lang === 'ru' ? 'Перейти к оплате' : 'Proceed to Payment'} · ${activeExMethod.id === 'paypal' ? 'PayPal' : 'Stripe'} · ${formatMoney(finalTotal)} ${orderCurrency}`
               : selectedProvider === 'sandbox'
               ? `${t.cart.paySandbox} · ${formatMoney(finalTotal)}`
-              : selectedProvider !== 'manual'
-              ? `${t.cart.payOnline} · ${formatMoney(finalTotal)}`
-              : `${lang === 'ru' ? 'Запросить ссылку на оплату' : 'Request Payment Link'} · ${formatMoney(finalTotal)}`;
+              : `${t.cart.payOnline} · ${formatMoney(finalTotal)}`;
 
             return (
               <div className="commerce-actions shrink-0 px-5 py-3.5 pb-safe space-y-2">
+                {providerChanged && (
+                  <p role="status" className="text-xs text-[var(--gold)]">
+                    {lang === 'ru' ? 'Способ оплаты изменился. Проверьте выбор перед продолжением.'
+                      : 'The payment method changed. Check the selection before continuing.'}
+                  </p>
+                )}
                 <button
                   type="submit"
                   form="cart-checkout-form"

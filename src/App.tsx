@@ -768,7 +768,7 @@ const BeatStoreApp: React.FC = () => {
     } else if (route.type === 'not_found') {
       document.title = `404 Not Found — ${store.settings.storeName}`;
     } else {
-      document.title = `${store.settings.storeName} — Dark Trap & Rage Beats`;
+      document.title = `${store.settings.storeName} — Beat Store`;
     }
   }, [route, activeDetailBeat, store, lang]);
 

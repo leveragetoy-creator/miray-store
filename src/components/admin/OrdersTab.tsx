@@ -91,7 +91,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
     Record<string, { source: string; verifiedPaymentId: string; grossUsd: string; ownerNotes: string }>
   >({});
   const [linkForm, setLinkForm] = useState<
-    Record<string, { url: string; recipientName: string; amountMode: 'fixed' | 'manual' }>
+    Record<string, { url: string; recipientName: string; amountMode: '' | 'fixed' | 'manual'; version: number }>
   >({});
 
   // Payout batch form
@@ -210,20 +210,31 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
   };
 
   const handleAssignLink = async (order: Record<string, any>) => {
-    const f = linkForm[order.id] || { url: '', recipientName: '', amountMode: 'fixed' as const };
-    if (!f.url.trim()) {
+    const f = linkForm[order.id];
+    if (!f?.url.trim()) {
       setOrderMsg(order.id, false, 'Вставьте официальную HTTPS-ссылку Stripe или PayPal.');
+      return;
+    }
+    if (!f.amountMode) {
+      setOrderMsg(order.id, false, 'Укажите, кто вводит сумму на странице оплаты.');
       return;
     }
     setBusyId(order.id);
     try {
       await assignAdminOrderLink(order.id, {
-        methodId: order.paymentMethod === 'paypal' ? 'paypal' : 'stripe',
+        // A manual request has no provider yet. The server validates the payment URL.
+        methodId: ['paypal', 'stripe'].includes(order.paymentMethod) ? order.paymentMethod : undefined,
+        expectedVersion: f.version,
         url: f.url.trim(),
         recipientName: f.recipientName.trim(),
         amountMode: f.amountMode,
       });
-      setOrderMsg(order.id, true, 'Индивидуальная ссылка назначена, покупатель уведомлён.');
+      setOrderMsg(order.id, true, 'Реквизиты доступны на странице заказа.');
+      setLinkForm((prev) => {
+        const next = { ...prev };
+        delete next[order.id];
+        return next;
+      });
       await loadData();
     } catch (err) {
       setOrderMsg(order.id, false, err instanceof Error ? err.message : 'Ошибка назначения ссылки.');
@@ -563,10 +574,12 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
               grossUsd: ((Number(order.totalCents) || 0) / 100).toFixed(2),
               ownerNotes: '',
             };
-            const lForm = linkForm[order.id] || {
+            const draft = linkForm[order.id];
+            const lForm = draft && draft.version === order.version ? draft : {
               url: '',
               recipientName: order.paymentLinkSnapshot?.recipientName || '',
-              amountMode: 'fixed' as const,
+              amountMode: '' as const,
+              version: order.version,
             };
 
             return (
@@ -773,21 +786,26 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
                     )}
 
                     {/* Assign Custom Payment Link (for awaiting_link or unpaid link replacement) */}
-                    {['awaiting_link', 'awaiting_payment', 'needs_info'].includes(order.paymentState) && (
+                    {['awaiting_link', 'awaiting_payment'].includes(order.paymentState) && (
                       <div className="rounded-xl border border-amber-400/25 bg-amber-500/[0.04] p-3.5 space-y-2.5">
                         <p className="text-xs font-bold text-amber-200 flex items-center gap-1.5">
                           <Link2 className="h-3.5 w-3.5" /> Назначить / заменить индивидуальную ссылку на оплату
                         </p>
                         <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
                           <input
+                            aria-label="Индивидуальная ссылка на оплату"
                             value={lForm.url}
                             onChange={(e) =>
-                              setLinkForm((prev) => ({ ...prev, [order.id]: { ...lForm, url: e.target.value } }))
+                              setLinkForm((prev) => ({
+                                ...prev,
+                                [order.id]: { ...lForm, url: e.target.value, amountMode: '' },
+                              }))
                             }
                             placeholder="https://buy.stripe.com/... или paypal.com/ncp/payment/..."
                             className="sm:col-span-2 rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-white font-mono-tech"
                           />
                           <input
+                            aria-label="Имя получателя"
                             value={lForm.recipientName}
                             onChange={(e) =>
                               setLinkForm((prev) => ({
@@ -796,11 +814,27 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
                               }))
                             }
                             placeholder="Имя получателя (опц.)"
-                            className="rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-white"
+                            className="sm:col-span-2 rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-white"
                           />
+                          <select
+                            aria-label="Режим суммы на странице оплаты"
+                            className="min-w-0 sm:col-span-3 rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-white"
+                            disabled={!lForm.url.trim() || busyId === order.id}
+                            value={lForm.amountMode}
+                            onChange={(e) => {
+                              const mode = e.target.value;
+                              if (mode === 'manual' || mode === 'fixed') {
+                                setLinkForm((prev) => ({ ...prev, [order.id]: { ...lForm, amountMode: mode } }));
+                              }
+                            }}
+                          >
+                            <option value="" disabled>Выберите режим суммы</option>
+                            <option value="manual">Покупатель вводит сумму сам</option>
+                            <option value="fixed">Уже указано {(order.totalCents / 100).toFixed(2)} {order.currency}</option>
+                          </select>
                           <button
                             type="button"
-                            disabled={busyId === order.id}
+                            disabled={busyId === order.id || !lForm.url.trim() || !lForm.amountMode}
                             onClick={() => handleAssignLink(order)}
                             className="btn-accent rounded-xl px-3 py-2 text-xs font-bold cursor-pointer disabled:opacity-50"
                           >

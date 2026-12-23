@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { makeHistoryMail } from './mirayOrderMail.js';
 import { resolveSiteUrl } from './commerce.js';
 import { formatMoneyCents, resolveMethodForOrder } from './exchange.js';
 import {
@@ -57,7 +58,7 @@ export function verifyGuestHistorySessionToken(token, secret) {
  * Sends a single-use 6-digit code ONLY to the original order delivery email (never payerEmail!).
  * Route MUST return identical generic message whether email exists or not!
  */
-export async function requestGuestHistoryCode({ email, siteUrl = '' }) {
+export async function requestGuestHistoryCode({ email, siteUrl = '', locale = 'ru' }) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
     return { sent: false };
@@ -99,9 +100,7 @@ export async function requestGuestHistoryCode({ email, siteUrl = '' }) {
     await growthEmailAdapter(readStore(), {
       to: cleanEmail,
       recipientName: cleanEmail,
-      subject: `${code} — Код доступа к истории заказов MIRAY STORE`,
-      text: `Ваш одноразовый код для просмотра заказов и восстановления покупок в MIRAY STORE: ${code}\n\nКод действует 10 минут и может быть использован только один раз.\nСтраница: ${origin}/my-orders`,
-      html: `<div style="background:#0A0A0B;color:#F4F4F5;padding:24px;font-family:Inter,sans-serif;border-radius:14px;"><p style="color:#B9FF38;font-size:11px;letter-spacing:2px;margin:0 0 8px;">MIRAY STORE</p><h2 style="margin:0 0 10px;color:#FFF;">Одноразовый код доступа</h2><div style="display:inline-block;padding:12px 24px;border:1px solid #27272A;border-radius:10px;background:#141417;font-family:monospace;font-size:26px;font-weight:700;letter-spacing:6px;color:#B9FF38;">${escapeHtml(code)}</div><p style="margin:14px 0 0;font-size:12px;color:#A1A1AA;">Действует 10 минут (однократное использование).</p></div>`,
+      ...makeHistoryMail({ locale, code, historyUrl: origin + '/my-orders' }),
       kind: 'guest_history_code',
       devCode: code,
     }).catch(() => {});

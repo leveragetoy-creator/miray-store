@@ -586,7 +586,7 @@ async function runTests() {
       from: { id: 6519737468 },
       chat: { id: 6519737468, type: 'private' },
       reply_to_message: { message_id: Number(promptForExcl.promptMessageId) },
-      text: 'https://buy.stripe.com/test_audit_excl_750',
+      text: 'fixed https://buy.stripe.com/test_audit_excl_750',
     },
   });
   assert.equal(replyLinkRes.status, 200);
@@ -858,7 +858,7 @@ async function runTests() {
     // Load More 20 -> 40, then select WAV tier (order unchanged since newest sort, maxPrice=0) -> MUST stay 40!
     assert.equal(await page.locator('.miray-track-row').count(), 20, 'Initial page shows 20 beats');
     await page.getByTestId('catalog-load-more').click();
-    await page.waitForTimeout(250);
+    await page.waitForFunction(() => document.querySelectorAll('.miray-track-row').length === 40, null, { timeout: 3000 }).catch(() => {});
     assert.equal(await page.locator('.miray-track-row').count(), 40, 'Load More expands to 40 beats');
     await page.getByTestId('select-license-tier-wav').click();
     await page.waitForTimeout(200);
@@ -887,7 +887,7 @@ async function runTests() {
     assert.ok((await page.title()).includes('Мои заказы'), 'Menu navigation /my-orders updates document.title');
     await page.goBack();
     await page.waitForTimeout(200);
-    assert.ok((await page.title()).includes('Dark Trap'), 'Back to catalog restores storefront title');
+    assert.ok((await page.title()).includes('Beat Store'), 'Back to catalog restores storefront title');
     console.log('  [PASS] B2. 1-mood rail hidden, 40-beat pagination stability, /my-orders title & RU labels verified');
 
     // 3. Multi-viewport UI checks: 320x680, 360x740, 390x844, 768x1024, 1280x720 (RU & EN)

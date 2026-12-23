@@ -156,7 +156,6 @@ export const HeroSpotlight: React.FC<HeroSpotlightProps> = ({
       </div>
       <div className="booth-wrap">
         <div className="booth-copy">
-          <div className="booth-genre"><span>DARK TRAP</span><i aria-hidden="true">✦</i><span>RAGE BEATS</span></div>
           <h1 id="hero-heading"><img src="/brand/miray.svg" alt="MIRAY" width="655" height="188" /></h1>
           <div className="booth-actions">
             <button type="button" data-testid="hero-listen-btn" className="btn-accent" onClick={play}>

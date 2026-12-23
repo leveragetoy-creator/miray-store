@@ -246,13 +246,13 @@ try {
       hasWordmark: Boolean(img && img.getAttribute('src')?.includes('/brand/miray.svg') && img.naturalWidth > 0),
       hasStageWebp: bgImg.includes('/brand/stage.webp'),
       hasSlogan: /Find your sound|Own your next hit/i.test(bodyText),
-      hasDarkTrapRage: /DARK TRAP/i.test(bodyText) && /RAGE BEATS/i.test(bodyText),
+      hasDarkTrapRage: Boolean(document.querySelector('.booth-genre')) || /RAGE BEATS/i.test(bodyText),
     };
   });
   assert.equal(heroCheck.hasWordmark, true, 'MIRAY SVG wordmark renders cleanly');
   assert.equal(heroCheck.hasStageWebp, true, 'Stage WebP portrait background renders');
   assert.equal(heroCheck.hasSlogan, false, 'Old hero slogan removed');
-  assert.equal(heroCheck.hasDarkTrapRage, true, 'DARK TRAP / RAGE BEATS subtitle present');
+  assert.equal(heroCheck.hasDarkTrapRage, false, 'DARK TRAP / RAGE BEATS branding subtitle removed');
   console.log('  [PASS] 1. Hero theatrical poster composition & brand assets verified');
 
   // Capture Desktop 1440 RU

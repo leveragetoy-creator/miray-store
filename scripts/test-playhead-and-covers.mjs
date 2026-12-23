@@ -210,6 +210,7 @@ const serverProc = spawn(process.execPath, ['server/index.js'], {
 });
 
 let serverStderr = '';
+serverProc.stdout.resume();
 serverProc.stderr.on('data', (d) => {
   serverStderr += String(d);
 });
@@ -536,9 +537,10 @@ try {
         const broken = [];
         for (const u of urls) {
           const ok = await new Promise((resolve) => {
+            const t = setTimeout(() => resolve(false), 5000);
             const img = new Image();
-            img.onload = () => resolve(img.naturalWidth > 0 && img.naturalHeight === img.naturalWidth);
-            img.onerror = () => resolve(false);
+            img.onload = () => { clearTimeout(t); resolve(img.naturalWidth > 0 && img.naturalHeight === img.naturalWidth); };
+            img.onerror = () => { clearTimeout(t); resolve(false); };
             img.src = u;
           });
           if (!ok) broken.push(u);
@@ -547,6 +549,7 @@ try {
       }, allWebpPaths);
       assert.equal(decodeReport.broken.length, 0, `Broken cover assets: ${decodeReport.broken.join(', ')}`);
       metrics.assetsDecoded = decodeReport.total;
+      console.log(`  5a OK: ${decodeReport.total} WebP assets decoded.`);
       await ctx.close();
     }
 
@@ -584,8 +587,8 @@ try {
       assert.ok(listInfo.src.includes('/covers-ah/v1/thumbs/flagship-xort.webp'), `List row must use clean thumb, got ${listInfo.src}`);
       assert.equal(listInfo.overlaysInList, 0, 'List thumbnails must never render tiny text overlays');
 
+      await page.evaluate(() => document.querySelector('#catalog')?.scrollIntoView({ behavior: 'instant' }));
       if (CAPTURE_SHOTS) {
-        await page.evaluate(() => document.querySelector('#catalog')?.scrollIntoView({ behavior: 'instant' }));
         await page.waitForTimeout(350);
         await page.screenshot({ path: path.join(SHOTS_DIR, 'after_catalog_list_1280_ru.png') });
       }
@@ -596,7 +599,18 @@ try {
       await page.waitForSelector('.mr-sleeve', { timeout: 5000 });
       await page.evaluate(async () => {
         const imgs = [...document.querySelectorAll('.mr-sleeve img')].slice(0, 8);
-        await Promise.all(imgs.map((img) => img.complete ? img.decode().catch(() => {}) : new Promise((r) => { img.onload = r; img.onerror = r; })));
+        await Promise.all(
+          imgs.map((img) => {
+            img.loading = 'eager';
+            return img.complete
+              ? img.decode().catch(() => {})
+              : new Promise((r) => {
+                  const t = setTimeout(r, 4000);
+                  img.onload = () => { clearTimeout(t); r(); };
+                  img.onerror = () => { clearTimeout(t); r(); };
+                });
+          })
+        );
       });
       await page.waitForTimeout(150);
       const gridOverlap = await page.evaluate(() => {
@@ -660,6 +674,7 @@ try {
         await page.screenshot({ path: path.join(SHOTS_DIR, 'after_detail_xort_1280_ru.png') });
       }
       await ctx.close();
+      console.log('  5b OK: list thumb, grid overlay, cart sync & detail verified.');
     }
 
     // 5c. Broken image fallback test
@@ -674,6 +689,7 @@ try {
         return img && img.getAttribute('src')?.includes('fallback.webp') && img.naturalWidth > 0;
       }, { timeout: 5000 });
       await ctx.close();
+      console.log('  5c OK: broken image fallback verified.');
     }
 
     // 5d. Multi-viewport checks (320, 360, 390, 768 — RU & EN — zero horizontal overflow + clean Playhead)

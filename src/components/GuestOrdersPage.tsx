@@ -92,7 +92,7 @@ export const GuestOrdersPage: React.FC<GuestOrdersPageProps> = ({ onNavigate }) 
     setErrorMsg(null);
     setInfoMsg(null);
     try {
-      const res = await requestGuestHistoryCodeApi(emailInput.trim());
+      const res = await requestGuestHistoryCodeApi(emailInput.trim(), lang);
       setInfoMsg(res.message);
       setCodeStep(true);
     } catch (err) {

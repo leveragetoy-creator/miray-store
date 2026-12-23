@@ -1072,10 +1072,10 @@ export function injectSeoIntoHtml(
   const storeName = store.settings?.storeName || 'MIRAY STORE';
   const brandShort = store.settings?.producerLegalName || 'MIRAY';
 
-  let title = `${storeName} — Dark Trap & Rage Beats`;
+  let title = `${storeName} — Beat Store`;
   let description =
     store.settings?.bio ||
-    'MIRAY STORE — Dark Trap & Rage Beats. Find your sound. Own your next hit.';
+    'MIRAY STORE — Official beat catalog. Find your sound. Own your next hit.';
   let canonicalUrl = `${siteUrl}/`;
   let ogImage = `${siteUrl}/og-cover.svg`;
   let ogType = 'website';
@@ -1174,7 +1174,7 @@ export function injectSeoIntoHtml(
     canonicalUrl = `${siteUrl}/packs`;
   } else if (pageKind === 'discover') {
     title = `Discover Beats | ${brandShort}`;
-    description = `Swipe through original Dark Trap & Rage beats by ${brandShort}.`;
+    description = `Swipe through original beats by ${brandShort}.`;
     canonicalUrl = `${siteUrl}/discover`;
   }
 

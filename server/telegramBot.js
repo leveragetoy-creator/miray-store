@@ -22,6 +22,12 @@ let telegramTransport = null;
 // Prevents concurrent duplicate execution of the exact same update_id while allowing retry on transient failure
 const inFlightUpdateIds = new Set();
 
+const LINK_MODE_HINT = [
+  'Скопируйте нужное слово и через пробел добавьте проверенную HTTPS-ссылку.',
+  '<code>manual</code> — покупатель сам вводит сумму.',
+  '<code>fixed</code> — на странице уже указана точная сумма заказа в нужной валюте.',
+].join('\n');
+
 export function setTelegramTransport(fn) {
   telegramTransport = fn;
 }
@@ -567,8 +573,9 @@ export async function handleTelegramWebhookUpdate(update, { siteUrl = '' } = {})
             `🔗 <b>Добавить ссылку для заказа ${escapeHtml(order.orderCode)}</b>`,
             `Сумма: <b>${escapeHtml(formatMoneyCents(order.totalCents, order.currency))}</b>`,
             '',
-            `Ответьте на это сообщение проверенной HTTPS-ссылкой оплаты ${escapeHtml(methodHint)}.`,
-            '<i>Добавление ссылки НЕ подтверждает оплату и НЕ открывает файлы.</i>',
+            `Ответьте на это сообщение. Подходит ${escapeHtml(methodHint)}.`,
+            LINK_MODE_HINT,
+            '<i>Оплата и выдача файлов требуют отдельного подтверждения.</i>',
           ].join('\n'),
           prompt_confirm: [
             `🔍 <b>Сверка оплаты по заказу ${escapeHtml(order.orderCode)}</b>`,
@@ -756,6 +763,19 @@ export async function handleTelegramWebhookUpdate(update, { siteUrl = '' } = {})
 
       if (!prompt) {
         const activePrompts = Object.values(prompts).filter((p) => Date.now() - p.createdAt < 3600_000);
+        if (
+          activePrompts.length === 1 &&
+          activePrompts[0].mode !== 'prompt_link' &&
+          /^(?:(?:manual|fixed)\s+)?https:\/\//i.test(text)
+        ) {
+          // A late link reply must not become the reason for an unrelated rejection or a transaction ID.
+          await callTelegramApi(cfg.botToken, 'sendMessage', {
+            chat_id: cfg.ownerChatId,
+            text: 'Откройте нужный заказ и ответьте на его запрос «Добавить ссылку».',
+          });
+          await markUpdateProcessed(updateId);
+          return { ok: true, ignored: true };
+        }
         if (activePrompts.length === 1) {
           prompt = activePrompts[0];
         } else if (activePrompts.length > 1) {
@@ -773,14 +793,19 @@ export async function handleTelegramWebhookUpdate(update, { siteUrl = '' } = {})
         return { ok: true, ignored: true };
       }
 
-      const freshOrder = readStore().orders.find((o) => o.id === prompt.orderId);
-      if (!freshOrder) {
-        await mutateStore((s) => {
+      const consumePrompt = () =>
+        mutateStore((s) => {
           if (s.telegramState?.pendingPrompts) {
             delete s.telegramState.pendingPrompts[String(prompt.promptMessageId)];
           }
           return s;
         });
+
+      // Keep a link prompt available for corrections. A bare URL says nothing about the amount mode.
+      if (prompt.mode !== 'prompt_link') await consumePrompt();
+      const freshOrder = readStore().orders.find((o) => o.id === prompt.orderId);
+      if (!freshOrder) {
+        if (prompt.mode === 'prompt_link') await consumePrompt();
         await callTelegramApi(cfg.botToken, 'sendMessage', {
           chat_id: cfg.ownerChatId,
           text: 'Заказ не найден.',
@@ -789,29 +814,57 @@ export async function handleTelegramWebhookUpdate(update, { siteUrl = '' } = {})
         return { ok: false, reason: 'order_not_found' };
       }
 
-      // Consume prompt cleanly right before applying state mutation
-      await mutateStore((s) => {
-        if (s.telegramState?.pendingPrompts) {
-          delete s.telegramState.pendingPrompts[String(prompt.promptMessageId)];
-        }
-        return s;
-      });
-
       if (prompt.mode === 'prompt_link') {
+        if (
+          Date.now() - prompt.createdAt >= 3600_000 ||
+          (prompt.orderVersion !== undefined && Number(prompt.orderVersion) !== Number(freshOrder.version)) ||
+          freshOrder.paymentState !== 'awaiting_link'
+        ) {
+          await consumePrompt();
+          await callTelegramApi(cfg.botToken, 'sendMessage', {
+            chat_id: cfg.ownerChatId,
+            text: `Запрос устарел. Откройте актуальную карточку командой /order ${freshOrder.orderCode}.`,
+          });
+          await markUpdateProcessed(updateId);
+          return { ok: true, stale: true, mode: 'prompt_link' };
+        }
+        const retryLink = async (reason) => {
+          await callTelegramApi(cfg.botToken, 'sendMessage', {
+            chat_id: cfg.ownerChatId,
+            reply_parameters: { message_id: prompt.promptMessageId, allow_sending_without_reply: true },
+            text: [
+              `⚠️ ${escapeHtml(reason)}`,
+              `Ответьте ещё раз на исходное сообщение «Добавить ссылку» для <b>${escapeHtml(freshOrder.orderCode)}</b>.`,
+              LINK_MODE_HINT,
+            ].join('\n'),
+            parse_mode: 'HTML',
+            disable_web_page_preview: true,
+          });
+          await markUpdateProcessed(updateId);
+          return { ok: true, mode: 'prompt_link', retry: true };
+        };
+        if (replyToId !== String(prompt.promptMessageId)) {
+          return await retryLink('Нужен ответ на конкретный запрос.');
+        }
+        const parts = /^(manual|fixed)\s+(https:\/\/\S+)$/i.exec(text);
+        if (!parts) return await retryLink('Укажите режим суммы и одну ссылку.');
         const res = await assignOrderPaymentLink({
           orderId: freshOrder.id,
+          expectedVersion: prompt.orderVersion,
           methodId: freshOrder.paymentMethod,
-          rawUrl: text,
-          amountMode: 'fixed',
+          rawUrl: parts[2],
+          amountMode: parts[1].toLowerCase(),
           actor: `tg:${cfg.ownerId}`,
           channel: 'owner_telegram',
           siteUrl,
         });
+        if (!res.ok && res.status === 400) return await retryLink('Проверьте ссылку и режим суммы.');
+        await consumePrompt();
         await markUpdateProcessed(updateId);
         await callTelegramApi(cfg.botToken, 'sendMessage', {
           chat_id: cfg.ownerChatId,
           text: res.ok
-            ? `✅ Ссылка для заказа <b>${escapeHtml(freshOrder.orderCode)}</b> сохранена, покупатель уведомлён.`
+            ? `✅ Заказ <b>${escapeHtml(freshOrder.orderCode)}</b>. Реквизиты доступны на странице заказа.`
             : `⚠️ Ошибка проверки ссылки: ${escapeHtml(res.error || 'Некорректный URL')}`,
           parse_mode: 'HTML',
         }).catch(() => {});

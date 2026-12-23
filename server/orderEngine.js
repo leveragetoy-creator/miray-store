@@ -15,7 +15,8 @@ import {
   validatePaymentMethodUrl,
 } from './exchange.js';
 import { expectedFilesForLicenseKey } from './migrations/exchangePaymentsMigration.js';
-import { clampText, escapeHtml } from './security.js';
+import { clampText } from './security.js';
+import { makeHistoryMail, makeOrderMail } from './mirayOrderMail.js';
 import {
   UPLOADS_DIR,
   mutateStore,
@@ -355,6 +356,7 @@ export async function createExchangeOrder({
   packs = [],
   promoCode = '',
   paymentMethod = 'stripe',
+  locale = 'ru',
   type = 'order',
   idempotencyKey = '',
   siteUrl = '',
@@ -543,16 +545,37 @@ export async function createExchangeOrder({
     return { ok: false, status: 400, error: resolvedLink.reason || 'Способ оплаты недоступен.' };
   }
 
+  if (resolvedLink.requiresCustomLink && exSettings.allowManualLinkRequest === false) {
+    return { ok: false, status: 409, error: 'Для этой суммы или валюты выберите другой способ оплаты.' };
+  }
+
   const rawGuestToken = generateGuestOrderToken();
   const guestTokenHash = hashGuestToken(rawGuestToken);
   const guestTokenExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
 
   let createdOrder = null;
+  let replay = null;
+  let methodChanged = false;
   let reserveConflictError = null;
   let promoConflictError = null;
 
   await mutateStore((store) => {
     cleanupExpiredExclusiveReserves(store);
+
+    // Check once more inside the store's serialised write, before any reservation.
+    replay = cleanIdem && store.orders.find(o => o.idempotencyKey === cleanIdem);
+    if (replay) return store;
+    const liveSettings = store.exchangeSettings;
+    const liveMethod = liveSettings?.methods?.[methodId];
+    methodChanged = (liveSettings?.currency || 'USD') !== currency ||
+      (resolvedLink.requiresCustomLink && liveSettings?.allowManualLinkRequest === false) ||
+      (!isManualRequest && (!liveMethod?.enabled ||
+        liveMethod.urlVersion !== methodCfg.urlVersion ||
+        liveMethod.url !== methodCfg.url ||
+        liveMethod.amountMode !== methodCfg.amountMode ||
+        liveMethod.fixedAmountCents !== methodCfg.fixedAmountCents ||
+        liveMethod.currency !== methodCfg.currency));
+    if (methodChanged) return store;
 
     // Atomic promo code / personal discount limit check inside mutex
     if (appliedPromoCode) {
@@ -619,6 +642,7 @@ export async function createExchangeOrder({
       isGuest: !authedUser,
       idempotencyKey: cleanIdem || undefined,
       type: type === 'exclusive_offer' ? 'exclusive_offer' : 'order',
+      locale: locale === 'en' ? 'en' : 'ru',
       artistName: finalArtistName,
       email: finalEmail,
       socialHandle: finalSocial,
@@ -717,6 +741,10 @@ export async function createExchangeOrder({
     return store;
   });
 
+  if (replay) return { ok: true, deduplicated: true, order: replay, guestAccessToken: null };
+  if (methodChanged) {
+    return { ok: false, status: 409, error: 'Способы оплаты изменились. Обновите корзину и выберите способ ещё раз.' };
+  }
   if (promoConflictError) {
     return { ok: false, status: 409, error: promoConflictError };
   }
@@ -730,36 +758,14 @@ export async function createExchangeOrder({
   // Send order link email so guest can always return on mobile/desktop
   if (emailSenderAdapter) {
     const storeNow = readStore();
-    const subject = `MIRAY STORE — Заказ ${createdOrder.orderCode} (${formatMoneyCents(createdOrder.totalCents, createdOrder.currency)})`;
-    const text = [
-      `Привет, ${createdOrder.artistName}!`,
-      '',
-      `Ваш заказ ${createdOrder.orderCode} создан на сумму ${formatMoneyCents(createdOrder.totalCents, createdOrder.currency)}.`,
-      `Откройте защищённую страницу заказа, чтобы перейти к оплате или отправить чек на проверку:`,
-      orderLink,
-      '',
-      'Важно: оплата проверяется владельцем вручную. Файлы и PDF-лицензия открываются автоматически сразу после подтверждения поступления средств.',
-    ].join('\n');
-    const html = `
-      <div style="background:#0A0A0B;color:#F4F4F5;padding:28px;font-family:Inter,system-ui,sans-serif;border-radius:14px;">
-        <p style="font-size:11px;letter-spacing:2px;color:#B9FF38;text-transform:uppercase;margin:0 0 8px;">MIRAY STORE // ${escapeHtml(createdOrder.orderCode)}</p>
-        <h2 style="margin:0 0 12px;color:#FFFFFF;">Ваш заказ создан</h2>
-        <p style="margin:0 0 14px;font-size:14px;color:#D4D4D8;">Сумма к оплате: <strong>${escapeHtml(formatMoneyCents(createdOrder.totalCents, createdOrder.currency))}</strong></p>
-        <p style="margin:0 0 18px;font-size:13px;color:#A1A1AA;">Сохраните эту защищённую ссылку — по ней вы сможете вернуться к оплате, загрузить чек и скачать файлы после проверки владельцем:</p>
-        <a href="${escapeHtml(orderLink)}" style="display:inline-block;padding:12px 20px;background:#B9FF38;color:#09090B;border-radius:10px;text-decoration:none;font-weight:700;font-size:13px;">Открыть заказ ${escapeHtml(createdOrder.orderCode)}</a>
-        <p style="margin:18px 0 0;font-size:12px;color:#71717A;">Проверка платежа выполняется вручную. Файлы и PDF-лицензия выдаются автоматически сразу после подтверждения получения денег.</p>
-      </div>
-    `;
     emailSenderAdapter(storeNow, {
       to: createdOrder.email,
       recipientName: createdOrder.artistName,
-      subject,
-      text,
-      html,
+      ...makeOrderMail(createdOrder, 'order_created', { orderUrl: orderLink }),
       kind: 'order_created',
       orderId: createdOrder.id,
-    }).catch((err) => {
-      console.warn('[MIRAY ORDER EMAIL] Order-link email failed:', err?.message || err);
+    }).catch(() => {
+      console.warn('[MIRAY ORDER EMAIL] order_created failed', createdOrder.orderCode);
     });
   }
 
@@ -924,7 +930,8 @@ export async function assignOrderPaymentLink({
   rawUrl,
   recipientName = '',
   paypalEmail = '',
-  amountMode = 'fixed',
+  amountMode,
+  expectedVersion = null,
   actor = 'owner',
   channel = 'owner_admin',
   siteUrl = '',
@@ -946,6 +953,10 @@ export async function assignOrderPaymentLink({
       effectiveMethod = 'stripe';
     }
   }
+  if (!['manual', 'fixed'].includes(amountMode)) {
+    return { ok: false, status: 400, error: 'Укажите способ ввода суммы.' };
+  }
+  let duplicateLink = false;
   const check = validatePaymentMethodUrl(effectiveMethod, rawUrl);
   if (!check.ok) return { ok: false, status: 400, error: check.error };
 
@@ -958,8 +969,28 @@ export async function assignOrderPaymentLink({
       errMsg = 'Заказ не найден.';
       return store;
     }
-    if (['paid', 'cancelled', 'rejected'].includes(order.paymentState)) {
-      errMsg = 'Нельзя менять ссылку для уже оплаченного или закрытого заказа.';
+    if (expectedVersion != null && Number(expectedVersion) !== Number(order.version)) {
+      errMsg = 'Данные заказа изменились. Откройте свежую карточку.';
+      return store;
+    }
+    if (!['awaiting_link', 'awaiting_payment'].includes(order.paymentState)) {
+      errMsg = 'Ссылку можно назначить только до отправки платежа на проверку.';
+      return store;
+    }
+    const configured = store.exchangeSettings?.methods?.[effectiveMethod];
+    const knownLink = configured?.url === check.normalizedUrl ? configured : null;
+    const sameLink = order.paymentLinkSnapshot?.url === check.normalizedUrl ? order.paymentLinkSnapshot : null;
+    const recipient = clampText(recipientName, 120) || knownLink?.recipientName || sameLink?.recipientName || '';
+    const recipientEmail = effectiveMethod === 'paypal'
+      ? clampText(paypalEmail, 160) || knownLink?.paypalEmail || sameLink?.paypalEmail || ''
+      : '';
+    if (order.paymentState === 'awaiting_payment' && !order.paymentLinkSnapshot?.revoked &&
+        order.paymentLinkSnapshot?.url === check.normalizedUrl &&
+        order.paymentLinkSnapshot?.amountMode === amountMode &&
+        order.paymentLinkSnapshot?.recipientName === recipient &&
+        order.paymentLinkSnapshot?.paypalEmail === recipientEmail) {
+      updatedOrder = order;
+      duplicateLink = true;
       return store;
     }
     const prevState = order.paymentState;
@@ -972,18 +1003,13 @@ export async function assignOrderPaymentLink({
       method: effectiveMethod,
       url: check.normalizedUrl,
       version: prevVer + 1,
-      amountMode: ['manual', 'fixed'].includes(amountMode) ? amountMode : 'fixed',
+      amountMode,
       fixedAmountCents: amountMode === 'fixed' ? order.totalCents : null,
       currency: order.currency,
-      recipientName:
-        clampText(recipientName, 120) ||
-        store.exchangeSettings?.methods?.[effectiveMethod]?.recipientName ||
-        order.paymentLinkSnapshot?.recipientName ||
-        '',
-      paypalEmail:
-        effectiveMethod === 'paypal'
-          ? clampText(paypalEmail, 160) || store.exchangeSettings?.methods?.paypal?.paypalEmail || ''
-          : '',
+      recipientName: recipient,
+      paypalEmail: recipientEmail,
+      instructions: knownLink?.instructions || '',
+      instructionsRu: knownLink?.instructionsRu || '',
       customLink: true,
       revoked: false,
       assignedAt: nowIso,
@@ -1008,21 +1034,19 @@ export async function assignOrderPaymentLink({
 
   if (errMsg) return { ok: false, status: 409, error: errMsg };
 
+  if (duplicateLink) return { ok: true, order: updatedOrder, deduplicated: true };
+
   // Notify buyer by email that link is ready/updated
   if (emailSenderAdapter && updatedOrder) {
     const storeNow = readStore();
     const resolvedOrigin = resolveSiteUrl(siteUrl);
-    const subject = `MIRAY STORE — Ссылка на оплату для заказа ${updatedOrder.orderCode}`;
-    const text = `Здравствуйте, ${updatedOrder.artistName}!\n\nДля вашего заказа ${updatedOrder.orderCode} (${formatMoneyCents(updatedOrder.totalCents, updatedOrder.currency)}) подготовлена актуальная ссылка на оплату.\nОткройте вашу защищённую страницу заказа из предыдущего письма (или запросите восстановление доступа по этому email на сайте ${resolvedOrigin}).`;
     emailSenderAdapter(storeNow, {
       to: updatedOrder.email,
       recipientName: updatedOrder.artistName,
-      subject,
-      text,
-      html: `<p>Здравствуйте, ${escapeHtml(updatedOrder.artistName)}!</p><p>Для заказа <strong>${escapeHtml(updatedOrder.orderCode)}</strong> (${escapeHtml(formatMoneyCents(updatedOrder.totalCents, updatedOrder.currency))}) подготовлена актуальная ссылка на оплату. Вернитесь на вашу защищённую страницу заказа.</p>`,
+      ...makeOrderMail(updatedOrder, 'link_assigned', { historyUrl: resolvedOrigin + '/my-orders' }),
       kind: 'link_assigned',
       orderId: updatedOrder.id,
-    }).catch(() => {});
+    }).catch(() => console.warn('[MIRAY ORDER EMAIL] link_assigned failed', updatedOrder.orderCode));
   }
 
   return { ok: true, order: updatedOrder };
@@ -1233,20 +1257,10 @@ export async function transitionOrderByOwner({
   // Notify buyer on request_info or reject
   if (emailSenderAdapter && updatedOrder && (action === 'request_info' || action === 'reject')) {
     const storeNow = readStore();
-    const subject =
-      action === 'request_info'
-        ? `MIRAY STORE — Требуется уточнение по заказу ${updatedOrder.orderCode}`
-        : `MIRAY STORE — Заказ ${updatedOrder.orderCode} отклонён`;
-    const bodyText =
-      action === 'request_info'
-        ? `По заказу ${updatedOrder.orderCode} требуется уточнение: ${updatedOrder.infoRequestMessage}\n\nВернитесь на страницу вашего заказа, чтобы дополнить данные.`
-        : `Заказ ${updatedOrder.orderCode} отклонён. Причина: ${updatedOrder.rejectReason}\n\nЕсли вы считаете, что произошла ошибка, свяжитесь с поддержкой.`;
     emailSenderAdapter(storeNow, {
       to: updatedOrder.email,
       recipientName: updatedOrder.artistName,
-      subject,
-      text: bodyText,
-      html: `<p>${escapeHtml(bodyText).replace(/\n/g, '<br/>')}</p>`,
+      ...makeOrderMail(updatedOrder, action, { historyUrl: resolveSiteUrl('') + '/my-orders' }),
       kind: `order_${action}`,
       orderId: updatedOrder.id,
     }).catch(() => {});
@@ -2080,13 +2094,11 @@ export async function dispatchDeliveryEmail(
 
   const resolvedOrigin = resolveSiteUrl(siteUrl);
   // Build fresh short-lived signed download URLs (48h) — never raw private storage paths!
-  const itemHtmlBlocks = [];
-  const itemTextBlocks = [];
+  const downloads = [];
 
   for (let idx = 0; idx < order.items.length; idx++) {
     const item = order.items[idx];
     const links = [];
-    const textLinks = [];
     for (const fileKind of item.expectedFiles || ['mp3']) {
       const signedPath = createSignedOrderDownloadUrl({
         orderId: order.id,
@@ -2098,16 +2110,13 @@ export async function dispatchDeliveryEmail(
       const absUrl = `${resolvedOrigin}${signedPath}`;
       const label =
         fileKind === 'mp3'
-          ? 'Untagged MP3'
+          ? 'MP3'
           : fileKind === 'wav'
-          ? '24-Bit WAV'
+          ? 'WAV'
           : fileKind === 'midi'
           ? 'Original MIDI'
           : 'Trackout Stems';
-      links.push(
-        `<a href="${escapeHtml(absUrl)}" style="display:inline-block;margin:4px 8px 4px 0;padding:8px 14px;background:#B9FF38;color:#09090B;text-decoration:none;border-radius:8px;font-weight:700;font-size:12px;">Скачать ${label}</a>`
-      );
-      textLinks.push(`${label}: ${absUrl}`);
+      links.push({ label, url: absUrl });
     }
     const pdfSignedPath = createSignedOrderDownloadUrl({
       orderId: order.id,
@@ -2116,42 +2125,13 @@ export async function dispatchDeliveryEmail(
       secret: store.authSecret,
       ttlMs: 48 * 3600 * 1000,
     });
-    const pdfAbsUrl = `${resolvedOrigin}${pdfSignedPath}`;
-    links.push(
-      `<a href="${escapeHtml(pdfAbsUrl)}" style="display:inline-block;margin:4px 8px 4px 0;padding:8px 14px;background:#FFFFFF;color:#09090B;text-decoration:none;border-radius:8px;font-weight:700;font-size:12px;">PDF-лицензия</a>`
-    );
-    textLinks.push(`License PDF: ${pdfAbsUrl}`);
-
-    itemHtmlBlocks.push(`
-      <div style="margin:12px 0;padding:16px;border:1px solid #27272A;border-radius:12px;background:#141417;">
-        <div style="font-size:15px;font-weight:700;color:#FFFFFF;">${escapeHtml(item.beatTitle)}</div>
-        <div style="font-size:12px;color:#A1A1AA;margin-top:4px;">${escapeHtml(item.licenseName)}</div>
-        <div style="margin-top:10px;">${links.join('')}</div>
-      </div>
-    `);
-    itemTextBlocks.push(`• ${item.beatTitle} [${item.licenseName}]\n  ${textLinks.join('\n  ')}`);
+    links.push({ label: order.locale === 'en' ? 'PDF license' : 'PDF-лицензия', url: resolvedOrigin + pdfSignedPath });
+    downloads.push({ title: item.beatTitle, detail: item.licenseName, links });
   }
 
-  const subject = `MIRAY STORE — Ваши файлы и PDF-лицензия готовы (${order.orderCode})`;
-  const text = [
-    `Привет, ${order.artistName}!`,
-    '',
-    `Оплата заказа ${order.orderCode} подтверждена. Ваши файлы и персональная PDF-лицензия готовы:`,
-    '',
-    itemTextBlocks.join('\n\n'),
-    '',
-    `Ссылки действуют 48 часов. Вы всегда можете восстановить доступ на странице заказа на ${resolvedOrigin} по email ${order.email}.`,
-  ].join('\n');
-
-  const html = `
-    <div style="background:#0A0A0B;color:#F4F4F5;padding:30px;font-family:Inter,system-ui,sans-serif;border-radius:16px;">
-      <p style="font-size:11px;letter-spacing:2px;color:#B9FF38;text-transform:uppercase;margin:0 0 8px;">MIRAY STORE // ${escapeHtml(order.orderCode)}</p>
-      <h2 style="margin:0 0 12px;font-size:22px;color:#FFFFFF;">Ваши файлы и PDF-лицензия готовы</h2>
-      <p style="margin:0 0 16px;font-size:14px;color:#D4D4D8;">Привет, ${escapeHtml(order.artistName)}! Оплата подтверждена. Скачайте ваш комплект:</p>
-      ${itemHtmlBlocks.join('')}
-      <p style="margin:18px 0 0;font-size:12px;color:#A1A1AA;">Если срок ссылки истечёт, восстановите доступ на сайте <a href="${escapeHtml(resolvedOrigin)}" style="color:#B9FF38;">${escapeHtml(resolvedOrigin)}</a> по вашему email.</p>
-    </div>
-  `;
+  const { subject, html, text } = makeOrderMail(order, 'delivery', {
+    downloads, historyUrl: resolvedOrigin + '/my-orders',
+  });
 
   let emailStatus = 'failed';
   let emailSent = false;
@@ -2270,7 +2250,7 @@ export async function resumePendingDeliveryJobs({ siteUrl = '' } = {}) {
  * Restores guest access by regenerating a fresh guest token and emailing ONLY the order's original email.
  * Caller MUST return an identical generic response whether the email matches any order or not!
  */
-export async function requestGuestOrderAccessRecovery({ email, orderCode = '', siteUrl = '' }) {
+export async function requestGuestOrderAccessRecovery({ email, orderCode = '', siteUrl = '', locale }) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
     return { sentCount: 0 };
@@ -2300,24 +2280,14 @@ export async function requestGuestOrderAccessRecovery({ email, orderCode = '', s
 
   const storeNow = readStore();
   const resolvedOrigin = resolveSiteUrl(siteUrl);
-  const linksHtml = matched
-    .slice(0, 10)
-    .map((o) => {
-      const url = buildOrderPublicUrl(resolvedOrigin, o.orderCode, rawTokens.get(o.id));
-      return `<li style="margin:8px 0;"><a href="${escapeHtml(url)}" style="color:#B9FF38;font-weight:700;">${escapeHtml(o.orderCode)}</a> — ${escapeHtml(formatMoneyCents(o.totalCents, o.currency))} (${escapeHtml(o.paymentState)})</li>`;
-    })
-    .join('');
-  const linksText = matched
-    .slice(0, 10)
-    .map((o) => `• ${o.orderCode}: ${buildOrderPublicUrl(resolvedOrigin, o.orderCode, rawTokens.get(o.id))}`)
-    .join('\n');
-
+  const links = matched.slice(0, 10).map(o => ({
+    url: buildOrderPublicUrl(resolvedOrigin, o.orderCode, rawTokens.get(o.id)),
+    label: o.orderCode + ' · ' + formatMoneyCents(o.totalCents, o.currency),
+  }));
   await emailSenderAdapter(storeNow, {
     to: cleanEmail,
     recipientName: matched[0].artistName,
-    subject: 'MIRAY STORE — Восстановление доступа к заказам',
-    text: `Вот обновлённые защищённые ссылки на ваши заказы MIRAY STORE:\n\n${linksText}\n\nЕсли вы не запрашивали восстановление, просто проигнорируйте это письмо.`,
-    html: `<div style="background:#0A0A0B;color:#F4F4F5;padding:24px;font-family:Inter,sans-serif;border-radius:12px;"><h3 style="color:#FFFFFF;margin-top:0;">Восстановление доступа к заказам</h3><ul style="padding-left:18px;">${linksHtml}</ul></div>`,
+    ...makeHistoryMail({ locale: locale || matched[0].locale, links }),
     kind: 'access_recovery',
     orderId: matched[0].id,
   }).catch(() => {});

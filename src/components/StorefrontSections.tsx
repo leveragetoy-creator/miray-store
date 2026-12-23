@@ -216,10 +216,11 @@ export const StorefrontSections: React.FC<StorefrontSectionsProps> = ({
               <p className="text-sm leading-relaxed text-zinc-300 max-w-2xl">
                 {lang === 'ru' &&
                 (!settings.aboutProducer ||
-                  /^Independent producer crafting dark trap/i.test(settings.aboutProducer.trim()))
-                  ? 'Независимый продюсер, создающий Dark Trap, Rage и Underground инструменталы для артистов по всему миру. Чистое студийное звучание, пространство под вокал и прозрачные условия лицензирования.'
-                  : settings.aboutProducer ||
-                    'Independent Dark Trap & Rage producer crafting aggressive 808s, atmospheric dark synths, and release-ready instrumentals built for vocal space and streaming clarity.'}
+                  /^Independent producer crafting/i.test(settings.aboutProducer.trim()))
+                  ? 'Независимый продюсер, создающий авторские инструменталы для артистов по всему миру. Чистое студийное звучание, пространство под вокал и прозрачные условия лицензирования.'
+                  : settings.aboutProducer && !/dark trap|rage/i.test(settings.aboutProducer)
+                  ? settings.aboutProducer
+                  : 'Independent producer crafting original release-ready instrumentals built for vocal space and streaming clarity.'}
               </p>
             </div>
 

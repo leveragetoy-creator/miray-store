@@ -171,10 +171,18 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
     };
   }, [files]);
 
-  const handleCopyAmount = () => {
+  const handleCopyAmount = async () => {
     if (!order) return;
     const amountText = (order.totalCents / 100).toFixed(2);
-    navigator.clipboard?.writeText(amountText).catch(() => {});
+    try {
+      await navigator.clipboard.writeText(amountText);
+    } catch {
+      setCopiedAmount(false);
+      showToast(isRu
+        ? `Не удалось скопировать. Введите ${amountText} вручную.`
+        : `Unable to copy. Type ${amountText} manually.`, 'error');
+      return;
+    }
     setCopiedAmount(true);
     showToast(isRu ? `Сумма ${amountText} ${order.currency} скопирована` : `Amount ${amountText} copied`, 'success');
     setTimeout(() => setCopiedAmount(false), 1800);
@@ -282,7 +290,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
     setRecovering(true);
     setRecoverMessage(null);
     try {
-      const res = await recoverExchangeOrderAccess(recoverEmail.trim(), orderCode);
+      const res = await recoverExchangeOrderAccess(recoverEmail.trim(), orderCode, lang);
       setRecoverMessage(res.message);
     } catch (err) {
       setRecoverMessage(err instanceof Error ? err.message : 'Request failed.');
@@ -459,6 +467,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
   }
 
   const canOpenPayment = order.paymentState === 'awaiting_payment' && Boolean(order.paymentLink?.url && !order.paymentLink?.revoked);
+  const manualPayPal = canOpenPayment && order.paymentMethod === 'paypal' && order.paymentLink?.amountMode === 'manual';
   const canSubmitProof = order.paymentState === 'awaiting_payment' || order.paymentState === 'needs_info';
   const canCancel = ['awaiting_link', 'awaiting_payment', 'needs_info'].includes(order.paymentState);
   const milestones = isRu ? ['Оплата', 'Проверка', 'Файлы'] : ['Payment', 'Review', 'Files'];
@@ -541,7 +550,11 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
         )}
 
         <p className="order-description" aria-live="polite">
-          {isRu ? statusMeta.descRu : statusMeta.descEn}
+          {manualPayPal
+            ? isRu
+              ? `Скопируйте сумму, откройте PayPal и вставьте её в поле суммы. Проверьте валюту (${order.currency}) и получателя. После оплаты вернитесь сюда и нажмите «Я оплатил».`
+              : `Copy the amount, open PayPal and paste it into the amount field. Check the currency (${order.currency}) and recipient. After payment, return here and click “I Paid”.`
+            : isRu ? statusMeta.descRu : statusMeta.descEn}
         </p>
 
         {order.infoRequestMessage && order.paymentState === 'needs_info' && (
@@ -602,7 +615,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
 
               {order.paymentLink.amountMode === 'manual' && (
                 <div className="order-copy flex flex-wrap items-center gap-2">
-                  <div className="font-mono-tech">
+                  <div className="font-mono-tech select-text">
                     <span className="text-sm font-extrabold text-[var(--fg)]">
                       {(order.totalCents / 100).toFixed(2)}
                     </span>{' '}
@@ -612,7 +625,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
                     type="button"
                     onClick={handleCopyAmount}
                     data-testid="copy-exact-amount-btn"
-                    className="btn-night-outline inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold cursor-pointer"
+                    className="btn-night-outline inline-flex min-h-11 items-center gap-1 px-3 py-2 text-sm font-bold cursor-pointer"
                   >
                     {copiedAmount ? <Check className="h-3.5 w-3.5 text-[var(--gold)]" /> : <Copy className="h-3.5 w-3.5" />}
                     {isRu ? 'Скопировать сумму' : 'Copy amount'}

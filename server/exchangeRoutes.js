@@ -134,6 +134,7 @@ export function createExchangeRouter({
       packs: body.packs || [],
       promoCode: body.promoCode || '',
       paymentMethod: body.paymentMethod,
+      locale: body.locale,
       type: body.type || 'order',
       idempotencyKey: body.idempotencyKey || '',
       siteUrl: getRequestOrigin(req),
@@ -166,6 +167,7 @@ export function createExchangeRouter({
     const { email = '', orderCode = '' } = req.body || {};
     await requestGuestOrderAccessRecovery({
       email,
+      locale: req.body?.locale,
       orderCode,
       siteUrl: getRequestOrigin(req),
     }).catch(() => {});
@@ -184,6 +186,7 @@ export function createExchangeRouter({
     const { email = '' } = req.body || {};
     await requestGuestHistoryCode({
       email,
+      locale: req.body?.locale,
       siteUrl: getRequestOrigin(req),
     }).catch(() => {});
 
@@ -848,14 +851,15 @@ export function createExchangeRouter({
   });
 
   router.post('/admin/exchange/orders/:id/assign-link', requireAdmin, async (req, res) => {
-    const { methodId, url, recipientName = '', paypalEmail = '', amountMode = 'fixed' } = req.body || {};
+    const { methodId, url, recipientName = '', paypalEmail = '', amountMode, expectedVersion = null } = req.body || {};
     const result = await assignOrderPaymentLink({
       orderId: req.params.id,
       methodId,
       rawUrl: url,
       recipientName,
       paypalEmail,
-      amountMode,
+      amountMode: amountMode ?? 'unknown',
+      expectedVersion,
       actor: 'owner_admin',
       channel: 'owner_admin',
       siteUrl: getRequestOrigin(req),

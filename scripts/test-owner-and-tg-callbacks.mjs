@@ -455,6 +455,21 @@ try {
       (k) => readStore().telegramState.pendingPrompts[k]?.orderId === o1.order.id
     );
     assert.ok(promptMsgId);
+    const bareReply = await postWebhook({
+      update_id: 50000,
+      message: {
+        message_id: 948,
+        from: { id: 6519737468 },
+        chat: { id: 6519737468, type: 'private' },
+        reply_to_message: { message_id: Number(promptMsgId) },
+        text: 'https://buy.stripe.com/test_attached_link_1042',
+      },
+    });
+    assert.equal(bareReply.status, 200);
+    assert.equal(readStore().orders.find((o) => o.id === o1.order.id).paymentState, 'awaiting_link');
+    assert.ok(readStore().telegramState.pendingPrompts[promptMsgId], 'Bare URL keeps the exact prompt for retry');
+    assert.match(tgEvents.at(-1).body.text, /<code>manual<\/code>/);
+    assert.match(tgEvents.at(-1).body.text, /<code>fixed<\/code>/);
     const replyRes = await postWebhook({
       update_id: 50002,
       message: {
@@ -462,13 +477,15 @@ try {
         from: { id: 6519737468 },
         chat: { id: 6519737468, type: 'private' },
         reply_to_message: { message_id: Number(promptMsgId) },
-        text: 'https://buy.stripe.com/test_attached_link_1042',
+        text: 'manual https://buy.stripe.com/test_attached_link_1042',
       },
     });
     assert.equal(replyRes.status, 200);
     const updatedOrder = readStore().orders.find((o) => o.id === o1.order.id);
     assert.equal(updatedOrder.paymentState, 'awaiting_payment', 'Link attached -> awaiting_payment (NOT paid!)');
     assert.equal(updatedOrder.paymentMethod, 'stripe');
+    assert.equal(updatedOrder.paymentLinkSnapshot.amountMode, 'manual');
+    assert.equal(updatedOrder.paymentLinkSnapshot.fixedAmountCents, null);
     assert.equal(updatedOrder.paymentLinkSnapshot.url, 'https://buy.stripe.com/test_attached_link_1042');
     assert.equal(readStore().deliveryJobs.filter((j) => j.orderId === o1.order.id).length, 0, 'Adding link NEVER triggers delivery');
   });
@@ -540,14 +557,16 @@ try {
     // Reply out of order: B first (PayPal), then A (Stripe)
     await postWebhook({
       update_id: 50012,
-      message: { message_id: 960, from: { id: 6519737468 }, chat: { id: 6519737468, type: 'private' }, reply_to_message: { message_id: Number(promptB) }, text: 'https://www.paypal.com/ncp/payment/ORDERBVALID99' },
+      message: { message_id: 960, from: { id: 6519737468 }, chat: { id: 6519737468, type: 'private' }, reply_to_message: { message_id: Number(promptB) }, text: 'manual https://www.paypal.com/ncp/payment/ORDERBVALID99' },
     });
     await postWebhook({
       update_id: 50013,
-      message: { message_id: 961, from: { id: 6519737468 }, chat: { id: 6519737468, type: 'private' }, reply_to_message: { message_id: Number(promptA) }, text: 'https://buy.stripe.com/test_order_a_valid99' },
+      message: { message_id: 961, from: { id: 6519737468 }, chat: { id: 6519737468, type: 'private' }, reply_to_message: { message_id: Number(promptA) }, text: 'fixed https://buy.stripe.com/test_order_a_valid99' },
     });
     assert.equal(readStore().orders.find((o) => o.id === pB.order.id).paymentLinkSnapshot.url, 'https://www.paypal.com/ncp/payment/ORDERBVALID99');
     assert.equal(readStore().orders.find((o) => o.id === pA.order.id).paymentLinkSnapshot.url, 'https://buy.stripe.com/test_order_a_valid99');
+    assert.equal(readStore().orders.find((o) => o.id === pB.order.id).paymentLinkSnapshot.amountMode, 'manual');
+    assert.equal(readStore().orders.find((o) => o.id === pA.order.id).paymentLinkSnapshot.fixedAmountCents, pA.order.totalCents);
 
     // Expired button -> answers with show_alert=true and zero state mutation
     const expKey = 'm:expired_test_btn';
