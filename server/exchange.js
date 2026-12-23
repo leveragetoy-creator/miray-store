@@ -593,7 +593,7 @@ export function computeFinanceOverview(store) {
 
   const paidOrdersById = new Map();
   for (const ord of orders) {
-    if (ord.type === 'custom_beat') continue;
+    if (ord.type === 'custom_beat' || ord.isTestOrder) continue;
     const gross = Number(ord.totalCents) || Math.round((Number(ord.total) || 0) * 100);
     if (ord.paymentState !== 'cancelled' && ord.paymentState !== 'rejected') {
       totalOrdersGrossCents += gross;
@@ -617,6 +617,8 @@ export function computeFinanceOverview(store) {
   const paidOutOrderIds = new Set();
   let actualReceivedNetCents = 0;
   let actualWithheldCents = 0;
+  let ordersWithRecordedPayoutCount = 0;
+  let ordersWithUnknownPayoutCount = 0;
 
   for (const batch of batches) {
     const net = Number(batch.netReceivedCents) || 0;
@@ -625,7 +627,10 @@ export function computeFinanceOverview(store) {
     for (const oid of batch.orderIds || []) {
       paidOutOrderIds.add(oid);
       const entry = paidOrdersById.get(oid);
-      if (entry) batchGross += entry.paidGross;
+      if (entry) {
+        batchGross += entry.paidGross;
+        ordersWithRecordedPayoutCount++;
+      }
     }
     if (batchGross > 0) {
       actualWithheldCents += Math.max(0, batchGross - net);
@@ -635,7 +640,19 @@ export function computeFinanceOverview(store) {
   }
 
   for (const [oid, entry] of paidOrdersById.entries()) {
-    if (!paidOutOrderIds.has(oid)) {
+    if (paidOutOrderIds.has(oid)) continue;
+    const directNet = entry.ord.verification?.netPayoutCents;
+    if (Number.isInteger(directNet) && directNet > 0) {
+      ordersWithRecordedPayoutCount++;
+      actualReceivedNetCents += directNet;
+      if (
+        !entry.ord.verification?.netPayoutCurrency ||
+        String(entry.ord.verification.netPayoutCurrency).toUpperCase() === String(entry.ord.currency || 'USD').toUpperCase()
+      ) {
+        actualWithheldCents += Math.max(0, entry.paidGross - directNet);
+      }
+    } else {
+      ordersWithUnknownPayoutCount++;
       pendingPayoutGrossCents += entry.paidGross;
     }
   }
@@ -648,7 +665,9 @@ export function computeFinanceOverview(store) {
     actualReceivedNetCents,
     actualWithheldCents,
     pendingPayoutGrossCents,
+    ordersWithRecordedPayoutCount,
+    ordersWithUnknownPayoutCount,
     payoutBatchesCount: batches.length,
-    note: 'Поступления после комиссий обменника не являются чистой прибылью. Прогнозные суммы отмечены отдельно от фактических выплат.',
+    note: 'Сумма заказа до комиссии и фактическая выплата хранятся раздельно. Если выплата не введена вручную, она остаётся неизвестной и не вычисляется автоматически.',
   };
 }

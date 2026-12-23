@@ -140,6 +140,7 @@ export interface Beat {
   prices: BeatPrices;
   deliveryLinks?: DeliveryLinks;
   availableLicenses?: LicenseKey[];
+  tierAvailability?: Partial<Record<LicenseKey, 'ready' | 'unavailable' | 'temp_unavailable'>>;
   featured: boolean;
   freeDownload: boolean;
   status: BeatStatus;
@@ -391,6 +392,8 @@ export interface BuyerExchangeOrder {
     downloads: Record<string, string> | null;
   }>;
   filesReady: boolean;
+  waitingPayout?: boolean;
+  deliveryNeedsAttention?: boolean;
   emailStatus: string | null;
   createdAt: string;
   updatedAt: string;
@@ -406,6 +409,8 @@ export interface FinanceOverview {
   actualReceivedNetCents: number;
   actualWithheldCents: number;
   pendingPayoutGrossCents: number;
+  ordersWithRecordedPayoutCount?: number;
+  ordersWithUnknownPayoutCount?: number;
   payoutBatchesCount: number;
   note: string;
 }

@@ -54,11 +54,16 @@ function createSilentWav(seconds = 6, sampleRate = 8000) {
 }
 
 const { app } = await import('../server/index.js');
-const { isSupabaseEnabled, mutateStore, UPLOADS_DIR } = await import('../server/storage.js');
+const { isSupabaseEnabled, mutateStore, savePrivateObject, UPLOADS_DIR } = await import('../server/storage.js');
 assert.equal(isSupabaseEnabled(), false, 'Tier-sync test MUST run strictly offline without Supabase');
 
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 fs.writeFileSync(path.join(UPLOADS_DIR, 'tier-sync-demo.wav'), createSilentWav(6));
+await savePrivateObject('masters/ts.mp3', Buffer.from('ID3TS_MP3'), 'audio/mpeg');
+await savePrivateObject('masters/ts.wav', createSilentWav(1), 'audio/wav');
+await savePrivateObject('masters/ts.zip', Buffer.from('PK\x05\x06' + '\x00'.repeat(18)), 'application/zip');
+await savePrivateObject('masters/ts.mid', Buffer.from('MThd\x00\x00\x00\x06\x00\x01\x00\x01\x01\xe0'), 'audio/midi');
+const tsMasters = { mp3: 'masters/ts.mp3', wav: 'masters/ts.wav', stems: 'masters/ts.zip', midi: 'masters/ts.mid' };
 
 const now = Date.now();
 await mutateStore((s) => {
@@ -91,6 +96,7 @@ await mutateStore((s) => {
       status: 'active',
       plays: 120,
       prices: { mp3: 29.99, wav: 49.99, stems: 99.99, unlimited: 199.99 },
+      privateMasters: tsMasters,
       waveform: Array.from({ length: 40 }, (_, i) => 0.3 + ((i * 5) % 8) * 0.06),
       createdAt: new Date(now - 1000).toISOString(),
     },
@@ -112,6 +118,7 @@ await mutateStore((s) => {
       status: 'active',
       plays: 110,
       prices: { mp3: 29.99, wav: 49.99, stems: 99.99, unlimited: 199.99 },
+      privateMasters: tsMasters,
       waveform: Array.from({ length: 40 }, (_, i) => 0.25 + ((i * 7) % 9) * 0.06),
       createdAt: new Date(now - 2000).toISOString(),
     },
@@ -132,6 +139,7 @@ await mutateStore((s) => {
       status: 'active',
       plays: 90,
       prices: { mp3: 29.99, wav: 49.99, stems: 99.99, unlimited: 199.99 },
+      privateMasters: tsMasters,
       waveform: Array.from({ length: 40 }, () => 0.4),
       createdAt: new Date(now - 3000).toISOString(),
     },

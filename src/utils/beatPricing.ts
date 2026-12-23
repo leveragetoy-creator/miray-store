@@ -27,11 +27,39 @@ export interface ResolveBeatOfferOptions {
 }
 
 /**
+ * Checks whether a specific license tier is actually deliverable/available for a beat
+ * based on server-verified readiness metadata (never trusts non-empty price alone!).
+ */
+export function isTierAvailableForBeat(
+  beat: Beat | null | undefined,
+  key: LicenseKey
+): boolean {
+  if (!beat) return false;
+  if (beat.status === 'sold') return false;
+  if (beat.tierAvailability && beat.tierAvailability[key] !== undefined) {
+    return beat.tierAvailability[key] === 'ready';
+  }
+  if (Array.isArray(beat.availableLicenses)) {
+    return beat.availableLicenses.includes(key);
+  }
+  return true;
+}
+
+export function isTierTemporarilyUnavailable(
+  beat: Beat | null | undefined,
+  key: LicenseKey
+): boolean {
+  return Boolean(beat?.tierAvailability && beat.tierAvailability[key] === 'temp_unavailable');
+}
+
+/**
  * Strictly extracts a valid positive finite price for a specific lease tier.
  * Never falls back to $0, MP3 price, or a hardcoded constant.
+ * Returns null if the tier's deliverable files are not ready on the server.
  */
 export function getValidTierPrice(beat: Beat | null | undefined, key: LeaseLicenseKey): number | null {
   if (!beat || !beat.prices) return null;
+  if (!isTierAvailableForBeat(beat, key)) return null;
   const raw = beat.prices[key];
   if (raw === null || raw === undefined || raw === ('' as unknown)) return null;
   const num = Number(raw);

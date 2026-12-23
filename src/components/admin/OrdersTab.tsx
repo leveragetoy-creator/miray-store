@@ -29,8 +29,12 @@ import {
   createAdminPayoutBatch,
   deleteOrder,
   fetchAdminExchangeOrders,
+  fetchAdminOrderReadiness,
   fetchAdminReceiptBlobUrl,
   getOrderContractPdfUrl,
+  markAdminOrderWaitingPayout,
+  recordAdminOrderNetPayout,
+  remediateAdminOrderVerification,
   resendAdminOrderEmail,
   retryAdminOrderDelivery,
   transitionAdminOrder,
@@ -89,6 +93,15 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
   // Per-order forms
   const [confirmForm, setConfirmForm] = useState<
     Record<string, { source: string; verifiedPaymentId: string; grossUsd: string; ownerNotes: string }>
+  >({});
+  const [payoutReviewById, setPayoutReviewById] = useState<
+    Record<string, { loading: boolean; ready: boolean; unavailableItems: Array<{ beatTitle: string; licenseName: string; missingFiles: string[] }> }>
+  >({});
+  const [netPayoutForm, setNetPayoutForm] = useState<
+    Record<string, { open: boolean; amount: string; currency: string; note: string }>
+  >({});
+  const [remediateForm, setRemediateForm] = useState<
+    Record<string, { externalId: string; note: string }>
   >({});
   const [linkForm, setLinkForm] = useState<
     Record<string, { url: string; recipientName: string; amountMode: '' | 'fixed' | 'manual'; version: number }>
@@ -157,6 +170,141 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
   const closeReceiptPreview = () => {
     if (receiptPreview?.url) URL.revokeObjectURL(receiptPreview.url);
     setReceiptPreview(null);
+  };
+
+  const handleOpenPayoutReview = async (order: Record<string, any>) => {
+    setPayoutReviewById((prev) => ({
+      ...prev,
+      [order.id]: { loading: true, ready: true, unavailableItems: [] },
+    }));
+    try {
+      const check = await fetchAdminOrderReadiness(order.id);
+      setPayoutReviewById((prev) => ({
+        ...prev,
+        [order.id]: {
+          loading: false,
+          ready: Boolean(check.ok),
+          unavailableItems: check.unavailableItems || [],
+        },
+      }));
+    } catch {
+      setPayoutReviewById((prev) => ({
+        ...prev,
+        [order.id]: { loading: false, ready: true, unavailableItems: [] },
+      }));
+    }
+  };
+
+  const handleConfirmManualPayout = async (order: Record<string, any>, confirmWithoutDelivery: boolean) => {
+    setBusyId(order.id);
+    try {
+      const res = await confirmAdminOrderPayment(order.id, {
+        expectedVersion: order.version,
+        expectedReceiptVersion: order.receiptVersion || null,
+        source: order.paymentMethod === 'stripe' ? 'stripe' : 'paypal',
+        verificationMode: 'manual_exchange_payout',
+        ownerConfirmedPayout: true,
+        grossCents: order.totalCents,
+        currency: order.currency || 'USD',
+        confirmWithoutDelivery,
+      });
+      setPayoutReviewById((prev) => {
+        const next = { ...prev };
+        delete next[order.id];
+        return next;
+      });
+      setOrderMsg(
+        order.id,
+        true,
+        res.deduplicated
+          ? 'Этот заказ уже был подтверждён ранее (дубль не создан).'
+          : confirmWithoutDelivery
+          ? 'Оплата подтверждена без выдачи (загрузите недостающие файлы и нажмите «Проверить файлы и повторить выдачу»).'
+          : res.deliveryResult?.emailSent
+          ? 'Выплата подтверждена · Файлы готовы · Письмо отправлено!'
+          : res.deliveryResult?.packageReady
+          ? `Выплата подтверждена · Файлы готовы · Письмо: ${res.deliveryResult?.error || res.deliveryResult?.emailStatus}`
+          : `Выплата подтверждена · Выдача: ${res.deliveryResult?.error || 'требует внимания'}`
+      );
+      await loadData();
+      onRefresh();
+    } catch (err) {
+      setOrderMsg(order.id, false, err instanceof Error ? err.message : 'Ошибка подтверждения.');
+      await loadData();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleMarkWaitingPayout = async (order: Record<string, any>) => {
+    setBusyId(order.id);
+    try {
+      await markAdminOrderWaitingPayout(order.id, order.version);
+      setOrderMsg(order.id, true, 'Отмечено «Жду выплату». Файлы остаются закрытыми.');
+      await loadData();
+    } catch (err) {
+      setOrderMsg(order.id, false, err instanceof Error ? err.message : 'Ошибка.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleSaveNetPayout = async (order: Record<string, any>) => {
+    const f = netPayoutForm[order.id];
+    const parsed = Number(String(f?.amount || '').replace(',', '.'));
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      setOrderMsg(order.id, false, 'Введите фактическую сумму выплаты больше 0.');
+      return;
+    }
+    setBusyId(order.id);
+    try {
+      await recordAdminOrderNetPayout(order.id, {
+        netPayoutCents: Math.round(parsed * 100),
+        netPayoutCurrency: (f?.currency || order.currency || 'USD').toUpperCase(),
+        note: f?.note || '',
+      });
+      setNetPayoutForm((prev) => ({
+        ...prev,
+        [order.id]: { open: false, amount: '', currency: order.currency || 'USD', note: '' },
+      }));
+      setOrderMsg(order.id, true, 'Фактическая выплата сохранена для финансового учёта.');
+      await loadData();
+    } catch (err) {
+      setOrderMsg(order.id, false, err instanceof Error ? err.message : 'Ошибка записи выплаты.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRemediate = async (
+    order: Record<string, any>,
+    mode: 'fix_manual_payout' | 'fix_external_id' | 'mark_test_no_payout'
+  ) => {
+    const rf = remediateForm[order.id] || { externalId: '', note: '' };
+    if (mode === 'fix_external_id' && !rf.externalId.trim()) {
+      setOrderMsg(order.id, false, 'Введите реальный внешний ID операции.');
+      return;
+    }
+    const confirmText =
+      mode === 'mark_test_no_payout'
+        ? `Отметить ${order.orderCode} как ТЕСТОВУЮ запись без поступления? Она будет исключена из выручки и выдача будет отменена.`
+        : `Исправить сверку заказа ${order.orderCode}? Новая продажа не создаётся, изменение запишется в журнал.`;
+    if (!window.confirm(confirmText)) return;
+    setBusyId(order.id);
+    try {
+      await remediateAdminOrderVerification(order.id, {
+        mode,
+        verifiedPaymentId: rf.externalId.trim(),
+        ownerNotes: rf.note.trim(),
+      });
+      setOrderMsg(order.id, true, mode === 'mark_test_no_payout' ? 'Отмечено как тест без выплаты.' : 'Сверка исправлена (новая продажа не создавалась).');
+      await loadData();
+      onRefresh();
+    } catch (err) {
+      setOrderMsg(order.id, false, err instanceof Error ? err.message : 'Ошибка исправления сверки.');
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const handleConfirmPayment = async (order: Record<string, any>) => {
@@ -733,16 +881,18 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
                           <ShieldAlert className="h-3.5 w-3.5" /> Снять резерв Exclusive
                         </button>
                       )}
-                      {order.paymentState === 'paid' && (
+                      {order.paymentState === 'paid' && !order.isTestOrder && (
                         <>
-                          <button
-                            type="button"
-                            disabled={busyId === order.id}
-                            onClick={() => handleRetryDelivery(order)}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--gold)]/40 bg-[var(--gold)]/10 px-3 py-2 text-xs font-bold text-[var(--gold)] cursor-pointer"
-                          >
-                            <RefreshCw className="h-3.5 w-3.5" /> Повторить выдачу
-                          </button>
+                          {!order.suspiciousVerification && (
+                            <button
+                              type="button"
+                              disabled={busyId === order.id}
+                              onClick={() => handleRetryDelivery(order)}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--gold)]/40 bg-[var(--gold)]/10 px-3 py-2 text-xs font-bold text-[var(--gold)] cursor-pointer"
+                            >
+                              <RefreshCw className="h-3.5 w-3.5" /> Проверить файлы и повторить выдачу
+                            </button>
+                          )}
                           <button
                             type="button"
                             disabled={busyId === order.id}
@@ -750,6 +900,23 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
                             className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-bold text-white cursor-pointer"
                           >
                             <Mail className="h-3.5 w-3.5" /> Повторно отправить письмо
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setNetPayoutForm((prev) => ({
+                                ...prev,
+                                [order.id]: {
+                                  open: !prev[order.id]?.open,
+                                  amount: prev[order.id]?.amount || '',
+                                  currency: prev[order.id]?.currency || order.currency || 'USD',
+                                  note: prev[order.id]?.note || '',
+                                },
+                              }))
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-bold text-zinc-200 hover:text-white cursor-pointer"
+                          >
+                            <Wallet className="h-3.5 w-3.5 text-[var(--gold)]" /> Указать выплату
                           </button>
                         </>
                       )}
@@ -844,85 +1011,323 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
                       </div>
                     )}
 
-                    {/* Manual Verification & Final Confirm ("Подтвердить и выдать") */}
-                    {['under_review', 'awaiting_payment', 'needs_info'].includes(order.paymentState) && (
-                      <div className="rounded-xl border border-[var(--gold)]/30 bg-[var(--gold)]/[0.05] p-4 space-y-3">
-                        <p className="text-xs font-bold text-[var(--gold)] flex items-center gap-1.5">
-                          <CheckCircle2 className="h-4 w-4" /> Сверка и подтверждение оплаты владельцем
+                    {/* Legacy suspicious store-code verification remediation (e.g. paypal:MR-1045) */}
+                    {order.suspiciousVerification && (
+                      <div className="rounded-xl border border-rose-500/45 bg-rose-500/10 p-4 space-y-3">
+                        <p className="text-xs font-bold text-rose-200 flex items-center gap-1.5">
+                          <AlertTriangle className="h-4 w-4" /> Сверка требует исправления: указан номер заказа ({order.verification?.verifiedPaymentId}) вместо подтверждения выплаты
                         </p>
-                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-                          <div>
-                            <label className="mb-1 block text-[10px] text-zinc-400">Источник оплаты</label>
-                            <select
-                              value={cForm.source}
-                              onChange={(e) =>
-                                setConfirmForm((prev) => ({
-                                  ...prev,
-                                  [order.id]: { ...cForm, source: e.target.value },
-                                }))
-                              }
-                              className="w-full rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-white"
-                            >
-                              <option value="stripe">Stripe (карта / Apple Pay / Link)</option>
-                              <option value="paypal">PayPal</option>
-                            </select>
-                          </div>
-                          <div>
-                            <label className="mb-1 block text-[10px] text-zinc-400">
-                              Проверенный уникальный ID операции *
-                            </label>
-                            <input
-                              value={cForm.verifiedPaymentId}
-                              onChange={(e) =>
-                                setConfirmForm((prev) => ({
-                                  ...prev,
-                                  [order.id]: { ...cForm, verifiedPaymentId: e.target.value },
-                                }))
-                              }
-                              placeholder="Уникальный ID платежа (не вывод)"
-                              className="w-full rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-white font-mono-tech"
-                            />
-                          </div>
-                          <div>
-                            <label className="mb-1 block text-[10px] text-zinc-400">
-                              Сумма до комиссии ({order.currency})
-                            </label>
+                        <p className="text-[11px] text-rose-100/90 leading-relaxed">
+                          Новые попытки выдачи приостановлены до вашего решения. Новая продажа при исправлении не создаётся.
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <input
+                            value={remediateForm[order.id]?.externalId || ''}
+                            onChange={(e) =>
+                              setRemediateForm((prev) => ({
+                                ...prev,
+                                [order.id]: { externalId: e.target.value, note: prev[order.id]?.note || '' },
+                              }))
+                            }
+                            placeholder="Реальный внешний ID (если есть)"
+                            className="rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-white font-mono-tech"
+                          />
+                          <input
+                            value={remediateForm[order.id]?.note || ''}
+                            onChange={(e) =>
+                              setRemediateForm((prev) => ({
+                                ...prev,
+                                [order.id]: { externalId: prev[order.id]?.externalId || '', note: e.target.value },
+                              }))
+                            }
+                            placeholder="Комментарий к журналу (опц.)"
+                            className="rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-white"
+                          />
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={busyId === order.id}
+                            onClick={() => handleRemediate(order, 'fix_manual_payout')}
+                            className="btn-accent rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            Исправить сверку (выплата обменника получена)
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyId === order.id || !(remediateForm[order.id]?.externalId || '').trim()}
+                            onClick={() => handleRemediate(order, 'fix_external_id')}
+                            className="rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-40"
+                          >
+                            Указать реальный внешний ID
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyId === order.id}
+                            onClick={() => handleRemediate(order, 'mark_test_no_payout')}
+                            className="rounded-xl border border-rose-400/40 bg-rose-500/20 px-3.5 py-2 text-xs font-bold text-rose-200 cursor-pointer disabled:opacity-50"
+                          >
+                            Отметить как тест (без выплаты)
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Paid order financial summary + optional net payout recording ("Указать выплату") */}
+                    {order.paymentState === 'paid' && !order.isTestOrder && order.verification && (
+                      <div className="rounded-xl border border-white/10 bg-black/35 p-3 text-xs text-zinc-300 space-y-2">
+                        <div className="flex flex-wrap gap-x-5 gap-y-1">
+                          <span>
+                            До комиссии: <strong className="text-white">{fmtCents(order.verification.grossCents ?? order.totalCents, order.verification.currency || order.currency)}</strong>
+                          </span>
+                          <span>
+                            Фактическая выплата:{' '}
+                            <strong className="text-[var(--gold)]">
+                              {order.verification.netPayoutCents
+                                ? fmtCents(order.verification.netPayoutCents, order.verification.netPayoutCurrency || order.currency)
+                                : 'Не указана'}
+                            </strong>
+                          </span>
+                          <span>
+                            Способ сверки:{' '}
+                            <span className="font-mono-tech text-zinc-200">
+                              {order.verification.verificationMode === 'manual_exchange_payout'
+                                ? 'manual_exchange_payout'
+                                : `${order.verification.source}:${order.verification.verifiedPaymentId || '—'}`}
+                            </span>
+                          </span>
+                        </div>
+                        {netPayoutForm[order.id]?.open && (
+                          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-2 border-t border-white/10">
                             <input
                               type="number"
                               step="0.01"
-                              value={cForm.grossUsd}
+                              placeholder="Напр. 42.40"
+                              value={netPayoutForm[order.id]?.amount || ''}
                               onChange={(e) =>
-                                setConfirmForm((prev) => ({
+                                setNetPayoutForm((prev) => ({
                                   ...prev,
-                                  [order.id]: { ...cForm, grossUsd: e.target.value },
+                                  [order.id]: { ...prev[order.id], amount: e.target.value },
                                 }))
                               }
-                              className="w-full rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-white font-mono-tech"
+                              className="rounded-xl border border-white/10 bg-black/50 px-3 py-1.5 text-xs text-white font-mono-tech"
                             />
-                          </div>
-                          <div>
-                            <label className="mb-1 block text-[10px] text-zinc-400">Заметка владельца</label>
                             <input
-                              value={cForm.ownerNotes}
+                              placeholder="USD / RUB"
+                              value={netPayoutForm[order.id]?.currency || 'USD'}
                               onChange={(e) =>
-                                setConfirmForm((prev) => ({
+                                setNetPayoutForm((prev) => ({
                                   ...prev,
-                                  [order.id]: { ...cForm, ownerNotes: e.target.value },
+                                  [order.id]: { ...prev[order.id], currency: e.target.value.toUpperCase() },
                                 }))
                               }
-                              placeholder="Сверено в ExchangerBotAli"
-                              className="w-full rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-white"
+                              className="rounded-xl border border-white/10 bg-black/50 px-3 py-1.5 text-xs text-white font-mono-tech"
                             />
+                            <input
+                              placeholder="Заметка (опц.)"
+                              value={netPayoutForm[order.id]?.note || ''}
+                              onChange={(e) =>
+                                setNetPayoutForm((prev) => ({
+                                  ...prev,
+                                  [order.id]: { ...prev[order.id], note: e.target.value },
+                                }))
+                              }
+                              className="rounded-xl border border-white/10 bg-black/50 px-3 py-1.5 text-xs text-white"
+                            />
+                            <button
+                              type="button"
+                              disabled={busyId === order.id}
+                              onClick={() => handleSaveNetPayout(order)}
+                              className="btn-accent rounded-xl px-3 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              Сохранить выплату
+                            </button>
                           </div>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={busyId === order.id}
-                          onClick={() => handleConfirmPayment(order)}
-                          className="btn-accent inline-flex h-10 items-center gap-2 rounded-xl px-5 text-xs font-extrabold cursor-pointer disabled:opacity-50"
-                        >
-                          <CreditCard className="h-4 w-4" /> Подтвердить и выдать
-                        </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Primary 2-Click ExchangerBotAli Verification ("Жду выплату" / "Выплату получил" -> Final Summary) */}
+                    {['under_review', 'awaiting_payment', 'needs_info'].includes(order.paymentState) && (
+                      <div className="rounded-xl border border-[var(--gold)]/30 bg-[var(--gold)]/[0.05] p-4 space-y-3">
+                        <p className="text-xs font-bold text-[var(--gold)] flex items-center gap-1.5">
+                          <CheckCircle2 className="h-4 w-4" /> Сверка оплаты после выплаты ExchangerBotAli
+                        </p>
+
+                        {!payoutReviewById[order.id] ? (
+                          <div className="flex flex-wrap items-center gap-2">
+                            {order.paymentState === 'under_review' && !order.waitingPayout && (
+                              <button
+                                type="button"
+                                disabled={busyId === order.id}
+                                onClick={() => handleMarkWaitingPayout(order)}
+                                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-4 text-xs font-bold text-zinc-200 hover:bg-white/10 cursor-pointer"
+                              >
+                                ⏳ Жду выплату
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              data-testid={`admin-payout-received-${order.orderCode}`}
+                              disabled={busyId === order.id}
+                              onClick={() => handleOpenPayoutReview(order)}
+                              className="btn-accent inline-flex h-10 items-center gap-2 rounded-xl px-5 text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                            >
+                              <Check className="h-4 w-4" /> Выплату получил
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="rounded-xl border border-white/15 bg-black/60 p-3.5 space-y-2.5 text-xs text-zinc-200">
+                            <p className="font-bold text-white">
+                              {order.orderCode} · {String(order.paymentMethod || '').toUpperCase()} · {(order.items || []).length} шт.
+                            </p>
+                            <p>
+                              Покупатель должен был перевести{' '}
+                              <strong className="text-[var(--gold)]">{fmtCents(order.totalCents, order.currency)}</strong> до комиссии.
+                            </p>
+                            <p className="text-zinc-300">
+                              Обменник проверил полную сумму, ты получил выплату именно по этому чеку и ещё не зачёл её в другом заказе?
+                            </p>
+                            {Array.isArray(order.ambiguousOrders) && order.ambiguousOrders.length > 0 && (
+                              <div className="rounded-lg border border-amber-400/40 bg-amber-500/10 p-2 text-[11px] text-amber-200">
+                                ⚠️ Есть другие заказы с такой же суммой ({order.ambiguousOrders.map((a: any) => a.orderCode).join(', ')}). Убедитесь, что выплата относится именно к {order.orderCode}.
+                              </div>
+                            )}
+                            {!payoutReviewById[order.id].loading && !payoutReviewById[order.id].ready && (
+                              <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-2.5 text-[11px] text-rose-200 space-y-1">
+                                <p className="font-bold">⚠️ Неполный комплект файлов — автовыдача будет заблокирована:</p>
+                                {payoutReviewById[order.id].unavailableItems.map((u, idx) => (
+                                  <p key={idx}>• {u.beatTitle} ({u.licenseName}): нет {u.missingFiles.join(', ')}</p>
+                                ))}
+                              </div>
+                            )}
+                            <div className="flex flex-wrap gap-2 pt-1">
+                              <button
+                                type="button"
+                                disabled={busyId === order.id || payoutReviewById[order.id].loading}
+                                onClick={() =>
+                                  handleConfirmManualPayout(order, !payoutReviewById[order.id].ready)
+                                }
+                                className="btn-accent inline-flex h-10 items-center gap-2 rounded-xl px-4 text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                              >
+                                <CreditCard className="h-4 w-4" />
+                                {!payoutReviewById[order.id].ready
+                                  ? 'Подтвердить оплату без выдачи'
+                                  : 'Подтвердить и выдать'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyId === order.id}
+                                onClick={() => {
+                                  setPayoutReviewById((prev) => {
+                                    const next = { ...prev };
+                                    delete next[order.id];
+                                    return next;
+                                  });
+                                  handleTransition(order, 'hold');
+                                }}
+                                className="rounded-xl border border-orange-400/40 bg-orange-500/10 px-3.5 py-2 text-xs font-bold text-orange-200 cursor-pointer"
+                              >
+                                Есть сомнения
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPayoutReviewById((prev) => {
+                                    const next = { ...prev };
+                                    delete next[order.id];
+                                    return next;
+                                  })
+                                }
+                                className="rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-semibold text-zinc-300 cursor-pointer"
+                              >
+                                Назад
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Optional secondary: confirm using a real external transaction ID (Stripe / PayPal) */}
+                        <details className="pt-1 text-xs text-zinc-400">
+                          <summary className="cursor-pointer hover:text-zinc-200 select-none">
+                            Дополнительно: подтвердить по внешнему ID операции (если известен)
+                          </summary>
+                          <div className="mt-2.5 space-y-2.5">
+                            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                              <div>
+                                <label className="mb-1 block text-[10px] text-zinc-400">Источник оплаты</label>
+                                <select
+                                  value={cForm.source}
+                                  onChange={(e) =>
+                                    setConfirmForm((prev) => ({
+                                      ...prev,
+                                      [order.id]: { ...cForm, source: e.target.value },
+                                    }))
+                                  }
+                                  className="w-full rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-white"
+                                >
+                                  <option value="stripe">Stripe (карта / Apple Pay / Link)</option>
+                                  <option value="paypal">PayPal</option>
+                                </select>
+                              </div>
+                              <div>
+                                <label className="mb-1 block text-[10px] text-zinc-400">
+                                  Внешний ID операции (не номер MR-...)
+                                </label>
+                                <input
+                                  value={cForm.verifiedPaymentId}
+                                  onChange={(e) =>
+                                    setConfirmForm((prev) => ({
+                                      ...prev,
+                                      [order.id]: { ...cForm, verifiedPaymentId: e.target.value },
+                                    }))
+                                  }
+                                  placeholder="Напр. pi_... / 4AB12345..."
+                                  className="w-full rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-white font-mono-tech"
+                                />
+                              </div>
+                              <div>
+                                <label className="mb-1 block text-[10px] text-zinc-400">
+                                  Сумма до комиссии ({order.currency})
+                                </label>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  value={cForm.grossUsd}
+                                  onChange={(e) =>
+                                    setConfirmForm((prev) => ({
+                                      ...prev,
+                                      [order.id]: { ...cForm, grossUsd: e.target.value },
+                                    }))
+                                  }
+                                  className="w-full rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-white font-mono-tech"
+                                />
+                              </div>
+                              <div>
+                                <label className="mb-1 block text-[10px] text-zinc-400">Заметка владельца</label>
+                                <input
+                                  value={cForm.ownerNotes}
+                                  onChange={(e) =>
+                                    setConfirmForm((prev) => ({
+                                      ...prev,
+                                      [order.id]: { ...cForm, ownerNotes: e.target.value },
+                                    }))
+                                  }
+                                  placeholder="Сверено в ExchangerBotAli"
+                                  className="w-full rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-white"
+                                />
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={busyId === order.id}
+                              onClick={() => handleConfirmPayment(order)}
+                              className="inline-flex h-9 items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-4 text-xs font-bold text-white hover:bg-white/15 cursor-pointer disabled:opacity-50"
+                            >
+                              <CreditCard className="h-3.5 w-3.5" /> Подтвердить по внешнему ID
+                            </button>
+                          </div>
+                        </details>
                       </div>
                     )}
 

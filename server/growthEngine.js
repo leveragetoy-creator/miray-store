@@ -7,6 +7,7 @@ import {
   generateGuestOrderToken,
   getActiveExclusiveReserve,
   hashGuestToken,
+  inspectOrderItemsReadiness,
   serializeOrderForBuyer,
   snapshotItemFileVersions,
 } from './orderEngine.js';
@@ -616,6 +617,23 @@ export async function acceptPriceOfferToOrder({
   const methodCfg = storeSnap.exchangeSettings?.methods?.[paymentMethod];
   if (!methodCfg || !methodCfg.enabled) {
     return { ok: false, status: 400, error: 'Выбранный способ оплаты сейчас не настроен.' };
+  }
+
+  // Strictly verify master files readiness BEFORE creating an order or showing payment link from a price offer!
+  const offerReadiness = await inspectOrderItemsReadiness(
+    [{ beatId: offer.beatId, beatTitle: offer.beatTitle, licenseKey: offer.licenseKey, licenseName: offer.licenseName }],
+    storeSnap,
+    { fresh: true }
+  );
+  if (!offerReadiness.ok) {
+    return {
+      ok: false,
+      status: offerReadiness.hasTemporaryError ? 503 : 409,
+      code: offerReadiness.hasTemporaryError ? 'ASSETS_TEMPORARILY_UNAVAILABLE' : 'ASSETS_INCOMPLETE',
+      unavailableItems: offerReadiness.unavailableItems,
+      missingFiles: offerReadiness.unavailableItems[0]?.missingFiles || [],
+      error: offerReadiness.summaryRu,
+    };
   }
 
   const rawGuestToken = generateGuestOrderToken();

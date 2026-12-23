@@ -328,6 +328,12 @@ const seededBeats = [
     status: 'active',
     plays: 50,
     prices: { mp3: 29.99, wav: 49.99, stems: null, unlimited: 199.99 },
+    privateMasters: {
+      mp3: 'masters/beat-midi-sep.mp3',
+      wav: 'masters/beat-midi-sep.wav',
+      stems: 'masters/beat-midi-sep-stems.zip',
+      midi: 'masters/beat-midi-sep.mid',
+    },
     waveform: Array.from({ length: 48 }, () => 0.4),
     createdAt: new Date(nowBase - 4000).toISOString(),
   },
@@ -352,6 +358,12 @@ for (let i = 5; i <= 45; i++) {
     status: 'active',
     plays: 10 + i,
     prices: { mp3: 29.99, wav: 49.99, stems: 99.99, unlimited: 199.99 },
+    privateMasters: {
+      mp3: 'masters/beat-midi-sep.mp3',
+      wav: 'masters/beat-midi-sep.wav',
+      stems: 'masters/beat-midi-sep-stems.zip',
+      midi: 'masters/beat-midi-sep.mid',
+    },
     waveform: Array.from({ length: 48 }, () => 0.35),
     createdAt: new Date(nowBase - i * 1000).toISOString(),
   });
@@ -440,7 +452,7 @@ async function runTests() {
     }),
   });
   const blockedExclBody = await blockedExclRes.json();
-  assert.equal(blockedExclRes.status, 400, 'Exclusive without MIDI rejected pre-payment (400)');
+  assert.equal(blockedExclRes.status, 409, 'Exclusive without MIDI rejected pre-payment (409)');
   assert.equal(blockedExclBody.code, 'EXCLUSIVE_KIT_INCOMPLETE');
   assert.deepEqual(blockedExclBody.missingFiles, ['midi']);
 

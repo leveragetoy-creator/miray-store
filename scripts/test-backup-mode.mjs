@@ -20,9 +20,10 @@ Object.assign(process.env, {
 globalThis.fetch = async () => { throw new Error('Network disabled in this test'); };
 
 try {
-  const { readStore, writeStore, createDefaultStore } = await import('../server/storage.js');
+  const { readStore, writeStore, createDefaultStore, savePrivateObject } = await import('../server/storage.js');
   const { setOrderEngineAdapters } = await import('../server/orderEngine.js');
   const { handleTelegramWebhookUpdate, setTelegramTransport } = await import('../server/telegramBot.js');
+  await savePrivateObject('masters/demo.mp3', Buffer.from('ID3BACKUP_DEMO'), 'audio/mpeg');
   const replies = [];
   const emails = [];
   setTelegramTransport(async (type, body) => {
@@ -37,6 +38,7 @@ try {
   });
 
   const seed = createDefaultStore();
+  seed.beats = [{ id: 'beat-demo', slug: 'demo', title: 'Demo', status: 'active', prices: { mp3: 29.99 }, privateMasters: { mp3: 'masters/demo.mp3' } }];
   seed.orders = [];
   seed.telegramState = { processedUpdateIds: [], pendingPrompts: {}, actions: {}, outbox: [] };
   for (const id of [1, 2, 3]) {
@@ -44,7 +46,7 @@ try {
       id: 'test-' + id, orderCode: 'MR-300' + id, version: 1, totalCents: 2999,
       currency: 'USD', artistName: 'Test', email: 'demo@example.test', locale: 'ru',
       paymentMethod: 'manual_request', paymentState: 'awaiting_link', paymentLinkSnapshot: {},
-      items: [{ beatTitle: 'Demo', licenseName: 'MP3', priceCents: 2999 }], history: [],
+      items: [{ beatId: 'beat-demo', licenseKey: 'mp3', beatTitle: 'Demo', licenseName: 'MP3', priceCents: 2999 }], history: [],
     });
     seed.telegramState.pendingPrompts[id] = {
       orderId: 'test-' + id, mode: 'prompt_link', promptMessageId: id, orderVersion: 1,

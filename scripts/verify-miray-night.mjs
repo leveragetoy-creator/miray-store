@@ -93,6 +93,9 @@ fs.writeFileSync(path.join(COVERS_DIR, 'so-spacy.svg'), coverSvg('SO SPACY', '#4
 
 const privMp3Key = await savePrivateObject('masters/xort.mp3', Buffer.from('ID3NIGHTTESTMP3'), 'audio/mpeg');
 const privWavKey = await savePrivateObject('masters/xort.wav', wavBuf, 'audio/wav');
+const privStemsKey = await savePrivateObject('masters/xort-stems.zip', Buffer.from('PK\x05\x06' + '\x00'.repeat(18)), 'application/zip');
+const privMidiKey = await savePrivateObject('masters/xort.mid', Buffer.from('MThd\x00\x00\x00\x06\x00\x01\x00\x01\x01\xe0'), 'audio/midi');
+const nightMasters = { mp3: privMp3Key, wav: privWavKey, stems: privStemsKey, midi: privMidiKey };
 
 const seed = createDefaultStore();
 seed.settings.storeName = 'MIRAY';
@@ -114,6 +117,7 @@ seed.beats = [
     audioUrl: '/uploads/audio/xort.wav',
     waveform: Array.from({ length: 64 }, (_, i) => 0.25 + 0.65 * Math.abs(Math.sin(i * 0.42))),
     prices: { mp3: 29.99, wav: 49.99, stems: 99.99, unlimited: 199.99 },
+    privateMasters: nightMasters,
     deliveryAssets: { mp3: { storageKey: privMp3Key, fileName: 'XORT.mp3', sizeBytes: 15 }, wav: { storageKey: privWavKey, fileName: 'XORT.wav', sizeBytes: wavBuf.length } },
     featured: true,
     status: 'active',
@@ -137,6 +141,7 @@ seed.beats = [
     audioUrl: '/uploads/audio/sort.wav',
     waveform: Array.from({ length: 64 }, (_, i) => 0.2 + 0.72 * Math.abs(Math.cos(i * 0.35))),
     prices: { mp3: 29.99, wav: 49.99, stems: 99.99, unlimited: 199.99 },
+    privateMasters: nightMasters,
     deliveryAssets: { mp3: { storageKey: privMp3Key, fileName: 'SORT.mp3', sizeBytes: 15 } },
     featured: false,
     status: 'active',
@@ -160,6 +165,7 @@ seed.beats = [
     audioUrl: '/uploads/audio/xg.wav',
     waveform: Array.from({ length: 64 }, (_, i) => 0.3 + 0.6 * Math.abs(Math.sin(i * 0.6))),
     prices: { mp3: 29.99, wav: 49.99, stems: 99.99, unlimited: 199.99 },
+    privateMasters: nightMasters,
     deliveryAssets: { mp3: { storageKey: privMp3Key, fileName: 'XG.mp3', sizeBytes: 15 } },
     featured: false,
     status: 'active',
@@ -183,6 +189,7 @@ seed.beats = [
     audioUrl: '/uploads/audio/so-spacy.wav',
     waveform: Array.from({ length: 64 }, (_, i) => 0.22 + 0.68 * Math.abs(Math.sin(i * 0.25 + 1))),
     prices: { mp3: 29.99, wav: 49.99, stems: 99.99, unlimited: 199.99 },
+    privateMasters: nightMasters,
     deliveryAssets: { mp3: { storageKey: privMp3Key, fileName: 'SO_SPACY.mp3', sizeBytes: 15 } },
     featured: false,
     status: 'active',

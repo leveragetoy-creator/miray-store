@@ -18,6 +18,16 @@ import { expectedFilesForLicenseKey } from './migrations/exchangePaymentsMigrati
 import { clampText } from './security.js';
 import { makeHistoryMail, makeOrderMail } from './mirayOrderMail.js';
 import {
+  fileKindLabelRu,
+  inspectBeatCatalogReadiness,
+  inspectBeatTierReadiness,
+  inspectExclusiveKitReadiness,
+  inspectFileVersion,
+  inspectOrderItemsReadiness,
+  inspectZipEntryNames,
+  snapshotItemFileVersions,
+} from './assetReadiness.js';
+import {
   UPLOADS_DIR,
   mutateStore,
   readPrivateObject,
@@ -75,6 +85,73 @@ export function normalizePaymentId(rawId) {
   return String(rawId || '').trim().toUpperCase().replace(/\s+/g, '');
 }
 
+/**
+ * Detects internal store order numbers (e.g. MR-1045, MR1045) mistakenly entered into external payment ID fields.
+ */
+export function isInternalOrderCodeRef(rawId, orderCode = '') {
+  const norm = normalizePaymentId(rawId);
+  if (!norm) return false;
+  if (/^MR-?\d+$/i.test(norm)) return true;
+  const normCode = normalizePaymentId(orderCode);
+  if (normCode && (norm === normCode || norm.endsWith(`:${normCode}`))) return true;
+  return false;
+}
+
+/**
+ * Identifies legacy orders marked paid with an internal store order code (e.g. paypal:MR-1045)
+ * instead of an external payment ID or audited manual_exchange_payout decision.
+ */
+export function hasSuspiciousStoreCodeVerification(order) {
+  if (!order || order.isTestOrder) return false;
+  if (order.paymentState !== 'paid') return false;
+  const ver = order.verification;
+  if (!ver || ver.remediatedAt) return false;
+  if (ver.verificationMode === 'manual_exchange_payout') return false;
+  return isInternalOrderCodeRef(ver.verifiedPaymentId, order.orderCode);
+}
+
+/**
+ * Computes a stable fingerprint of the buyer's current payment proof (time + receipts)
+ * so any new/replaced receipt invalidates previously opened owner confirmation summaries.
+ */
+export function computeOrderReceiptVersion(order) {
+  const sub = order?.payerSubmission || {};
+  const receiptSig = (sub.receipts || [])
+    .map((r) => `${r.id || ''}:${r.sha256 || r.key || ''}`)
+    .join('|');
+  const raw = `${sub.submittedAt || ''}|${sub.paidAt || ''}|${sub.payerName || ''}|${receiptSig}`;
+  return crypto.createHash('sha256').update(raw).digest('hex').slice(0, 16);
+}
+
+/**
+ * Finds other active or recently paid orders with identical amount/method (within 2h)
+ * to warn the owner against accidentally crediting one transfer to two orders.
+ */
+export function findAmbiguousOrdersForPayout(order, store) {
+  if (!order) return [];
+  const nowMs = Date.now();
+  const windowMs = 2 * 3600 * 1000;
+  const results = [];
+  for (const other of store.orders || []) {
+    if (!other || other.id === order.id || other.isTestOrder) continue;
+    if (other.totalCents !== order.totalCents || other.currency !== order.currency) continue;
+    if (other.paymentMethod !== order.paymentMethod) continue;
+    const isActiveReview = ['under_review', 'on_hold', 'needs_info'].includes(other.paymentState);
+    const paidAtMs = other.paidAt ? new Date(other.paidAt).getTime() : 0;
+    const isRecentPaid = other.paymentState === 'paid' && paidAtMs > 0 && nowMs - paidAtMs <= windowMs;
+    if (isActiveReview || isRecentPaid) {
+      results.push({
+        orderId: other.id,
+        orderCode: other.orderCode,
+        paymentState: other.paymentState,
+        artistName: other.artistName,
+        paidAt: other.payerSubmission?.paidAt || other.paidAt || other.createdAt,
+      });
+    }
+  }
+  return results;
+}
+
 function appendOrderHistory(order, { actor, channel, event, fromState, toState, note = '' }) {
   if (!Array.isArray(order.history)) order.history = [];
   order.history.push({
@@ -116,220 +193,16 @@ export function getActiveExclusiveReserve(store, beatId, nowMs = Date.now()) {
   );
 }
 
-/**
- * Pure-Node PKZIP Central Directory entry name reader (no external dependencies).
- * Safely inspects a ZIP buffer to verify whether MIDI files (.mid / .midi) are present.
- */
-export function inspectZipEntryNames(buffer) {
-  if (!Buffer.isBuffer(buffer) || buffer.length < 22) return [];
-  // Locate End of Central Directory record (signature 0x06054b50) near end of buffer
-  const maxBack = Math.min(buffer.length, 65557);
-  let eocdOffset = -1;
-  for (let i = buffer.length - 22; i >= buffer.length - maxBack; i--) {
-    if (buffer.readUInt32LE(i) === 0x06054b50) {
-      eocdOffset = i;
-      break;
-    }
-  }
-  if (eocdOffset < 0) return [];
-  const totalEntries = buffer.readUInt16LE(eocdOffset + 10);
-  const cdSize = buffer.readUInt32LE(eocdOffset + 12);
-  const cdOffset = buffer.readUInt32LE(eocdOffset + 16);
-  if (cdOffset + cdSize > buffer.length) return [];
-
-  const names = [];
-  let cursor = cdOffset;
-  for (let idx = 0; idx < totalEntries && cursor + 46 <= buffer.length; idx++) {
-    if (buffer.readUInt32LE(cursor) !== 0x02014b50) break;
-    const nameLen = buffer.readUInt16LE(cursor + 28);
-    const extraLen = buffer.readUInt16LE(cursor + 30);
-    const commentLen = buffer.readUInt16LE(cursor + 32);
-    if (cursor + 46 + nameLen > buffer.length) break;
-    const name = buffer.subarray(cursor + 46, cursor + 46 + nameLen).toString('utf8');
-    names.push(name);
-    cursor += 46 + nameLen + extraLen + commentLen;
-  }
-  return names;
-}
-
-function zipEntriesContainMidi(names) {
-  return (names || []).some((entry) => {
-    const clean = String(entry || '').trim();
-    if (!clean || clean.endsWith('/') || clean.startsWith('__MACOSX/')) return false;
-    return /\.midi?$/i.test(clean);
-  });
-}
-
-async function readLocalOrPrivateFileBuffer(fileVer) {
-  if (!fileVer || !fileVer.ref) return null;
-  const ref = String(fileVer.ref);
-  if (fileVer.isPrivateKey) {
-    return readPrivateObject(ref);
-  }
-  if (ref.startsWith('/uploads/')) {
-    const rel = ref.replace('/uploads/', '');
-    const full = path.join(UPLOADS_DIR, rel);
-    if (full.startsWith(UPLOADS_DIR) && fs.existsSync(full)) {
-      return fs.readFileSync(full);
-    }
-  }
-  return null;
-}
-
-/**
- * Resolves immutable private/clean deliverable file references for a beat + license tier.
- * Never returns a public tagged demoAudioUrl as a paid master!
- */
-export function snapshotItemFileVersions(beat, licenseKey) {
-  const baseExpected = expectedFilesForLicenseKey(licenseKey);
-  const expectedFiles = [...baseExpected];
-  const versions = {};
-  if (!beat) return { expectedFiles, fileVersions: versions, missingFiles: expectedFiles };
-
-  const dl = beat.deliveryLinks || {};
-  const pm = beat.privateMasters || {};
-  const assetVer = beat.assetVersion || 'v1';
-
-  // Clean MP3: private master -> explicit deliveryLinks.mp3Url -> beat.audioUrl ONLY if not tagged demo
-  const cleanMp3 =
-    pm.mp3 ||
-    dl.mp3Url ||
-    (beat.audioUrl && beat.audioUrl !== beat.demoAudioUrl ? beat.audioUrl : '');
-  const cleanWav = pm.wav || dl.wavUrl || '';
-  const cleanStems = pm.stems || dl.stemsUrl || '';
-  const cleanMidi = pm.midi || dl.midiUrl || '';
-
-  if (expectedFiles.includes('mp3') && cleanMp3) {
-    versions.mp3 = {
-      ref: cleanMp3,
-      version: `${beat.id}-mp3-${assetVer}`,
-      isPrivateKey: Boolean(pm.mp3),
-    };
-  }
-  if (expectedFiles.includes('wav') && cleanWav) {
-    versions.wav = {
-      ref: cleanWav,
-      version: `${beat.id}-wav-${assetVer}`,
-      isPrivateKey: Boolean(pm.wav),
-    };
-  }
-  if (expectedFiles.includes('stems') && cleanStems) {
-    versions.stems = {
-      ref: cleanStems,
-      version: `${beat.id}-stems-${assetVer}`,
-      isPrivateKey: Boolean(pm.stems),
-    };
-  }
-  if (licenseKey === 'exclusive' && cleanMidi) {
-    if (!expectedFiles.includes('midi')) expectedFiles.push('midi');
-    versions.midi = {
-      ref: cleanMidi,
-      version: `${beat.id}-midi-${assetVer}`,
-      isPrivateKey: Boolean(pm.midi),
-    };
-  }
-
-  const missingFiles = expectedFiles.filter((f) => !versions[f]?.ref);
-  return { expectedFiles, fileVersions: versions, missingFiles };
-}
-
-/**
- * Inspects whether a beat satisfies ALL deliverables promised in the Exclusive Rights contract
- * (server/contracts.js Clause 4: 24-bit WAV, Trackout Stems, MP3, and Original MIDI Files).
- * MIDI is verified via either:
- *   1. Separate MIDI asset (privateMasters.midi or deliveryLinks.midiUrl)
- *   2. Real .mid/.midi entry inside the local/private Stems ZIP (PKZIP Central Directory check)
- *   3. Owner-verified stemsMetadata.hasMidi === true for external URLs
- */
-export async function inspectExclusiveKitReadiness(beat) {
-  if (!beat) {
-    return {
-      beatId: null,
-      beatTitle: '',
-      ready: false,
-      hasMidi: false,
-      midiSource: null,
-      missingFiles: ['mp3', 'wav', 'stems', 'midi'],
-      ownerWarning: 'Бит не найден.',
-    };
-  }
-
-  const snap = snapshotItemFileVersions(beat, 'exclusive');
-  const missingFiles = [];
-  for (const kind of ['mp3', 'wav', 'stems']) {
-    const ver = snap.fileVersions[kind];
-    if (!ver || !(await verifyFileVersionExists(ver))) {
-      missingFiles.push(kind);
-    }
-  }
-
-  let hasMidi = false;
-  let midiSource = null;
-
-  // 1. Separate MIDI file
-  if (snap.fileVersions.midi && (await verifyFileVersionExists(snap.fileVersions.midi))) {
-    hasMidi = true;
-    midiSource = 'separate';
-  }
-
-  // 2. Real .mid/.midi entry inside Stems ZIP
-  if (!hasMidi && snap.fileVersions.stems) {
-    const zipBuf = await readLocalOrPrivateFileBuffer(snap.fileVersions.stems);
-    if (zipBuf) {
-      const entries = inspectZipEntryNames(zipBuf);
-      if (zipEntriesContainMidi(entries)) {
-        hasMidi = true;
-        midiSource = 'stems_zip';
-      }
-    }
-  }
-
-  // 3. Explicit owner-verified flag for external stems URLs
-  if (!hasMidi && beat.stemsMetadata?.hasMidi === true && snap.fileVersions.stems) {
-    hasMidi = true;
-    midiSource = 'verified_metadata';
-  }
-
-  if (!hasMidi) {
-    missingFiles.push('midi');
-  }
-
-  const ready = missingFiles.length === 0;
-  const ownerWarning = ready
-    ? null
-    : `Эксклюзивный договор обещает Original MIDI Files + MP3/WAV/Stems, но у «${beat.title}» не хватает: ${missingFiles.join(', ')}. Загрузите отдельный MIDI-файл или добавьте .mid в архив Stems.`;
-
-  return {
-    beatId: beat.id,
-    beatTitle: beat.title,
-    ready,
-    hasMidi,
-    midiSource,
-    missingFiles,
-    ownerWarning,
-  };
-}
-
-/**
- * Checks whether a local/private file ref actually exists on disk (if local/private).
- */
-async function verifyFileVersionExists(fileVer) {
-  if (!fileVer || !fileVer.ref) return false;
-  const ref = String(fileVer.ref);
-  if (fileVer.isPrivateKey) {
-    const buf = await readPrivateObject(ref);
-    return Boolean(buf && buf.length > 0);
-  }
-  if (ref.startsWith('/uploads/')) {
-    const rel = ref.replace('/uploads/', '');
-    const full = path.join(UPLOADS_DIR, rel);
-    return full.startsWith(UPLOADS_DIR) && fs.existsSync(full);
-  }
-  if (/^https?:\/\//i.test(ref)) {
-    return true;
-  }
-  return false;
-}
+// Asset readiness helpers are unified in server/assetReadiness.js and re-exported here for callers.
+export {
+  inspectBeatCatalogReadiness,
+  inspectBeatTierReadiness,
+  inspectExclusiveKitReadiness,
+  inspectFileVersion,
+  inspectOrderItemsReadiness,
+  inspectZipEntryNames,
+  snapshotItemFileVersions,
+};
 
 export function buildOrderPublicUrl(siteUrl, orderCode, rawGuestToken) {
   const base = String(siteUrl || '').replace(/\/+$/, '');
@@ -439,18 +312,27 @@ export async function createExchangeOrder({
       return { ok: false, status: 400, error: 'Укажите корректную сумму Exclusive.' };
     }
     const snap = snapshotItemFileVersions(beat, 'exclusive');
-    if (requireCompleteAssets || validateExclusiveKit) {
-      const kit = await inspectExclusiveKitReadiness(beat);
-      if (!kit.ready) {
-        return {
-          ok: false,
-          status: 400,
-          code: 'EXCLUSIVE_KIT_INCOMPLETE',
-          missingFiles: kit.missingFiles,
-          ownerWarning: kit.ownerWarning,
-          error: `Эксклюзивная продажа "${beat.title}" заблокирована до загрузки полного комплекта из договора (не хватает: ${kit.missingFiles.join(', ')}). Лизинг MP3/WAV/Stems остаётся доступным.`,
-        };
-      }
+    const kit = await inspectExclusiveKitReadiness(beat, { fresh: true });
+    if (!kit.ready) {
+      return {
+        ok: false,
+        status: kit.temporaryError ? 503 : 409,
+        code: kit.temporaryError ? 'ASSETS_TEMPORARILY_UNAVAILABLE' : 'EXCLUSIVE_KIT_INCOMPLETE',
+        missingFiles: kit.missingFiles,
+        unavailableItems: [
+          {
+            beatId: beat.id,
+            beatTitle: beat.title,
+            licenseKey: 'exclusive',
+            licenseName: lic.name,
+            missingFiles: kit.missingFiles,
+            temporaryError: Boolean(kit.temporaryError),
+            issues: kit.issues || [],
+          },
+        ],
+        ownerWarning: kit.ownerWarning,
+        error: `Эксклюзивная продажа "${beat.title}" заблокирована до загрузки полного комплекта из договора (не хватает: ${kit.missingFiles.join(', ')}). Лизинг MP3/WAV/Stems остаётся доступным.`,
+      };
     }
 
     normalizedItems = [
@@ -503,13 +385,6 @@ export async function createExchangeOrder({
         return { ok: false, status: 400, error: `Бит или лицензия для "${pi.beatTitle}" недоступны.` };
       }
       const snap = snapshotItemFileVersions(beat, pi.licenseKey);
-      if (requireCompleteAssets && snap.missingFiles.length > 0) {
-        return {
-          ok: false,
-          status: 400,
-          error: `Для "${beat.title}" (${lic.name}) не загружены обязательные файлы: ${snap.missingFiles.join(', ')}.`,
-        };
-      }
       normalizedItems.push({
         ...pi,
         lineId: `line-${i + 1}`,
@@ -528,6 +403,23 @@ export async function createExchangeOrder({
           features: [...(lic.features || [])],
         },
       });
+    }
+
+    // ALWAYS verify complete deliverable readiness for ALL items on the server
+    // regardless of client requireCompleteAssets flag (prevents selling incomplete WAV/Stems kits!)
+    const readiness = await inspectOrderItemsReadiness(normalizedItems, storeSnap, { fresh: true });
+    if (!readiness.ok) {
+      const allMissing = readiness.unavailableItems.flatMap((u) =>
+        u.missingFiles.map((f) => `${u.beatTitle}:${f}`)
+      );
+      return {
+        ok: false,
+        status: readiness.hasTemporaryError ? 503 : 409,
+        code: readiness.hasTemporaryError ? 'ASSETS_TEMPORARILY_UNAVAILABLE' : 'ASSETS_INCOMPLETE',
+        unavailableItems: readiness.unavailableItems,
+        missingFiles: allMissing,
+        error: locale === 'en' ? readiness.summaryEn : readiness.summaryRu,
+      };
     }
   }
 
@@ -967,6 +859,18 @@ export async function assignOrderPaymentLink({
   const check = validatePaymentMethodUrl(effectiveMethod, rawUrl);
   if (!check.ok) return { ok: false, status: 400, error: check.error };
 
+  // Re-verify deliverable readiness BEFORE issuing a payment link for an unpaid order!
+  const linkReadiness = await inspectOrderItemsReadiness(targetSnap.items || [], storeSnap, { fresh: true });
+  if (!linkReadiness.ok) {
+    return {
+      ok: false,
+      status: linkReadiness.hasTemporaryError ? 503 : 409,
+      code: linkReadiness.hasTemporaryError ? 'ASSETS_TEMPORARILY_UNAVAILABLE' : 'ASSETS_INCOMPLETE',
+      unavailableItems: linkReadiness.unavailableItems,
+      error: linkReadiness.summaryRu,
+    };
+  }
+
   let updatedOrder = null;
   let errMsg = null;
 
@@ -1291,15 +1195,20 @@ export async function transitionOrderByOwner({
 export async function confirmOrderPaymentByOwner({
   orderId,
   expectedVersion = null,
+  expectedReceiptVersion = null,
   channel = 'owner_admin', // 'owner_admin' | 'owner_telegram'
   actorId = 'owner',
   source = '',
+  verificationMode = '', // 'manual_exchange_payout' | 'external_payment_id'
+  ownerConfirmedPayout = false,
   verifiedPaymentId = '',
   grossCents = null,
   currency = null,
   ownerNotes = '',
   corrections = null, // { payerEmail?, paidAt?, payerName? }
   autoRunDelivery = true,
+  confirmWithoutDelivery = false,
+  allowDuplicateReceiptOverride = false,
   siteUrl = '',
   validateExclusiveKit = false,
 }) {
@@ -1307,31 +1216,57 @@ export async function confirmOrderPaymentByOwner({
     return { ok: false, status: 403, error: 'Недопустимый канал подтверждения.' };
   }
 
-  const normSource = normalizePaymentSource(source);
-  const normPaymentId = normalizePaymentId(verifiedPaymentId);
+  const preSnap = readStore();
+  const preOrder = (preSnap.orders || []).find((o) => o.id === orderId);
+  const normSource = normalizePaymentSource(source || preOrder?.paymentMethod || '');
+  const resolvedMode =
+    verificationMode === 'manual_exchange_payout'
+      ? 'manual_exchange_payout'
+      : 'external_payment_id';
+  const normPaymentId = resolvedMode === 'manual_exchange_payout' ? '' : normalizePaymentId(verifiedPaymentId);
+
   if (!normSource || normSource === 'unknown') {
     return { ok: false, status: 400, error: 'Укажите проверенный источник оплаты (stripe или paypal).' };
   }
-  if (!normPaymentId || normPaymentId.length < 3) {
-    return {
-      ok: false,
-      status: 400,
-      error: 'Укажите проверенный ID транзакции или уникальный номер индивидуальной операции обменника.',
-    };
+
+  if (resolvedMode === 'manual_exchange_payout') {
+    if (ownerConfirmedPayout !== true) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'OWNER_PAYOUT_CONFIRMATION_REQUIRED',
+        error: 'Требуется явное подтверждение владельца о получении выплаты именно по этому чеку.',
+      };
+    }
+  } else {
+    if (!normPaymentId || normPaymentId.length < 3) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Укажите проверенный ID транзакции или уникальный номер индивидуальной операции обменника.',
+      };
+    }
+    if (isInternalOrderCodeRef(normPaymentId, preOrder?.orderCode || '')) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'INTERNAL_ORDER_CODE_NOT_ALLOWED',
+        error: 'Внутренний номер заказа MIRAY нельзя указывать вместо внешнего ID платежа. Если внешнего ID нет — используйте ручную сверку после выплаты («Выплату получил»).',
+      };
+    }
   }
 
   // Optional strict Exclusive kit readiness gate (verifies MP3/WAV/Stems + Original MIDI before confirming)
-  const preSnap = readStore();
-  const preOrder = (preSnap.orders || []).find((o) => o.id === orderId);
   if (
     preOrder &&
     preOrder.paymentState !== 'paid' &&
+    !confirmWithoutDelivery &&
     (validateExclusiveKit || preOrder.requireExclusiveMidiCheck)
   ) {
     for (const item of preOrder.items || []) {
       if (item.licenseKey === 'exclusive') {
         const beat = (preSnap.beats || []).find((b) => b.id === item.beatId);
-        const kit = await inspectExclusiveKitReadiness(beat);
+        const kit = await inspectExclusiveKitReadiness(beat, { fresh: true });
         if (!kit.ready) {
           return {
             ok: false,
@@ -1358,13 +1293,23 @@ export async function confirmOrderPaymentByOwner({
       return store;
     }
 
-    // Idempotent replay for the exact same confirmed payment
+    const currentReceiptVersion = computeOrderReceiptVersion(order);
+
+    // Idempotent replay for the exact same confirmed payment / manual payout decision
     if (order.paymentState === 'paid') {
-      if (
+      const sameExternal =
+        resolvedMode === 'external_payment_id' &&
         order.verification &&
+        order.verification.verificationMode !== 'manual_exchange_payout' &&
         normalizePaymentSource(order.verification.source) === normSource &&
-        normalizePaymentId(order.verification.verifiedPaymentId) === normPaymentId
-      ) {
+        normalizePaymentId(order.verification.verifiedPaymentId) === normPaymentId;
+      const sameManual =
+        resolvedMode === 'manual_exchange_payout' &&
+        order.verification &&
+        order.verification.verificationMode === 'manual_exchange_payout' &&
+        order.verification.receiptVersion === currentReceiptVersion;
+
+      if (sameExternal || sameManual) {
         const existingJob = (store.deliveryJobs || []).find((j) => j.orderId === order.id);
         result = {
           ok: true,
@@ -1378,7 +1323,7 @@ export async function confirmOrderPaymentByOwner({
         ok: false,
         status: 409,
         code: 'ALREADY_PAID',
-        error: `Заказ ${order.orderCode} уже подтверждён другим платежом (${order.verification?.verifiedPaymentId || 'n/a'}).`,
+        error: `Заказ ${order.orderCode} уже подтверждён (${order.verification?.verifiedPaymentId || order.verification?.decisionId || 'n/a'}).`,
         order,
       };
       return store;
@@ -1399,35 +1344,67 @@ export async function confirmOrderPaymentByOwner({
       return store;
     }
 
-    // Reject batch payout reference used instead of individual payment ID
-    const matchesPayoutBatch = (store.payoutBatches || []).some(
-      (b) => normalizePaymentId(b.payoutRef) === normPaymentId
-    );
-    if (matchesPayoutBatch) {
+    if (
+      expectedReceiptVersion !== null &&
+      expectedReceiptVersion !== undefined &&
+      String(expectedReceiptVersion) !== String(currentReceiptVersion)
+    ) {
       result = {
         ok: false,
         status: 409,
-        code: 'PAYOUT_REF_NOT_ALLOWED',
-        error: 'Номер общего вывода средств не подходит для подтверждения отдельного заказа — нужен ID индивидуального платежа.',
+        code: 'RECEIPT_CHANGED',
+        error: 'Чек или данные перевода изменились после открытия сводки. Проверьте свежий чек и подтвердите заново.',
+        order,
       };
       return store;
     }
 
-    // Strict uniqueness check on (source, verifiedPaymentId)
-    const duplicatePayment = (store.verifiedPayments || []).find(
-      (p) =>
-        normalizePaymentSource(p.source) === normSource &&
-        normalizePaymentId(p.paymentId) === normPaymentId &&
-        p.orderId !== order.id
-    );
-    if (duplicatePayment) {
-      result = {
-        ok: false,
-        status: 409,
-        code: 'DUPLICATE_PAYMENT_ID',
-        error: `Платёж ${normSource}:${normPaymentId} уже зачтён за заказом ${duplicatePayment.orderCode || duplicatePayment.orderId}. Один платёж нельзя зачесть дважды.`,
-      };
-      return store;
+    // In manual_exchange_payout mode, block suspicious duplicate receipt hashes unless owner explicitly resolved conflict
+    if (resolvedMode === 'manual_exchange_payout' && !allowDuplicateReceiptOverride) {
+      const hasDupReceipt = (order.payerSubmission?.receipts || []).some((r) => r.duplicateWarning);
+      if (hasDupReceipt) {
+        result = {
+          ok: false,
+          status: 409,
+          code: 'DUPLICATE_RECEIPT_CONFLICT',
+          error: 'Обнаружен повторный чек, уже встречавшийся в другом заказе. Уточните у обменника, к какому платежу относится выплата — один перевод нельзя засчитать дважды.',
+          order,
+        };
+        return store;
+      }
+    }
+
+    if (resolvedMode === 'external_payment_id') {
+      // Reject batch payout reference used instead of individual payment ID
+      const matchesPayoutBatch = (store.payoutBatches || []).some(
+        (b) => normalizePaymentId(b.payoutRef) === normPaymentId
+      );
+      if (matchesPayoutBatch) {
+        result = {
+          ok: false,
+          status: 409,
+          code: 'PAYOUT_REF_NOT_ALLOWED',
+          error: 'Номер общего вывода средств не подходит для подтверждения отдельного заказа — нужен ID индивидуального платежа.',
+        };
+        return store;
+      }
+
+      // Strict uniqueness check on (source, verifiedPaymentId)
+      const duplicatePayment = (store.verifiedPayments || []).find(
+        (p) =>
+          normalizePaymentSource(p.source) === normSource &&
+          normalizePaymentId(p.paymentId) === normPaymentId &&
+          p.orderId !== order.id
+      );
+      if (duplicatePayment) {
+        result = {
+          ok: false,
+          status: 409,
+          code: 'DUPLICATE_PAYMENT_ID',
+          error: `Платёж ${normSource}:${normPaymentId} уже зачтён за заказом ${duplicatePayment.orderCode || duplicatePayment.orderId}. Один платёж нельзя зачесть дважды.`,
+        };
+        return store;
+      }
     }
 
     const effectiveGrossCents =
@@ -1624,36 +1601,47 @@ export async function confirmOrderPaymentByOwner({
     }
 
     // COMMIT ATOMICALLY:
-    // 1. Register unique verified payment
-    store.verifiedPayments.push({
-      id: crypto.randomUUID(),
-      source: normSource,
-      paymentId: normPaymentId,
-      orderId: order.id,
-      orderCode: order.orderCode,
-      grossCents: effectiveGrossCents,
-      currency: effectiveCurrency,
-      confirmedAt: nowIso,
-      confirmedBy: String(actorId),
-      channel,
-      note: clampText(ownerNotes, 400),
-    });
+    const decisionId = crypto.randomUUID();
+    // 1. Register unique verified payment ONLY when a real external payment ID is supplied
+    if (resolvedMode === 'external_payment_id' && normPaymentId) {
+      store.verifiedPayments.push({
+        id: decisionId,
+        source: normSource,
+        paymentId: normPaymentId,
+        orderId: order.id,
+        orderCode: order.orderCode,
+        grossCents: effectiveGrossCents,
+        currency: effectiveCurrency,
+        confirmedAt: nowIso,
+        confirmedBy: String(actorId),
+        channel,
+        note: clampText(ownerNotes, 400),
+      });
+    }
 
     // 2. Mark order paid
     const prevState = order.paymentState;
     order.paymentState = 'paid';
     order.status = 'paid';
+    order.waitingPayout = false;
     order.paidAt = nowIso;
-    order.deliveryState = 'preparing';
+    order.deliveryState = confirmWithoutDelivery ? 'failed' : 'preparing';
     order.version = (Number(order.version) || 1) + 1;
     order.updatedAt = nowIso;
     order.verification = {
+      decisionId,
+      verificationMode: resolvedMode,
       confirmedBy: String(actorId),
       channel,
       source: normSource,
-      verifiedPaymentId: normPaymentId,
+      verifiedPaymentId: resolvedMode === 'manual_exchange_payout' ? null : normPaymentId,
+      receiptVersion: currentReceiptVersion,
+      ownerConfirmedPayout: resolvedMode === 'manual_exchange_payout' ? true : Boolean(ownerConfirmedPayout),
+      providerVerified: false,
       grossCents: effectiveGrossCents,
       currency: effectiveCurrency,
+      netPayoutCents: null,
+      netPayoutCurrency: null,
       confirmedAt: nowIso,
       ownerNotes: clampText(ownerNotes, 400),
       correctedFields: Object.keys(correctedFields).length > 0 ? correctedFields : undefined,
@@ -1737,13 +1725,17 @@ export async function confirmOrderPaymentByOwner({
 
     // 5. Record revenue metric & history
     recordDailyMetric(store, { orderRevenue: effectiveGrossCents / 100 });
+    const verSummary =
+      resolvedMode === 'manual_exchange_payout'
+        ? `manual_exchange_payout (decision:${decisionId.slice(0, 8)}, владелец подтвердил выплату обменника)`
+        : `${normSource}:${normPaymentId}`;
     appendOrderHistory(order, {
       actor: actorId,
       channel,
       event: 'payment_confirmed_by_owner',
       fromState: prevState,
       toState: 'paid',
-      note: `Подтверждено ${formatMoneyCents(effectiveGrossCents, effectiveCurrency)} (${normSource}:${normPaymentId})`,
+      note: `Подтверждено ${formatMoneyCents(effectiveGrossCents, effectiveCurrency)} (${verSummary})${confirmWithoutDelivery ? ' [без автовыдачи — неполный комплект]' : ''}`,
     });
 
     result = {
@@ -1759,9 +1751,12 @@ export async function confirmOrderPaymentByOwner({
     return result || { ok: false, status: 500, error: 'Не удалось подтвердить заказ.' };
   }
 
-  // Trigger durable delivery worker AFTER atomic DB commit
-  if (autoRunDelivery && deliveryJobId && !result.deduplicated) {
-    const deliveryRes = await processDeliveryJob(deliveryJobId, { siteUrl });
+  // Trigger durable delivery worker AFTER atomic DB commit (when confirmWithoutDelivery=true, still runs file check to record missing files & keep downloads locked without sending email)
+  if ((autoRunDelivery || confirmWithoutDelivery) && deliveryJobId && !result.deduplicated) {
+    const deliveryRes = await processDeliveryJob(deliveryJobId, {
+      siteUrl,
+      skipEmailIfReady: confirmWithoutDelivery,
+    });
     const freshStore = readStore();
     const freshOrder = freshStore.orders.find((o) => o.id === orderId) || result.order;
     const freshJob = freshStore.deliveryJobs.find((j) => j.id === deliveryJobId) || result.deliveryJob;
@@ -1776,6 +1771,260 @@ export async function confirmOrderPaymentByOwner({
   return result;
 }
 
+/**
+ * Optional owner status flag ("Жду выплату"): keeps order in under_review with files locked.
+ */
+export async function markOrderWaitingPayout({
+  orderId,
+  expectedVersion = null,
+  actor = 'owner',
+  channel = 'owner_telegram',
+}) {
+  let updatedOrder = null;
+  let errRes = null;
+
+  await mutateStore((store) => {
+    const order = store.orders.find((o) => o.id === orderId);
+    if (!order) {
+      errRes = { status: 404, error: 'Заказ не найден.' };
+      return store;
+    }
+    if (expectedVersion !== null && expectedVersion !== undefined && Number(order.version) !== Number(expectedVersion)) {
+      errRes = { status: 409, code: 'VERSION_MISMATCH', error: 'Заказ уже изменился.', order };
+      return store;
+    }
+    if (order.paymentState !== 'under_review') {
+      errRes = { status: 409, error: 'Отметить «Жду выплату» можно только для заказа на проверке.', order };
+      return store;
+    }
+    const nowIso = new Date().toISOString();
+    order.waitingPayout = true;
+    order.waitingPayoutAt = nowIso;
+    order.updatedAt = nowIso;
+    appendOrderHistory(order, {
+      actor,
+      channel,
+      event: 'owner_waiting_payout',
+      fromState: 'under_review',
+      toState: 'under_review',
+      note: 'Владелец передал чек в обменник и ожидает выплату (файлы остаются закрытыми)',
+    });
+    updatedOrder = order;
+    return store;
+  });
+
+  if (errRes) return { ok: false, ...errRes };
+  return { ok: true, order: updatedOrder };
+}
+
+/**
+ * Optional financial accounting ("Указать выплату"): records net payout received after exchanger deductions
+ * separately from order gross amount (never overwrites totalCents or treats net < gross as underpayment).
+ */
+export async function recordOrderNetPayout({
+  orderId,
+  netPayoutCents,
+  netPayoutCurrency = 'USD',
+  note = '',
+  actor = 'owner',
+  channel = 'owner_admin',
+}) {
+  const cleanNet = Math.round(Number(netPayoutCents));
+  if (!Number.isInteger(cleanNet) || cleanNet <= 0) {
+    return { ok: false, status: 400, error: 'Укажите фактически полученную сумму выплаты больше 0.' };
+  }
+  const cleanCur = String(netPayoutCurrency || 'USD').trim().toUpperCase().slice(0, 6) || 'USD';
+
+  let updatedOrder = null;
+  let errRes = null;
+
+  await mutateStore((store) => {
+    const order = store.orders.find((o) => o.id === orderId);
+    if (!order) {
+      errRes = { status: 404, error: 'Заказ не найден.' };
+      return store;
+    }
+    if (order.paymentState !== 'paid' || order.isTestOrder) {
+      errRes = { status: 409, error: 'Указать фактическую выплату можно только для подтверждённого боевого заказа.' };
+      return store;
+    }
+    const nowIso = new Date().toISOString();
+    if (!order.verification) {
+      order.verification = { grossCents: order.totalCents, currency: order.currency || 'USD' };
+    }
+    order.verification.netPayoutCents = cleanNet;
+    order.verification.netPayoutCurrency = cleanCur;
+    order.verification.netPayoutRecordedAt = nowIso;
+    order.verification.netPayoutNote = clampText(note, 300);
+    order.updatedAt = nowIso;
+
+    appendOrderHistory(order, {
+      actor,
+      channel,
+      event: 'owner_recorded_net_payout',
+      fromState: 'paid',
+      toState: 'paid',
+      note: `Записана фактическая выплата: ${formatMoneyCents(cleanNet, cleanCur)} (сумма заказа до комиссии: ${formatMoneyCents(order.verification.grossCents || order.totalCents, order.currency)}). ${clampText(note, 160)}`.trim(),
+    });
+    updatedOrder = order;
+    return store;
+  });
+
+  if (errRes) return { ok: false, ...errRes };
+  return { ok: true, order: updatedOrder };
+}
+
+/**
+ * Explicit owner remediation for legacy paid orders that recorded an internal store code (e.g. paypal:MR-1045)
+ * instead of a real external ID or manual_exchange_payout decision.
+ * NEVER creates a second sale or duplicate revenue metric!
+ */
+export async function remediateLegacyOrderVerification({
+  orderId,
+  mode, // 'fix_manual_payout' | 'fix_external_id' | 'mark_test_no_payout'
+  verifiedPaymentId = '',
+  source = '',
+  ownerNotes = '',
+  actor = 'owner_admin',
+  channel = 'owner_admin',
+}) {
+  if (!['fix_manual_payout', 'fix_external_id', 'mark_test_no_payout'].includes(mode)) {
+    return { ok: false, status: 400, error: 'Недопустимый режим исправления сверки.' };
+  }
+
+  let updatedOrder = null;
+  let errRes = null;
+
+  await mutateStore((store) => {
+    const order = store.orders.find((o) => o.id === orderId);
+    if (!order) {
+      errRes = { status: 404, error: 'Заказ не найден.' };
+      return store;
+    }
+    const nowIso = new Date().toISOString();
+    const prevVer = order.verification ? JSON.parse(JSON.stringify(order.verification)) : null;
+
+    if (mode === 'mark_test_no_payout') {
+      const prevState = order.paymentState;
+      order.isTestOrder = true;
+      order.paymentState = 'cancelled';
+      order.status = 'cancelled';
+      order.deliveryState = 'not_started';
+      order.testMarkedAt = nowIso;
+      order.testMarkedBy = String(actor);
+      order.testNote = clampText(ownerNotes, 300) || 'Тестовый заказ без реального поступления (исключён из выручки, без выдачи)';
+      order.version = (Number(order.version) || 1) + 1;
+      order.updatedAt = nowIso;
+
+      // Remove synthetic/test record from verifiedPayments
+      store.verifiedPayments = (store.verifiedPayments || []).filter((p) => p.orderId !== order.id);
+
+      // Pause/cancel any unfinished delivery job so it can never fire
+      const job = (store.deliveryJobs || []).find((j) => j.orderId === order.id);
+      if (job && job.status !== 'delivered') {
+        job.status = 'cancelled';
+        job.lastError = 'Тестовая запись без выплаты — выдача отменена';
+        job.updatedAt = nowIso;
+      }
+
+      appendOrderHistory(order, {
+        actor,
+        channel,
+        event: 'order_marked_test_no_payout',
+        fromState: prevState,
+        toState: 'cancelled',
+        note: order.testNote,
+      });
+      updatedOrder = order;
+      return store;
+    }
+
+    if (order.paymentState !== 'paid') {
+      errRes = { status: 409, error: 'Исправление сверки применимо только к заказу в статусе «Оплачен».' };
+      return store;
+    }
+
+    const normSource = normalizePaymentSource(source || order.verification?.source || order.paymentMethod || 'paypal');
+
+    if (mode === 'fix_external_id') {
+      const normId = normalizePaymentId(verifiedPaymentId);
+      if (!normId || normId.length < 3 || isInternalOrderCodeRef(normId, order.orderCode)) {
+        errRes = {
+          status: 400,
+          code: 'INTERNAL_ORDER_CODE_NOT_ALLOWED',
+          error: 'Укажите реальный внешний ID операции (внутренний номер заказа MIRAY недопустим).',
+        };
+        return store;
+      }
+      const dup = (store.verifiedPayments || []).find(
+        (p) => normalizePaymentSource(p.source) === normSource && normalizePaymentId(p.paymentId) === normId && p.orderId !== order.id
+      );
+      if (dup) {
+        errRes = { status: 409, code: 'DUPLICATE_PAYMENT_ID', error: `Внешний ID ${normSource}:${normId} уже привязан к заказу ${dup.orderCode}.` };
+        return store;
+      }
+      store.verifiedPayments = (store.verifiedPayments || []).filter((p) => p.orderId !== order.id);
+      store.verifiedPayments.push({
+        id: crypto.randomUUID(),
+        source: normSource,
+        paymentId: normId,
+        orderId: order.id,
+        orderCode: order.orderCode,
+        grossCents: order.verification?.grossCents || order.totalCents,
+        currency: order.verification?.currency || order.currency || 'USD',
+        confirmedAt: order.verification?.confirmedAt || nowIso,
+        confirmedBy: String(actor),
+        channel,
+        note: clampText(ownerNotes, 300) || 'Исправлена сверка владельцем',
+      });
+      order.verification = {
+        ...(order.verification || {}),
+        decisionId: order.verification?.decisionId || crypto.randomUUID(),
+        verificationMode: 'external_payment_id',
+        source: normSource,
+        verifiedPaymentId: normId,
+        remediatedAt: nowIso,
+        remediatedBy: String(actor),
+        previousVerification: prevVer,
+        ownerNotes: clampText(ownerNotes, 400) || order.verification?.ownerNotes || '',
+      };
+    } else {
+      // fix_manual_payout: remove fake MR-xxxx entry from verifiedPayments and record audited manual_exchange_payout
+      store.verifiedPayments = (store.verifiedPayments || []).filter((p) => p.orderId !== order.id);
+      order.verification = {
+        ...(order.verification || {}),
+        decisionId: order.verification?.decisionId || crypto.randomUUID(),
+        verificationMode: 'manual_exchange_payout',
+        source: normSource,
+        verifiedPaymentId: null,
+        ownerConfirmedPayout: true,
+        providerVerified: false,
+        receiptVersion: computeOrderReceiptVersion(order),
+        remediatedAt: nowIso,
+        remediatedBy: String(actor),
+        previousVerification: prevVer,
+        ownerNotes: clampText(ownerNotes, 400) || 'Сверка исправлена владельцем: подтверждена реальная выплата обменника',
+      };
+    }
+
+    order.version = (Number(order.version) || 1) + 1;
+    order.updatedAt = nowIso;
+    appendOrderHistory(order, {
+      actor,
+      channel,
+      event: 'verification_remediated',
+      fromState: 'paid',
+      toState: 'paid',
+      note: `Исправлена сверка (${mode}): было ${prevVer?.verifiedPaymentId || '—'}, стало ${order.verification.verifiedPaymentId || 'manual_exchange_payout'}. Новая продажа не создавалась.`,
+    });
+    updatedOrder = order;
+    return store;
+  });
+
+  if (errRes) return { ok: false, ...errRes };
+  return { ok: true, order: updatedOrder };
+}
+
 // ==================== DURABLE DIGITAL DELIVERY WORKER ====================
 
 const JOB_LOCK_MS = 60_000;
@@ -1787,18 +2036,31 @@ const JOB_LOCK_MS = 60_000;
  * - Marks files READY independently of email delivery
  * - Sends ONE delivery email to original order.email
  */
-export async function processDeliveryJob(jobId, { siteUrl = '', workerId = null, stopAfterPdf = false } = {}) {
+export async function processDeliveryJob(jobId, { siteUrl = '', workerId = null, stopAfterPdf = false, skipEmailIfReady = false } = {}) {
   const myWorker = workerId || `worker-${crypto.randomBytes(4).toString('hex')}`;
   let acquiredJob = null;
   let orderSnap = null;
   let storeSnap = null;
+  let blockedReason = null;
 
   // Step 1: Acquire durable lease lock
   await mutateStore((store) => {
     const job = (store.deliveryJobs || []).find((j) => j.id === jobId);
     if (!job) return store;
     const order = store.orders.find((o) => o.id === job.orderId);
-    if (!order || order.paymentState !== 'paid') return store;
+    if (!order || order.paymentState !== 'paid' || order.isTestOrder) return store;
+
+    // Pause new delivery retries on legacy orders verified with an internal MIRAY order code (e.g. paypal:MR-1045)
+    if (hasSuspiciousStoreCodeVerification(order) && job.status !== 'delivered') {
+      blockedReason = {
+        ok: false,
+        blocked: true,
+        status: 409,
+        code: 'VERIFICATION_REMEDIATION_REQUIRED',
+        error: `Выдача по ${order.orderCode} приостановлена: в сверке указан внутренний номер заказа (${order.verification?.verifiedPaymentId}) вместо подтверждения выплаты. Выполните «Исправить сверку» или отметьте заказ как тестовый.`,
+      };
+      return store;
+    }
 
     const now = Date.now();
     const lockExp = job.lockExpiresAt ? new Date(job.lockExpiresAt).getTime() : 0;
@@ -1822,6 +2084,9 @@ export async function processDeliveryJob(jobId, { siteUrl = '', workerId = null,
     return store;
   });
 
+  if (blockedReason) {
+    return blockedReason;
+  }
   if (!acquiredJob) {
     return { ok: false, skipped: true, reason: 'Job not found, locked, or order not paid.' };
   }
@@ -1853,7 +2118,10 @@ export async function processDeliveryJob(jobId, { siteUrl = '', workerId = null,
 
     for (const fileKind of expectedFiles) {
       const candidate = snapshotVersions[fileKind]?.ref ? snapshotVersions[fileKind] : currentSnap[fileKind];
-      if (candidate && (await verifyFileVersionExists(candidate))) {
+      const fileCheck = candidate
+        ? await inspectFileVersion(candidate, { beatId: orderItem.beatId, fresh: true })
+        : { ok: false, status: 'missing_link', reason: 'Файл не привязан' };
+      if (fileCheck.ok) {
         resolvedVersions[fileKind] = candidate;
         readyFiles.push(fileKind);
       } else {
@@ -1863,7 +2131,7 @@ export async function processDeliveryJob(jobId, { siteUrl = '', workerId = null,
 
     if (missingFiles.length > 0) {
       allFilesReady = false;
-      missingSummary.push(`${orderItem.beatTitle} (${orderItem.licenseName}): нет ${missingFiles.join(', ')}`);
+      missingSummary.push(`${orderItem.beatTitle} (${orderItem.licenseName}): нет ${missingFiles.map(fileKindLabelRu).join(', ')}`);
     }
 
     // Reuse already-persisted PDF artifact if present (idempotent across retries & crashes!)
@@ -2009,11 +2277,11 @@ export async function processDeliveryJob(jobId, { siteUrl = '', workerId = null,
     };
   }
 
-  // Test hook: simulate process crash right after persisting PDFs and before sending email
-  if (stopAfterPdf) {
+  // Test hook or confirmWithoutDelivery: stop after persisting PDFs without sending email
+  if (stopAfterPdf || skipEmailIfReady) {
     return {
       ok: true,
-      stoppedAfterPdf: true,
+      stoppedAfterPdf: Boolean(stopAfterPdf),
       packageReady: true,
       emailSent: false,
       job: persistedJob,
@@ -2378,6 +2646,10 @@ export function serializeOrderForBuyer(order, store) {
     paymentMethod: order.paymentMethod,
     paymentState: order.paymentState,
     deliveryState: order.deliveryState,
+    waitingPayout: Boolean(order.waitingPayout),
+    deliveryNeedsAttention: Boolean(
+      isPaid && !isReady && (order.deliveryState === 'failed' || job?.status === 'failed')
+    ),
     paymentLink: linkSnap
       ? {
           method: linkSnap.method,

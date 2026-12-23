@@ -26,11 +26,13 @@ import {
   bulkDeleteBeats,
   clearDemoBeats,
   deleteBeat,
+  fetchAdminCatalogReadiness,
   fetchAdminOverview,
   getAdminToken,
   getUserToken,
   setFeaturedBeatApi,
   updateBeat,
+  type AdminBeatReadinessReport,
 } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -79,6 +81,28 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [selectedBeatIds, setSelectedBeatIds] = useState<string[]>([]);
   const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [beatsFilesFilter, setBeatsFilesFilter] = useState<'all' | 'missing'>('all');
+  const [readinessByBeatId, setReadinessByBeatId] = useState<Record<string, AdminBeatReadinessReport>>({});
+  const [missingFilesCount, setMissingFilesCount] = useState(0);
+  const [loadingReadiness, setLoadingReadiness] = useState(false);
+
+  const loadCatalogReadiness = useCallback(async (fresh = false) => {
+    if (!getAdminToken() && !(user?.isOwner === true && getUserToken())) return;
+    setLoadingReadiness(true);
+    try {
+      const report = await fetchAdminCatalogReadiness('all', fresh);
+      const map: Record<string, AdminBeatReadinessReport> = {};
+      for (const item of report.items || []) {
+        map[item.beatId] = item;
+      }
+      setReadinessByBeatId(map);
+      setMissingFilesCount(report.missingFilesCount || 0);
+    } catch {
+      // ignore transient readiness check error
+    } finally {
+      setLoadingReadiness(false);
+    }
+  }, [user?.isOwner]);
 
   const loadOverview = useCallback(
     async (rangeOverride?: AnalyticsRange) => {
@@ -103,11 +127,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
   useEffect(() => {
     if (token || (user?.isOwner === true && getUserToken())) {
       loadOverview();
+      loadCatalogReadiness(false);
     } else {
       setProfileOwnerVerified(false);
       setOverview(null);
     }
-  }, [token, user?.isOwner, loadOverview]);
+  }, [token, user?.isOwner, loadOverview, loadCatalogReadiness]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -374,7 +399,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
         ) : overview && activeTab === 'beats' ? (
           <div className="space-y-2.5">
             {overview.beats.length > 0 && (
-              <div className="studio-select">
+              <div className="studio-select flex-wrap gap-2">
                 <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
                   <input
                     type="checkbox"
@@ -392,6 +417,42 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
                   </span>
                 </label>
 
+                <div className="flex flex-wrap items-center gap-1.5 ml-auto">
+                  <button
+                    type="button"
+                    aria-pressed={beatsFilesFilter === 'all'}
+                    onClick={() => setBeatsFilesFilter('all')}
+                    className={`rounded-xl border px-2.5 py-1.5 text-xs font-semibold cursor-pointer ${
+                      beatsFilesFilter === 'all'
+                        ? 'border-[var(--gold)]/50 bg-[var(--gold)]/15 text-[var(--gold)]'
+                        : 'border-white/10 bg-white/5 text-zinc-300'
+                    }`}
+                  >
+                    {ru ? `Все (${overview.beats.length})` : `All (${overview.beats.length})`}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="admin-filter-missing-files"
+                    aria-pressed={beatsFilesFilter === 'missing'}
+                    onClick={() => setBeatsFilesFilter('missing')}
+                    className={`rounded-xl border px-2.5 py-1.5 text-xs font-semibold cursor-pointer ${
+                      beatsFilesFilter === 'missing'
+                        ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
+                        : 'border-amber-500/30 bg-amber-500/10 text-amber-200/80 hover:text-amber-100'
+                    }`}
+                  >
+                    {ru ? `Нет файлов (${missingFilesCount})` : `Missing files (${missingFilesCount})`}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={loadingReadiness}
+                    onClick={() => loadCatalogReadiness(true)}
+                    className="rounded-xl border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs text-zinc-300 hover:text-white cursor-pointer disabled:opacity-50"
+                  >
+                    {loadingReadiness ? (ru ? 'Проверка…' : 'Checking…') : ru ? 'Проверить файлы' : 'Re-check files'}
+                  </button>
+                </div>
+
                 {selectedBeatIds.length > 0 && (
                   <button
                     type="button"
@@ -406,8 +467,23 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
               </div>
             )}
 
-            {overview.beats.map((b) => {
+            {overview.beats
+              .filter((b) => {
+                if (beatsFilesFilter !== 'missing') return true;
+                const rep = readinessByBeatId[b.id];
+                return rep ? rep.hasMissingFiles : true;
+              })
+              .map((b) => {
               const isHeroFeatured = featuredBeatId === b.id;
+              const rep = readinessByBeatId[b.id];
+              const fileIssueLabel = (st: string) =>
+                st === 'missing_object'
+                  ? ru ? 'нет объекта' : 'missing object'
+                  : st === 'access_error'
+                  ? ru ? 'ошибка доступа' : 'access error'
+                  : st === 'unsupported_external'
+                  ? ru ? 'внешний URL' : 'unsupported URL'
+                  : ru ? 'нет привязки' : 'unlinked';
               return (
                 <div
                   key={b.id}
@@ -465,6 +541,29 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
                         {b.bpm} BPM • {b.musicalKey} • {b.genre} • {formatDuration(b.duration)} •{' '}
                         {b.plays.toLocaleString()} {ru ? 'просл.' : 'plays'}
                       </p>
+                      {rep && (
+                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                          {(['mp3', 'wav', 'stems', 'midi'] as const).map((k) => {
+                            const f = rep.files[k];
+                            return (
+                              <span
+                                key={k}
+                                title={f.reason || (f.ok ? 'OK' : fileIssueLabel(f.status))}
+                                className={`rounded px-1.5 py-0.5 font-mono-tech text-[10px] font-semibold ${
+                                  f.ok
+                                    ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                                    : f.status === 'access_error'
+                                    ? 'bg-rose-500/15 text-rose-200 border border-rose-500/35'
+                                    : 'bg-amber-500/10 text-amber-200/90 border border-amber-500/25'
+                                }`}
+                              >
+                                {k.toUpperCase()}
+                                {!f.ok ? `: ${fileIssueLabel(f.status)}` : ' ✓'}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   </div>
 

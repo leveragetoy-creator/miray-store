@@ -312,15 +312,15 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
         descEn: 'Payment is being checked with the payment processor. Do not pay again until verification completes.',
       },
       paid: {
-        labelRu: 'Оплата подтверждена',
-        labelEn: 'Payment Confirmed',
+        labelRu: order?.filesReady ? 'Файлы готовы' : 'Оплата подтверждена',
+        labelEn: order?.filesReady ? 'Files Ready' : 'Payment Confirmed',
         cls: 'is-ready',
         descRu: order?.filesReady
           ? 'Оплата подтверждена владельцем. Ваши файлы и персональные PDF-лицензии готовы к скачиванию ниже.'
-          : 'Оплата подтверждена владельцем. Сервер подготавливает ваши файлы и персональные PDF-лицензии...',
+          : 'Оплата подтверждена. Готовим файлы. Повторно платить не нужно.',
         descEn: order?.filesReady
           ? 'Payment confirmed by the owner. Your files and personal PDF licenses are ready below.'
-          : 'Payment confirmed by the owner. Preparing your files and personal PDF licenses...',
+          : 'Payment confirmed. Preparing your files. No need to pay again.',
       },
       conflict: {
         labelRu: 'Требуется ручной разбор',
@@ -444,10 +444,23 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
   const manualPayPal = canOpenPayment && order.paymentMethod === 'paypal' && order.paymentLink?.amountMode === 'manual';
   const canSubmitProof = order.paymentState === 'awaiting_payment' || order.paymentState === 'needs_info';
   const canCancel = ['awaiting_link', 'awaiting_payment', 'needs_info'].includes(order.paymentState);
-  const milestones = isRu ? ['Оплата', 'Проверка', 'Файлы'] : ['Payment', 'Review', 'Files'];
-  const currentMilestone = order.paymentState === 'paid'
-    ? 2
-    : ['under_review', 'on_hold', 'needs_info'].includes(order.paymentState) ? 1 : 0;
+  const inPostPaymentFlow = ['under_review', 'on_hold', 'needs_info', 'paid'].includes(order.paymentState);
+  const milestones = inPostPaymentFlow
+    ? isRu
+      ? ['Чек получен', 'Проверяем оплату', 'Подготавливаем файлы', 'Файлы готовы']
+      : ['Receipt received', 'Verifying payment', 'Preparing files', 'Files ready']
+    : isRu
+    ? ['Оплата', 'Проверка', 'Файлы']
+    : ['Payment', 'Review', 'Files'];
+  const currentMilestone = inPostPaymentFlow
+    ? order.paymentState === 'paid'
+      ? order.filesReady
+        ? 3
+        : 2
+      : order.waitingPayout || order.paymentState === 'on_hold'
+      ? 1
+      : 1
+    : 0;
 
   return (
     <div className="order-page mx-auto max-w-3xl px-4 py-8 sm:py-12 pb-28 space-y-5">

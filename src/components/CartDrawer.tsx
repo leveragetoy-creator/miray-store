@@ -39,6 +39,7 @@ import {
   calculateCartSummary,
   formatMoney,
 } from '../utils/cartDeals';
+import { isTierAvailableForBeat, isTierTemporarilyUnavailable } from '../utils/beatPricing';
 import { localizeLicenseTier } from '../utils/licenseI18n';
 import { ModalPortal } from './ModalPortal';
 
@@ -681,12 +682,28 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                           }
                           className="commerce-field cart-tier-select w-full min-w-0 cursor-pointer"
                         >
-                          {leaseTiers.map((tier) => (
-                            <option key={tier.key} value={tier.key}>
-                              {tier.name}
-                            </option>
-                          ))}
+                          {leaseTiers.map((tier) => {
+                            const tierReady = isTierAvailableForBeat(item.beat, tier.key as LeaseLicenseKey);
+                            const isCurrent = item.licenseKey === tier.key;
+                            return (
+                              <option key={tier.key} value={tier.key} disabled={!tierReady && !isCurrent}>
+                                {tier.name}
+                                {!tierReady ? (lang === 'ru' ? ' (файлы не готовы)' : ' (files unavailable)') : ''}
+                              </option>
+                            );
+                          })}
                         </select>
+                        {!isTierAvailableForBeat(item.beat, item.licenseKey) && (
+                          <p role="alert" className="text-[11px] font-medium text-amber-300">
+                            {isTierTemporarilyUnavailable(item.beat, item.licenseKey)
+                              ? lang === 'ru'
+                                ? 'Временная ошибка проверки файлов. Попробуйте позже или выберите другой тариф.'
+                                : 'Temporary storage check error. Try again later or pick another tier.'
+                              : lang === 'ru'
+                              ? 'Для выбранного тарифа файлы ещё не загружены. Выберите доступный тариф или удалите позицию.'
+                              : 'Master files are not ready for this tier. Select an available tier or remove this item.'}
+                          </p>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -1010,8 +1027,16 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               ? `${t.cart.paySandbox} · ${formatMoney(finalTotal)}`
               : `${t.cart.payOnline} · ${formatMoney(finalTotal)}`;
 
+            const hasUnavailableItem = items.some((it) => !isTierAvailableForBeat(it.beat, it.licenseKey));
             return (
               <div className="commerce-actions shrink-0 px-5 py-3.5 pb-safe space-y-2">
+                {hasUnavailableItem && (
+                  <p role="alert" className="text-xs font-medium text-amber-300">
+                    {lang === 'ru'
+                      ? 'В корзине есть тарифы с неготовыми файлами — выберите доступный тариф или удалите их перед оплатой.'
+                      : 'Some cart items have unavailable master files — switch to an available tier or remove them to continue.'}
+                  </p>
+                )}
                 {providerChanged && (
                   <p role="status" className="text-xs text-[var(--gold)]">
                     {lang === 'ru' ? 'Способ оплаты изменился. Проверьте выбор перед продолжением.'
@@ -1022,7 +1047,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   type="submit"
                   form="cart-checkout-form"
                   data-testid="cart-checkout-submit-btn"
-                  disabled={submitting}
+                  disabled={submitting || hasUnavailableItem}
                   aria-busy={submitting}
                   className="btn-accent inline-flex min-h-12 w-full items-center justify-center gap-2 px-3 py-2 text-xs sm:text-sm font-bold disabled:opacity-50 cursor-pointer text-center"
                 >

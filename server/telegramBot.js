@@ -7,12 +7,19 @@ import {
 } from './exchange.js';
 import {
   assignOrderPaymentLink,
+  computeOrderReceiptVersion,
   confirmOrderPaymentByOwner,
   dispatchDeliveryEmail,
+  findAmbiguousOrdersForPayout,
+  hasSuspiciousStoreCodeVerification,
+  inspectOrderItemsReadiness,
+  markOrderWaitingPayout,
   normalizePaymentSource,
   processDeliveryJob,
+  recordOrderNetPayout,
   transitionOrderByOwner,
 } from './orderEngine.js';
+import { fileKindLabelRu } from './assetReadiness.js';
 import { escapeHtml, safeEqualStrings } from './security.js';
 import { mutateStore, readPrivateObject, readStore, resolveTelegramOrdersConfig } from './storage.js';
 
@@ -65,7 +72,24 @@ async function callTelegramApi(botToken, method, body, timeoutMs = 12000) {
   return data.result;
 }
 
-function stateLabelRu(state) {
+function pluralBeatsRu(count) {
+  const n = Math.abs(Number(count) || 0);
+  const mod100 = n % 100;
+  const mod10 = n % 10;
+  if (mod100 >= 11 && mod100 <= 14) return `${n} битов`;
+  if (mod10 === 1) return `${n} бит`;
+  if (mod10 >= 2 && mod10 <= 4) return `${n} бита`;
+  return `${n} битов`;
+}
+
+function formatMoneyRuComma(cents, currency = 'USD') {
+  const amount = ((Number(cents) || 0) / 100).toFixed(2).replace('.', ',');
+  return `${amount} ${String(currency || 'USD').toUpperCase()}`;
+}
+
+function stateLabelRu(state, order = null) {
+  if (order?.isTestOrder) return 'Тест (без выплаты)';
+  if (state === 'under_review' && order?.waitingPayout) return 'На проверке · Жду выплату';
   const map = {
     awaiting_link: 'Ожидает ссылку',
     awaiting_payment: 'Ожидает оплаты',
@@ -142,11 +166,11 @@ export function formatOrderCardHtml(order, store) {
     .join('\n');
 
   const lines = [
-    `<b>${escapeHtml(order.orderCode)} · ${escapeHtml(stateLabelRu(order.paymentState))}</b>`,
+    `<b>${escapeHtml(order.orderCode)} · ${escapeHtml(stateLabelRu(order.paymentState, order))}</b>`,
     '',
     `<b>Сумма до комиссии:</b> ${escapeHtml(formatMoneyCents(order.totalCents, order.currency))}`,
     `<b>Способ:</b> ${methodLabel}`,
-    `<b>Покупатель (лицензиат):</b> ${escapeHtml(order.artistName)}`,
+    `<b>Лицензиат (договор):</b> ${escapeHtml(order.artistName)}`,
     `<b>Email доставки:</b> <code>${escapeHtml(order.email)}</code>`,
     '',
     '<b>Состав заказа:</b>',
@@ -155,7 +179,7 @@ export function formatOrderCardHtml(order, store) {
 
   if (sub.submittedAt) {
     lines.push('');
-    lines.push('<b>Данные от покупателя:</b>');
+    lines.push('<b>Данные от покупателя (чек):</b>');
     if (sub.payerEmail) lines.push(`• Email отправителя: <code>${escapeHtml(sub.payerEmail)}</code>`);
     if (sub.payerName) lines.push(`• Имя отправителя: ${escapeHtml(sub.payerName)}`);
     if (sub.paidAt) {
@@ -168,16 +192,49 @@ export function formatOrderCardHtml(order, store) {
     lines.push(`• Чеков прикреплено: ${receipts.length}${hasDup ? ' ⚠️ <b>ВНИМАНИЕ: найден дубль чека в другом заказе!</b>' : ''}`);
   }
 
+  if (order.waitingPayout && order.paymentState === 'under_review') {
+    lines.push('', '⏳ <i>Отмечено «Жду выплату» от обменника. Файлы остаются закрытыми до финального подтверждения.</i>');
+  }
+
   if (order.paymentLinkSnapshot?.revoked) {
     lines.push('', '⚠️ <i>Прежняя платёжная ссылка отозвана.</i>');
   }
 
-  if (order.verification) {
-    lines.push(
-      '',
-      `✅ <b>Оплата подтверждена:</b> ${escapeHtml(formatMoneyCents(order.verification.grossCents, order.verification.currency))} (${escapeHtml(order.verification.source)}:${escapeHtml(order.verification.verifiedPaymentId)})`,
-      deliveryLabelRu(order.deliveryState, job)
-    );
+  if (order.isTestOrder) {
+    lines.push('', `🧪 <b>Тестовая запись без выплаты:</b> ${escapeHtml(order.testNote || 'исключена из выручки, выдача отменена')}`);
+  } else if (order.verification) {
+    const ver = order.verification;
+    const isSuspicious = hasSuspiciousStoreCodeVerification(order);
+    if (isSuspicious) {
+      lines.push(
+        '',
+        `⚠️ <b>Требуется исправление сверки:</b> указан код магазина (<code>${escapeHtml(ver.verifiedPaymentId || '')}</code>). Новые попытки выдачи приостановлены до проверки владельцем в админке.`
+      );
+    } else if (ver.verificationMode === 'manual_exchange_payout') {
+      const payoutLine = Number.isInteger(ver.netPayoutCents) && ver.netPayoutCents > 0
+        ? `💵 <b>Фактическая выплата:</b> ${escapeHtml(formatMoneyCents(ver.netPayoutCents, ver.netPayoutCurrency || ver.currency))}`
+        : '💵 <b>Фактическая выплата:</b> не указана (опционально)';
+      lines.push(
+        '',
+        `✅ <b>Выплата подтверждена владельцем</b> · до комиссии ${escapeHtml(formatMoneyCents(ver.grossCents, ver.currency))}`,
+        payoutLine,
+        deliveryLabelRu(order.deliveryState, job)
+      );
+    } else {
+      lines.push(
+        '',
+        `✅ <b>Оплата подтверждена:</b> ${escapeHtml(formatMoneyCents(ver.grossCents, ver.currency))} (${escapeHtml(ver.source)}:${escapeHtml(ver.verifiedPaymentId)})`,
+        deliveryLabelRu(order.deliveryState, job)
+      );
+    }
+    if (job && job.status === 'failed') {
+      const missingLines = (job.items || [])
+        .filter((it) => Array.isArray(it.missingFiles) && it.missingFiles.length > 0)
+        .map((it) => `  • ${escapeHtml(it.beatTitle)} (${escapeHtml(it.licenseKey.toUpperCase())}): нет ${escapeHtml(it.missingFiles.map(fileKindLabelRu).join(', '))}`);
+      if (missingLines.length > 0) {
+        lines.push('', '<b>Недостающие файлы:</b>', ...missingLines);
+      }
+    }
   } else if (order.paymentState === 'conflict' && order.conflictDetails) {
     lines.push('', `🛑 <b>Конфликт:</b> ${escapeHtml(order.conflictDetails.note || 'Требуется ручной разбор')}`);
   } else if (order.paymentState === 'on_hold' && order.holdReason) {
@@ -220,25 +277,28 @@ function buildOrderCardKeyboard(store, order, cfg, siteUrl) {
   }
 
   if (order.paymentState === 'under_review') {
+    // Keep external-ID prompt_confirm action registered for optional/legacy external-ID verification
+    mk('prompt_confirm');
     rows.push([
+      { text: '🖼 Открыть чек', url: `${adminOrderUrl}&view=receipt` },
       { text: '📋 Данные для обменника', callback_data: mk('exchanger_text') },
-      { text: '🖼 Посмотреть чек', url: `${adminOrderUrl}&view=receipt` },
+    ]);
+    const payoutRow = [];
+    if (!order.waitingPayout) {
+      payoutRow.push({ text: '⏳ Жду выплату', callback_data: mk('mark_waiting_payout') });
+    }
+    payoutRow.push({ text: '✅ Выплату получил', callback_data: mk('payout_received_review') });
+    rows.push(payoutRow);
+    rows.push([
+      { text: '❓ Запросить уточнение', callback_data: mk('prompt_info') },
+      { text: '❌ Отклонить', callback_data: mk('prompt_reject') },
     ]);
     const exUrlCheck = validateExchangerBotUrl(store.exchangeSettings?.exchangerBotUrl || '');
+    const footerRow = [{ text: '📂 Открыть заказ', url: adminOrderUrl }];
     if (exUrlCheck.ok && exUrlCheck.normalizedUrl) {
-      rows.push([{ text: '🤖 Открыть ExchangerBotAli', url: exUrlCheck.normalizedUrl }]);
+      footerRow.push({ text: '🤖 ExchangerBotAli', url: exUrlCheck.normalizedUrl });
     }
-    rows.push([
-      { text: '✅ Подтвердить оплату', callback_data: mk('prompt_confirm') },
-    ]);
-    rows.push([
-      { text: '⏸ Холд', callback_data: mk('hold') },
-      { text: '❓ Запросить уточнение', callback_data: mk('prompt_info') },
-    ]);
-    rows.push([
-      { text: '❌ Отклонить', callback_data: mk('prompt_reject') },
-      { text: '📂 Открыть заказ', url: adminOrderUrl },
-    ]);
+    rows.push(footerRow);
     return { inline_keyboard: rows };
   }
 
@@ -252,14 +312,18 @@ function buildOrderCardKeyboard(store, order, cfg, siteUrl) {
     return { inline_keyboard: rows };
   }
 
-  if (order.paymentState === 'paid') {
+  if (order.paymentState === 'paid' && !order.isTestOrder) {
+    const suspicious = hasSuspiciousStoreCodeVerification(order);
     const job = (store.deliveryJobs || []).find((j) => j.orderId === order.id);
-    if (job && (job.status === 'failed' || job.status === 'queued' || (job.status === 'ready' && job.emailStatus === 'failed'))) {
-      rows.push([{ text: '🔁 Повторить выдачу', callback_data: mk('retry_delivery') }]);
-    } else if (job && (job.status === 'ready' || job.status === 'delivered')) {
-      rows.push([{ text: '✉️ Повторно отправить письмо', callback_data: mk('resend_email') }]);
+    if (!suspicious) {
+      if (job && (job.status === 'failed' || job.status === 'queued')) {
+        rows.push([{ text: '🔁 Проверить файлы и повторить выдачу', callback_data: mk('retry_delivery') }]);
+      } else if (job && (job.status === 'ready' || job.status === 'delivered')) {
+        rows.push([{ text: '✉️ Повторно отправить письмо', callback_data: mk('resend_email') }]);
+      }
+      rows.push([{ text: '💵 Указать выплату (учёт)', callback_data: mk('prompt_record_payout') }]);
     }
-    rows.push([{ text: '📂 Открыть заказ', url: adminOrderUrl }]);
+    rows.push([{ text: suspicious ? '🛠 Исправить сверку в админке' : '📂 Открыть заказ', url: adminOrderUrl }]);
     return { inline_keyboard: rows };
   }
 
@@ -571,7 +635,13 @@ export async function handleTelegramWebhookUpdate(update, { siteUrl = '' } = {})
         const copyText = formatExchangerCopyText(order);
         await callTelegramApi(cfg.botToken, 'sendMessage', {
           chat_id: cfg.ownerChatId,
-          text: `<b>Данные для ExchangerBotAli (${escapeHtml(order.orderCode)}):</b>\n\n<pre>${escapeHtml(copyText)}</pre>`,
+          text: [
+            `<b>Данные для ExchangerBotAli (${escapeHtml(order.orderCode)}):</b>`,
+            '',
+            `<pre>${escapeHtml(copyText)}</pre>`,
+            '',
+            '<i>Скопируйте текст и перешлите вместе со скриншотом чека в обменник вручную (автоматической отправки нет).</i>',
+          ].join('\n'),
           parse_mode: 'HTML',
           disable_web_page_preview: true,
         });
@@ -594,12 +664,207 @@ export async function handleTelegramWebhookUpdate(update, { siteUrl = '' } = {})
         return { ok: true, stale: true, refreshed: true };
       }
 
-      if (act.action === 'hold' || act.action === 'resume') {
+      // Optional "Жду выплату" (keeps under_review & files locked)
+      if (act.action === 'mark_waiting_payout') {
+        await answerCb('Отмечено: жду выплату (файлы остаются закрытыми)');
+        const res = await markOrderWaitingPayout({
+          orderId: order.id,
+          expectedVersion: act.orderVersion,
+          actor: `tg:${cfg.ownerId}`,
+          channel: 'owner_telegram',
+        });
+        await markUpdateProcessed(updateId);
+        await refreshCardMessage(cfg, res.order || order, siteUrl, msgId);
+        return { ok: res.ok, action: 'mark_waiting_payout' };
+      }
+
+      // Click #1 of 2-click ExchangerBotAli payout flow: "Выплату получил" (NO text input!)
+      if (act.action === 'payout_received_review') {
+        await answerCb('Открываю финальную сводку...');
+        const receiptVersion = computeOrderReceiptVersion(order);
+        const readiness = await inspectOrderItemsReadiness(order.items || [], currentStore, { fresh: true });
+        const ambiguousOrders = findAmbiguousOrdersForPayout(order, currentStore);
+        const hasDupReceipt = (order.payerSubmission?.receipts || []).some((r) => r.duplicateWarning);
+        const methodName =
+          order.paymentMethod === 'paypal'
+            ? 'PayPal'
+            : order.paymentMethod === 'stripe'
+            ? 'Stripe'
+            : String(order.paymentMethod || 'Manual');
+
+        const summaryLines = [
+          `<b>${escapeHtml(order.orderCode)} · ${escapeHtml(methodName)} · ${escapeHtml(pluralBeatsRu((order.items || []).length))}</b>`,
+          '',
+          `Покупатель должен был перевести <b>${escapeHtml(formatMoneyRuComma(order.totalCents, order.currency))}</b> до комиссии.`,
+          '',
+          'Обменник проверил полную сумму, ты получил выплату именно по этому чеку и ещё не зачёл её в другом заказе?',
+        ];
+
+        if (hasDupReceipt) {
+          summaryLines.push(
+            '',
+            '🚨 <b>ВНИМАНИЕ: этот чек уже встречался в другом заказе!</b> Не засчитывайте один перевод дважды — нажмите «Есть сомнения» и уточните в обменнике.'
+          );
+        }
+        if (ambiguousOrders.length > 0) {
+          const codes = ambiguousOrders.map((o) => escapeHtml(o.orderCode)).join(', ');
+          summaryLines.push(
+            '',
+            `⚠️ <b>Есть заказы с такой же суммой (${codes}).</b> Убедитесь, что выплата пришла именно за ${escapeHtml(order.orderCode)}.`
+          );
+        }
+        if (!readiness.ok) {
+          const missList = readiness.unavailableItems.map(
+            (u) => `• ${escapeHtml(u.beatTitle)} (${escapeHtml(u.licenseName)}): нет ${escapeHtml(u.missingFiles.map(fileKindLabelRu).join(', '))}`
+          );
+          summaryLines.push(
+            '',
+            '⚠️ <b>Комплект файлов не полон — автовыдача будет заблокирована до загрузки файлов:</b>',
+            ...missList
+          );
+        }
+
+        let confirmKey = '';
+        let doubtKey = '';
+        let backKey = '';
+        await mutateStore((s) => {
+          const ord = s.orders.find((o) => o.id === order.id) || order;
+          confirmKey = registerTelegramAction(s, {
+            ownerId: cfg.ownerId,
+            chatId: cfg.ownerChatId,
+            orderId: ord.id,
+            orderVersion: ord.version,
+            action: 'final_confirm_manual_payout',
+            payload: {
+              source: normalizePaymentSource(ord.paymentMethod),
+              receiptVersion,
+              grossCents: ord.totalCents,
+              currency: ord.currency,
+              confirmWithoutDelivery: !readiness.ok,
+            },
+            ttlMs: 30 * 60 * 1000,
+          });
+          doubtKey = registerTelegramAction(s, {
+            ownerId: cfg.ownerId,
+            chatId: cfg.ownerChatId,
+            orderId: ord.id,
+            orderVersion: ord.version,
+            action: 'hold_doubt',
+            ttlMs: 30 * 60 * 1000,
+          });
+          backKey = registerTelegramAction(s, {
+            ownerId: cfg.ownerId,
+            chatId: cfg.ownerChatId,
+            orderId: ord.id,
+            orderVersion: ord.version,
+            action: 'back_to_card',
+            ttlMs: 30 * 60 * 1000,
+          });
+          return s;
+        });
+
+        const confirmBtnText = !readiness.ok ? '✅ Подтвердить оплату без выдачи' : '✅ Подтвердить и выдать';
+        const kb = {
+          inline_keyboard: [
+            ...(hasDupReceipt ? [] : [[{ text: confirmBtnText, callback_data: confirmKey }]]),
+            [
+              { text: '⚠️ Есть сомнения', callback_data: doubtKey },
+              { text: '⬅️ Назад', callback_data: backKey },
+            ],
+          ],
+        };
+
+        if (msgId) {
+          try {
+            await callTelegramApi(cfg.botToken, 'editMessageText', {
+              chat_id: cfg.ownerChatId,
+              message_id: msgId,
+              text: summaryLines.join('\n'),
+              parse_mode: 'HTML',
+              disable_web_page_preview: true,
+              reply_markup: kb,
+            });
+          } catch {
+            await callTelegramApi(cfg.botToken, 'sendMessage', {
+              chat_id: cfg.ownerChatId,
+              text: summaryLines.join('\n'),
+              parse_mode: 'HTML',
+              disable_web_page_preview: true,
+              reply_markup: kb,
+            });
+          }
+        } else {
+          await callTelegramApi(cfg.botToken, 'sendMessage', {
+            chat_id: cfg.ownerChatId,
+            text: summaryLines.join('\n'),
+            parse_mode: 'HTML',
+            disable_web_page_preview: true,
+            reply_markup: kb,
+          });
+        }
+        await markUpdateProcessed(updateId);
+        return {
+          ok: true,
+          action: 'payout_received_review',
+          confirmCallbackData: confirmKey,
+          incompleteAssets: !readiness.ok,
+          hasDupReceipt,
+        };
+      }
+
+      // Click #2 of 2-click ExchangerBotAli payout flow: "Подтвердить и выдать" / "Подтвердить оплату без выдачи"
+      if (act.action === 'final_confirm_manual_payout') {
+        const payload = act.payload || {};
+        await answerCb(
+          payload.confirmWithoutDelivery
+            ? 'Подтверждаю оплату (без выдачи до загрузки файлов)...'
+            : 'Подтверждаю выплату и запускаю выдачу...'
+        );
+        const confirmRes = await confirmOrderPaymentByOwner({
+          orderId: order.id,
+          expectedVersion: act.orderVersion,
+          expectedReceiptVersion: payload.receiptVersion || null,
+          channel: 'owner_telegram',
+          actorId: `tg:${cfg.ownerId}`,
+          source: payload.source || normalizePaymentSource(order.paymentMethod),
+          verificationMode: 'manual_exchange_payout',
+          ownerConfirmedPayout: true,
+          grossCents: payload.grossCents ?? order.totalCents,
+          currency: payload.currency || order.currency,
+          autoRunDelivery: !payload.confirmWithoutDelivery,
+          confirmWithoutDelivery: Boolean(payload.confirmWithoutDelivery),
+          siteUrl,
+        });
+        await markUpdateProcessed(updateId);
+
+        if (!confirmRes.ok) {
+          await callTelegramApi(cfg.botToken, 'sendMessage', {
+            chat_id: cfg.ownerChatId,
+            text: `⚠️ <b>Не удалось подтвердить ${escapeHtml(order.orderCode)}:</b>\n${escapeHtml(confirmRes.error || 'Ошибка')}`,
+            parse_mode: 'HTML',
+            disable_web_page_preview: true,
+          }).catch(() => {});
+          await refreshCardMessage(cfg, confirmRes.order || order, siteUrl, msgId);
+          return { ok: false, error: confirmRes.error, code: confirmRes.code };
+        }
+
+        await refreshCardMessage(cfg, confirmRes.order, siteUrl, msgId);
+        return {
+          ok: true,
+          action: 'final_confirm_manual_payout',
+          deduplicated: Boolean(confirmRes.deduplicated),
+          deliveryResult: confirmRes.deliveryResult || null,
+        };
+      }
+
+      if (act.action === 'hold' || act.action === 'hold_doubt' || act.action === 'resume') {
         // Answer callback IMMEDIATELY before DB mutation & card edit
-        await answerCb(act.action === 'hold' ? 'Ставлю на холд...' : 'Возобновляю проверку...');
+        const isHold = act.action === 'hold' || act.action === 'hold_doubt';
+        await answerCb(isHold ? 'Сверка поставлена на паузу (Холд)' : 'Возобновляю проверку...');
         const res = await transitionOrderByOwner({
           orderId: order.id,
-          action: act.action,
+          action: isHold ? 'hold' : 'resume',
+          reason: act.action === 'hold_doubt' ? 'Есть сомнения — требуется уточнение у обменника или покупателя' : '',
           expectedVersion: act.orderVersion,
           actor: `tg:${cfg.ownerId}`,
           channel: 'owner_telegram',
@@ -610,14 +875,23 @@ export async function handleTelegramWebhookUpdate(update, { siteUrl = '' } = {})
       }
 
       if (act.action === 'retry_delivery') {
-        await answerCb('Запускаю повтор выдачи...');
+        await answerCb('Проверяю файлы и повторяю выдачу...');
         await markUpdateProcessed(updateId);
         const job = (currentStore.deliveryJobs || []).find((j) => j.orderId === order.id);
+        let retryRes = null;
         if (job) {
-          await processDeliveryJob(job.id, { siteUrl });
+          retryRes = await processDeliveryJob(job.id, { siteUrl });
+        }
+        if (retryRes && !retryRes.ok) {
+          await callTelegramApi(cfg.botToken, 'sendMessage', {
+            chat_id: cfg.ownerChatId,
+            text: `⚠️ <b>Выдача по ${escapeHtml(order.orderCode)} не выполнена:</b>\n${escapeHtml(retryRes.error || 'Не хватает файлов')}`,
+            parse_mode: 'HTML',
+            disable_web_page_preview: true,
+          }).catch(() => {});
         }
         await refreshCardMessage(cfg, readStore().orders.find((o) => o.id === order.id) || order, siteUrl, msgId);
-        return { ok: true, action: 'retry_delivery' };
+        return { ok: Boolean(retryRes?.ok), action: 'retry_delivery', blocked: Boolean(retryRes?.blocked), code: retryRes?.code };
       }
 
       if (act.action === 'resend_email') {
@@ -633,7 +907,7 @@ export async function handleTelegramWebhookUpdate(update, { siteUrl = '' } = {})
       }
 
       // Prompts that bind owner's text reply to THIS exact order & prompt message ID
-      if (['prompt_link', 'prompt_confirm', 'prompt_info', 'prompt_reject'].includes(act.action)) {
+      if (['prompt_link', 'prompt_confirm', 'prompt_info', 'prompt_reject', 'prompt_record_payout'].includes(act.action)) {
         const methodHint =
           order.paymentMethod === 'paypal'
             ? 'PayPal (https://www.paypal.com/ncp/payment/...)'
@@ -656,7 +930,13 @@ export async function handleTelegramWebhookUpdate(update, { siteUrl = '' } = {})
               ? `ID со слов покупателя: <code>${escapeHtml(order.payerSubmission.claimedTxId)}</code>`
               : 'Сверьте сумму, время и чек с поступлением.',
             '',
-            'Ответьте на это сообщение <b>проверенным уникальным ID транзакции или операции обменника</b> (номер общего вывода не подходит).',
+            'Ответьте на это сообщение <b>проверенным уникальным ID транзакции или операции обменника</b> (номер заказа MIRAY и номер общего вывода не подходят).',
+          ].join('\n'),
+          prompt_record_payout: [
+            `💵 <b>Указать фактическую выплату для учёта · ${escapeHtml(order.orderCode)}</b>`,
+            `Сумма заказа до комиссии: <b>${escapeHtml(formatMoneyCents(order.totalCents, order.currency))}</b>`,
+            '',
+            'Ответьте суммой и валютой (например: <code>42.40 USD</code> или <code>3800 RUB</code>). Это поле необязательно и нужно только для финансового учёта.',
           ].join('\n'),
           prompt_info: `❓ Ответьте на это сообщение текстом запроса уточнения для покупателя по заказу <b>${escapeHtml(order.orderCode)}</b>:`,
           prompt_reject: `❌ Ответьте на это сообщение причиной отклонения заказа <b>${escapeHtml(order.orderCode)}</b>:`,
@@ -963,6 +1243,38 @@ export async function handleTelegramWebhookUpdate(update, { siteUrl = '' } = {})
         }).catch(() => {});
         if (res.ok) await refreshCardMessage(cfg, res.order, siteUrl, prompt.cardMessageId);
         return { ok: res.ok, mode: 'prompt_info' };
+      }
+
+      if (prompt.mode === 'prompt_record_payout') {
+        const parsed = /^(\d+(?:[.,]\d{1,2})?)\s*([A-Za-z]{3,6})?$/i.exec(text);
+        if (!parsed) {
+          await callTelegramApi(cfg.botToken, 'sendMessage', {
+            chat_id: cfg.ownerChatId,
+            text: '⚠️ Укажите сумму и валюту в формате <code>42.40 USD</code> (или <code>42,40</code>).',
+            parse_mode: 'HTML',
+          });
+          await markUpdateProcessed(updateId);
+          return { ok: false, mode: 'prompt_record_payout', reason: 'invalid_amount' };
+        }
+        const cents = Math.round(Number(parsed[1].replace(',', '.')) * 100);
+        const cur = (parsed[2] || freshOrder.currency || 'USD').toUpperCase();
+        const res = await recordOrderNetPayout({
+          orderId: freshOrder.id,
+          netPayoutCents: cents,
+          netPayoutCurrency: cur,
+          actor: `tg:${cfg.ownerId}`,
+          channel: 'owner_telegram',
+        });
+        await markUpdateProcessed(updateId);
+        await callTelegramApi(cfg.botToken, 'sendMessage', {
+          chat_id: cfg.ownerChatId,
+          text: res.ok
+            ? `💵 Записана фактическая выплата <b>${escapeHtml(formatMoneyCents(cents, cur))}</b> по заказу <b>${escapeHtml(freshOrder.orderCode)}</b>.`
+            : `⚠️ ${escapeHtml(res.error || 'Ошибка')}`,
+          parse_mode: 'HTML',
+        }).catch(() => {});
+        if (res.ok) await refreshCardMessage(cfg, res.order, siteUrl, prompt.cardMessageId);
+        return { ok: res.ok, mode: 'prompt_record_payout' };
       }
 
       if (prompt.mode === 'prompt_reject') {

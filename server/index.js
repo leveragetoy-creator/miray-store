@@ -38,6 +38,7 @@ import {
   sanitizeUser,
 } from './storage.js';
 import { sanitizePublicExchangeMethods } from './exchange.js';
+import { inspectBeatCatalogReadiness, inspectBeatsReadinessBatched } from './assetReadiness.js';
 import { createExchangeRouter } from './exchangeRoutes.js';
 import { setGrowthAdapters } from './growthEngine.js';
 import {
@@ -1606,12 +1607,13 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
-app.get('/api/store', (req, res) => {
+app.get('/api/store', async (req, res) => {
   const store = readStore();
-  const publicBeats = store.beats
+  const visible = store.beats
     .filter((b) => b.status !== 'draft' && b.status !== 'archived')
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-    .map(sanitizePublicBeat);
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  const readinessList = await inspectBeatsReadinessBatched(visible, { fresh: false });
+  const publicBeats = visible.map((b, i) => sanitizePublicBeat(b, readinessList[i]));
   const publicPacks = (store.packs || []).filter((p) => p.published);
 
   res.json({
@@ -1627,7 +1629,7 @@ app.get('/api/store', (req, res) => {
 });
 
 // Server-side paginated & filtered beat catalog (scales cleanly to 1,000+ beats)
-app.get('/api/beats', (req, res) => {
+app.get('/api/beats', async (req, res) => {
   const store = readStore();
   const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 20));
   const offset = Math.max(0, Number(req.query.offset) || 0);
@@ -1650,18 +1652,25 @@ app.get('/api/beats', (req, res) => {
     favoriteIds,
   });
 
-  const formatItem = (b) => {
-    const pub = sanitizePublicBeat(b);
+  const sliceRaw = exactItems.slice(offset, offset + limit);
+  const simRaw = offset === 0 ? similarItems : [];
+  const [sliceReadiness, simReadiness] = await Promise.all([
+    inspectBeatsReadinessBatched(sliceRaw, { fresh: false }),
+    inspectBeatsReadinessBatched(simRaw, { fresh: false }),
+  ]);
+
+  const formatItem = (b, readiness) => {
+    const pub = sanitizePublicBeat(b, readiness);
     if (compact) {
       return { ...pub, waveform: [] };
     }
     return pub;
   };
 
-  const pageSlice = exactItems.slice(offset, offset + limit).map(formatItem);
+  const pageSlice = sliceRaw.map((b, i) => formatItem(b, sliceReadiness[i]));
   return res.json({
     items: pageSlice,
-    similarItems: offset === 0 ? similarItems.map(formatItem) : [],
+    similarItems: simRaw.map((b, i) => formatItem(b, simReadiness[i])),
     total: exactItems.length,
     offset,
     limit,
@@ -1676,15 +1685,16 @@ app.get('/api/packs', (_req, res) => {
   return res.json({ packs });
 });
 
-app.get('/api/packs/:slugOrId', (req, res) => {
+app.get('/api/packs/:slugOrId', async (req, res) => {
   const store = readStore();
   const key = decodeURIComponent(req.params.slugOrId || '');
   const pack = (store.packs || []).find((p) => (p.slug === key || p.id === key) && p.published);
   if (!pack) return res.status(404).json({ error: 'Beat pack not found.' });
-  const beats = (pack.beatIds || [])
+  const rawBeats = (pack.beatIds || [])
     .map((id) => store.beats.find((b) => b.id === id && b.status === 'active'))
-    .filter(Boolean)
-    .map(sanitizePublicBeat);
+    .filter(Boolean);
+  const rList = await inspectBeatsReadinessBatched(rawBeats, { fresh: false });
+  const beats = rawBeats.map((b, i) => sanitizePublicBeat(b, rList[i]));
   return res.json({ pack, beats });
 });
 
@@ -1707,7 +1717,7 @@ app.get('/api/beats/:slugOrId/cover.svg', (req, res) => {
   return res.send(svg);
 });
 
-app.get('/api/beats/:slugOrId', (req, res) => {
+app.get('/api/beats/:slugOrId', async (req, res) => {
   const { slugOrId } = req.params;
   const store = readStore();
   const beat = store.beats.find(
@@ -1716,9 +1726,14 @@ app.get('/api/beats/:slugOrId', (req, res) => {
   if (!beat) {
     return res.status(404).json({ error: 'Beat not found.' });
   }
-  const similar = findSimilarBeats(beat, store.beats, 4).map(sanitizePublicBeat);
+  const simRaw = findSimilarBeats(beat, store.beats, 4);
+  const [beatReadiness, simReadiness] = await Promise.all([
+    inspectBeatCatalogReadiness(beat, { fresh: false }),
+    inspectBeatsReadinessBatched(simRaw, { fresh: false }),
+  ]);
+  const similar = simRaw.map((b, i) => sanitizePublicBeat(b, simReadiness[i]));
   return res.json({
-    beat: sanitizePublicBeat(beat),
+    beat: sanitizePublicBeat(beat, beatReadiness),
     similarBeats: similar,
   });
 });

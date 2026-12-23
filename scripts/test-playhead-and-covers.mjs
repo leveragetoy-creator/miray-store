@@ -188,7 +188,18 @@ console.log(
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'miray-ph-test-'));
 const dataDir = path.join(tmpRoot, 'data');
 fs.mkdirSync(dataDir, { recursive: true });
+const privMastersDir = path.join(tmpRoot, 'private', 'masters');
+fs.mkdirSync(privMastersDir, { recursive: true });
+fs.writeFileSync(path.join(privMastersDir, 'demo.mp3'), Buffer.from('ID3DEMO_MP3'));
+fs.writeFileSync(path.join(privMastersDir, 'demo.wav'), Buffer.from('RIFF\x24\x00\x00\x00WAVEfmt '));
+fs.writeFileSync(path.join(privMastersDir, 'demo.zip'), Buffer.from('PK\x05\x06' + '\x00'.repeat(18)));
+fs.writeFileSync(path.join(privMastersDir, 'demo.mid'), Buffer.from('MThd\x00\x00\x00\x06\x00\x01\x00\x01\x01\xe0'));
 const serverStore = structuredClone(snap);
+for (const b of serverStore.beats || []) {
+  if (!b.privateMasters) {
+    b.privateMasters = { mp3: 'masters/demo.mp3', wav: 'masters/demo.wav', stems: 'masters/demo.zip', midi: 'masters/demo.mid' };
+  }
+}
 serverStore.settings = {
   ...serverStore.settings,
   adminPassword: 'test-admin-pw-99',

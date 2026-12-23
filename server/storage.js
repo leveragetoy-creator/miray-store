@@ -10,6 +10,7 @@ import {
   downloadPrivateBufferFromSupabase,
   ensureSupabaseBuckets,
   getSupabaseClient,
+  inspectPrivateObjectInSupabase,
   loadRemoteStoreJson,
   saveRemoteStoreJson,
   uploadFileToSupabase,
@@ -66,6 +67,41 @@ export async function savePrivateObject(relKey, buffer, contentType = 'applicati
     await uploadPrivateBufferToSupabase(buffer, `private/${cleanKey}`, contentType, DATA_DIR);
   }
   return cleanKey;
+}
+
+let privateStorageInspectorOverride = null;
+
+export function setPrivateStorageInspector(fn) {
+  privateStorageInspectorOverride = typeof fn === 'function' ? fn : null;
+}
+
+export async function inspectPrivateObject(relKey) {
+  const cleanKey = String(relKey || '').replace(/^\/+/, '').replace(/\\/g, '/');
+  if (!cleanKey || cleanKey.includes('..')) {
+    return { ok: false, status: 'access_error', error: 'Invalid private storage key' };
+  }
+  if (privateStorageInspectorOverride) {
+    return privateStorageInspectorOverride(cleanKey);
+  }
+  const fullPath = path.resolve(PRIVATE_DIR, cleanKey);
+  if (!fullPath.startsWith(path.resolve(PRIVATE_DIR))) {
+    return { ok: false, status: 'access_error', error: 'Path traversal blocked' };
+  }
+  try {
+    const st = fs.statSync(fullPath);
+    if (st.isFile() && st.size > 0) {
+      return { ok: true, status: 'ready', size: st.size };
+    }
+    return { ok: false, status: 'missing_object', error: 'Private file is empty' };
+  } catch (err) {
+    if (err && err.code && err.code !== 'ENOENT') {
+      return { ok: false, status: 'access_error', error: `Disk read error (${err.code})` };
+    }
+  }
+  if (isSupabaseEnabled()) {
+    return inspectPrivateObjectInSupabase(`private/${cleanKey}`, DATA_DIR);
+  }
+  return { ok: false, status: 'missing_object', error: 'Private object not found' };
 }
 
 export async function readPrivateObject(relKey) {
@@ -750,15 +786,23 @@ export function sanitizeUser(user) {
   };
 }
 
-export function sanitizePublicBeat(beat) {
+export function sanitizePublicBeat(beat, readiness = null) {
   if (!beat) return null;
-  const { deliveryLinks: _private, ...pub } = beat;
+  const { deliveryLinks: _privateLinks, privateMasters: _privateMasters, ...pub } = beat;
   // Resolve versioned After Hours presentation cover without mutating or deleting original stored files.
   // Manual uploaded covers always take #1 priority; rolled-back beats preserve their original coverUrl.
   const cover = resolveBeatCoverPresentation(pub);
 
+  const safeAvailability = readiness
+    ? {
+        availableLicenses: readiness.availableLicenses,
+        tierAvailability: readiness.tierAvailability,
+      }
+    : {};
+
   return {
     ...pub,
+    ...safeAvailability,
     coverUrl: cover.coverUrl,
     coverThumbUrl: cover.coverThumbUrl,
     coverBakedTypography: cover.coverBakedTypography,

@@ -26,11 +26,18 @@ import {
 import {
   assignOrderPaymentLink,
   cleanupExpiredExclusiveReserves,
+  computeOrderReceiptVersion,
   confirmOrderPaymentByOwner,
   createExchangeOrder,
   dispatchDeliveryEmail,
+  findAmbiguousOrdersForPayout,
+  hasSuspiciousStoreCodeVerification,
   inspectExclusiveKitReadiness,
+  inspectOrderItemsReadiness,
+  markOrderWaitingPayout,
   processDeliveryJob,
+  recordOrderNetPayout,
+  remediateLegacyOrderVerification,
   requestGuestOrderAccessRecovery,
   revokePaymentLink,
   serializeOrderForBuyer,
@@ -38,6 +45,7 @@ import {
   transitionOrderByOwner,
   verifyOrderGuestAccess,
 } from './orderEngine.js';
+import { inspectBeatsReadinessBatched } from './assetReadiness.js';
 import { clampText } from './security.js';
 import {
   PRIVATE_DIR,
@@ -138,11 +146,9 @@ export function createExchangeRouter({
       type: body.type || 'order',
       idempotencyKey: body.idempotencyKey || '',
       siteUrl: getRequestOrigin(req),
-      requireCompleteAssets: Boolean(body.requireCompleteAssets),
-      validateExclusiveKit:
-        body.type === 'exclusive_offer'
-          ? body.validateExclusiveKit !== false
-          : Boolean(body.validateExclusiveKit),
+      // Server ALWAYS enforces complete asset readiness regardless of client flags
+      requireCompleteAssets: true,
+      validateExclusiveKit: true,
     });
 
     if (!result.ok) {
@@ -150,6 +156,7 @@ export function createExchangeRouter({
         error: result.error,
         code: result.code || undefined,
         missingFiles: result.missingFiles || undefined,
+        unavailableItems: result.unavailableItems || undefined,
         ownerWarning: result.ownerWarning || undefined,
       });
     }
@@ -816,6 +823,9 @@ export function createExchangeRouter({
           exchangerCopyText: formatExchangerCopyText(o),
           deliveryJob: job,
           exclusiveReserve: reserve,
+          receiptVersion: computeOrderReceiptVersion(o),
+          suspiciousVerification: hasSuspiciousStoreCodeVerification(o),
+          ambiguousOrders: findAmbiguousOrdersForPayout(o, store),
         };
       });
 
@@ -889,32 +899,106 @@ export function createExchangeRouter({
   router.post('/admin/exchange/orders/:id/confirm', requireAdmin, async (req, res) => {
     const {
       expectedVersion = null,
+      expectedReceiptVersion = null,
       source = '',
+      verificationMode = '',
+      ownerConfirmedPayout = false,
       verifiedPaymentId = '',
       grossCents = null,
       currency = null,
       ownerNotes = '',
       corrections = null,
+      confirmWithoutDelivery = false,
+      allowDuplicateReceiptOverride = false,
     } = req.body || {};
 
     const result = await confirmOrderPaymentByOwner({
       orderId: req.params.id,
       expectedVersion,
+      expectedReceiptVersion,
       channel: 'owner_admin',
       actorId: 'owner_admin',
       source,
+      verificationMode,
+      ownerConfirmedPayout: Boolean(ownerConfirmedPayout),
       verifiedPaymentId,
       grossCents,
       currency,
       ownerNotes,
       corrections,
-      autoRunDelivery: true,
+      autoRunDelivery: !confirmWithoutDelivery,
+      confirmWithoutDelivery: Boolean(confirmWithoutDelivery),
+      allowDuplicateReceiptOverride: Boolean(allowDuplicateReceiptOverride),
       siteUrl: getRequestOrigin(req),
     });
     if (!result.ok) {
       return res.status(result.status || 400).json(result);
     }
     return res.json(result);
+  });
+
+  router.post('/admin/exchange/orders/:id/waiting-payout', requireAdmin, async (req, res) => {
+    const result = await markOrderWaitingPayout({
+      orderId: req.params.id,
+      expectedVersion: req.body?.expectedVersion ?? null,
+      actor: 'owner_admin',
+      channel: 'owner_admin',
+    });
+    if (!result.ok) return res.status(result.status || 400).json(result);
+    return res.json(result);
+  });
+
+  router.post('/admin/exchange/orders/:id/record-payout', requireAdmin, async (req, res) => {
+    const { netPayoutCents, netPayoutCurrency = 'USD', note = '' } = req.body || {};
+    const result = await recordOrderNetPayout({
+      orderId: req.params.id,
+      netPayoutCents,
+      netPayoutCurrency,
+      note,
+      actor: 'owner_admin',
+      channel: 'owner_admin',
+    });
+    if (!result.ok) return res.status(result.status || 400).json(result);
+    return res.json({ ok: true, order: result.order, finance: computeFinanceOverview(readStore()) });
+  });
+
+  router.post('/admin/exchange/orders/:id/remediate-verification', requireAdmin, async (req, res) => {
+    const { mode, verifiedPaymentId = '', source = '', ownerNotes = '' } = req.body || {};
+    const result = await remediateLegacyOrderVerification({
+      orderId: req.params.id,
+      mode,
+      verifiedPaymentId,
+      source,
+      ownerNotes,
+      actor: 'owner_admin',
+      channel: 'owner_admin',
+    });
+    if (!result.ok) return res.status(result.status || 400).json(result);
+    return res.json({ ok: true, order: result.order, finance: computeFinanceOverview(readStore()) });
+  });
+
+  router.get('/admin/exchange/orders/:id/readiness', requireAdmin, async (req, res) => {
+    const store = readStore();
+    const order = (store.orders || []).find((o) => o.id === req.params.id);
+    if (!order) return res.status(404).json({ error: 'Заказ не найден.' });
+    const readiness = await inspectOrderItemsReadiness(order.items || [], store, { fresh: true });
+    return res.json(readiness);
+  });
+
+  router.get('/admin/exchange/catalog-readiness', requireAdmin, async (req, res) => {
+    const store = readStore();
+    const filter = String(req.query.filter || 'all');
+    const fresh = req.query.fresh === '1' || req.query.fresh === 'true';
+    const allBeats = store.beats || [];
+    const reports = await inspectBeatsReadinessBatched(allBeats, { fresh });
+    const missingCount = reports.filter((r) => r.hasMissingFiles).length;
+    const filtered = filter === 'missing' ? reports.filter((r) => r.hasMissingFiles) : reports;
+    return res.json({
+      totalBeats: allBeats.length,
+      readyFullCount: reports.length - missingCount,
+      missingFilesCount: missingCount,
+      items: filtered,
+    });
   });
 
   router.post('/admin/exchange/orders/:id/retry-delivery', requireAdmin, async (req, res) => {
@@ -926,6 +1010,9 @@ export function createExchangeRouter({
     const result = await processDeliveryJob(job.id, {
       siteUrl: getRequestOrigin(req),
     });
+    if (result?.blocked) {
+      return res.status(result.status || 409).json(result);
+    }
     return res.json(result);
   });
 

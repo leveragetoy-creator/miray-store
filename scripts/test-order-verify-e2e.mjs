@@ -423,7 +423,12 @@ try {
       ]),
       'application/zip'
     );
-    privateMap[b.id] = { mp3: mp3Key, wav: wavKey, stems: stemsKey };
+    const midiKey = await savePrivateObject(
+      `masters/${b.slug}-midi.mid`,
+      Buffer.from('MThd\x00\x00\x00\x06\x00\x01\x00\x01\x01\xe0'),
+      'audio/midi'
+    );
+    privateMap[b.id] = { mp3: mp3Key, wav: wavKey, stems: stemsKey, midi: midiKey };
   }
 
   // 1. Legacy DB migration test (verifies catalog license normalization WITHOUT touching old issued orders!)
@@ -1115,12 +1120,16 @@ try {
     assert.equal(Number((revAfter - revBefore).toFixed(2)), 29.99, 'Revenue incremented ONCE');
 
     // Missing master file stops delivery without sending fake "ready" email, then recovers on attach + retry
+    const missOrd = await createExchangeOrder({ artistName: 'MissingWav', email: 'miss@example.test', items: [{ beatId: 'beat-looks', licenseKey: 'wav' }], paymentMethod: 'stripe', siteUrl: baseUrl });
+    assert.equal(missOrd.ok, true, `missOrd failed: ${JSON.stringify(missOrd)}`);
+    // Simulate WAV file missing after checkout & before delivery
     await mutateStore((st) => {
       const b = st.beats.find((x) => x.id === 'beat-looks');
       b.privateMasters.wav = '';
+      const ord = st.orders.find((o) => o.id === missOrd.order.id);
+      if (ord?.items?.[0]?.fileVersions) ord.items[0].fileVersions.wav = null;
       return st;
     });
-    const missOrd = await createExchangeOrder({ artistName: 'MissingWav', email: 'miss@example.test', items: [{ beatId: 'beat-looks', licenseKey: 'wav' }], paymentMethod: 'stripe', siteUrl: baseUrl });
     const emailsBeforeMiss = emailInbox.filter((e) => e.kind === 'delivery').length;
     const missConf = await confirmOrderPaymentByOwner({
       orderId: missOrd.order.id, channel: 'owner_admin', actorId: 'admin', source: 'stripe', verifiedPaymentId: 'MISS-WAV-1', grossCents: 4999, currency: 'USD', siteUrl: baseUrl,

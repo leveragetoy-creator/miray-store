@@ -242,6 +242,49 @@ export async function downloadPrivateBufferFromSupabase(destPath, dataDir) {
   return Buffer.from(arrBuf);
 }
 
+export async function inspectPrivateObjectInSupabase(destPath, dataDir) {
+  const supabase = getSupabaseClient(dataDir);
+  if (!supabase) {
+    return { ok: false, status: 'missing_object', error: 'Supabase not configured' };
+  }
+  const cleanPath = String(destPath || '').replace(/^\/+/, '').replace(/\\/g, '/');
+  if (!cleanPath || cleanPath.includes('..')) {
+    return { ok: false, status: 'access_error', error: 'Invalid private storage path' };
+  }
+  try {
+    await ensureSupabaseBuckets(dataDir);
+    const slashIdx = cleanPath.lastIndexOf('/');
+    const dir = slashIdx >= 0 ? cleanPath.slice(0, slashIdx) : '';
+    const name = slashIdx >= 0 ? cleanPath.slice(slashIdx + 1) : cleanPath;
+    const { data, error } = await supabase.storage.from(DATA_BUCKET).list(dir, {
+      search: name,
+      limit: 20,
+    });
+    if (error) {
+      const msg = String(error.message || '');
+      if (/not found|404/i.test(msg) || error.status === 404 || error.statusCode === '404') {
+        return { ok: false, status: 'missing_object', error: msg };
+      }
+      return { ok: false, status: 'access_error', error: msg || 'Storage access error' };
+    }
+    const exact = (data || []).find((entry) => entry && entry.name === name);
+    if (!exact) {
+      return { ok: false, status: 'missing_object', error: 'Object not found in private storage' };
+    }
+    const size = Number(exact.metadata?.size ?? 1);
+    if (Number.isFinite(size) && size <= 0) {
+      return { ok: false, status: 'missing_object', error: 'Empty private object' };
+    }
+    return { ok: true, status: 'ready', size };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 'access_error',
+      error: err instanceof Error ? err.message : 'Storage connectivity error',
+    };
+  }
+}
+
 export async function deletePrivateFromSupabase(destPath, dataDir) {
   const supabase = getSupabaseClient(dataDir);
   if (!supabase || !destPath) return;

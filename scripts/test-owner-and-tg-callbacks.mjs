@@ -110,6 +110,7 @@ try {
   fs.writeFileSync(path.join(COVERS_DIR, 'c.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/>');
   fs.writeFileSync(path.join(AUDIO_DIR, 'p.mp3'), Buffer.from('ID3\x03\x00\x00\x00\x00\x00\x00PREVIEW'));
   await savePrivateObject('masters/b1.mp3', Buffer.from('ID3\x03\x00\x00\x00\x00\x00\x00CLEAN_B1'), 'audio/mpeg');
+  await savePrivateObject('masters/b1.wav', Buffer.from('RIFF\x24\x00\x00\x00WAVEfmt '), 'audio/wav');
 
   const seeded = applyExchangePaymentsMigration(createDefaultStore());
   seeded.beats = [
@@ -134,7 +135,7 @@ try {
       freeDownload: false,
       status: 'active',
       plays: 0,
-      privateMasters: { mp3: 'masters/b1.mp3' },
+      privateMasters: { mp3: 'masters/b1.mp3', wav: 'masters/b1.wav' },
       assetVersion: 'v1',
       createdAt: new Date().toISOString(),
     },

@@ -306,7 +306,14 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (!fresh) return entry;
         const nextThumb = fresh.coverThumbUrl || fresh.coverUrl;
         const prevThumb = entry.beat.coverThumbUrl || entry.beat.coverUrl;
+        const availChanged =
+          JSON.stringify(entry.beat.availableLicenses || null) !==
+            JSON.stringify(fresh.availableLicenses || null) ||
+          JSON.stringify(entry.beat.tierAvailability || null) !==
+            JSON.stringify(fresh.tierAvailability || null) ||
+          entry.beat.status !== fresh.status;
         if (
+          !availChanged &&
           entry.beat.coverUrl === fresh.coverUrl &&
           prevThumb === nextThumb &&
           entry.beat.coverBakedTypography === fresh.coverBakedTypography &&
@@ -317,11 +324,14 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return entry;
         }
         changed = true;
-        // Update ONLY visual cover metadata — NEVER alter licenseKey or stored prices!
+        // Sync cover metadata & server-verified tier availability — NEVER alter licenseKey or stored prices!
         return {
           ...entry,
           beat: {
             ...entry.beat,
+            status: fresh.status,
+            availableLicenses: fresh.availableLicenses,
+            tierAvailability: fresh.tierAvailability,
             coverUrl: fresh.coverUrl,
             displayCoverUrl: fresh.displayCoverUrl,
             coverThumbUrl: fresh.coverThumbUrl,

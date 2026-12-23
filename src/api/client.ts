@@ -1003,18 +1003,111 @@ export async function confirmAdminOrderPayment(
   orderId: string,
   payload: {
     expectedVersion?: number | null;
+    expectedReceiptVersion?: string | null;
     source: string;
-    verifiedPaymentId: string;
+    verificationMode?: 'manual_exchange_payout' | 'external_payment_id';
+    ownerConfirmedPayout?: boolean;
+    verifiedPaymentId?: string;
     grossCents?: number | null;
     currency?: string | null;
     ownerNotes?: string;
     corrections?: Record<string, string> | null;
+    confirmWithoutDelivery?: boolean;
+    allowDuplicateReceiptOverride?: boolean;
   }
 ): Promise<{ ok: boolean; order: Record<string, any>; deduplicated?: boolean; deliveryResult?: any }> {
   const res = await fetch(`/api/admin/exchange/orders/${encodeURIComponent(orderId)}/confirm`, {
     method: 'POST',
     headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function markAdminOrderWaitingPayout(
+  orderId: string,
+  expectedVersion?: number | null
+): Promise<{ ok: boolean; order: Record<string, any> }> {
+  const res = await fetch(`/api/admin/exchange/orders/${encodeURIComponent(orderId)}/waiting-payout`, {
+    method: 'POST',
+    headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ expectedVersion }),
+  });
+  return handleJson(res);
+}
+
+export async function recordAdminOrderNetPayout(
+  orderId: string,
+  payload: { netPayoutCents: number; netPayoutCurrency?: string; note?: string }
+): Promise<{ ok: boolean; order: Record<string, any>; finance: FinanceOverview }> {
+  const res = await fetch(`/api/admin/exchange/orders/${encodeURIComponent(orderId)}/record-payout`, {
+    method: 'POST',
+    headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function remediateAdminOrderVerification(
+  orderId: string,
+  payload: {
+    mode: 'fix_manual_payout' | 'fix_external_id' | 'mark_test_no_payout';
+    verifiedPaymentId?: string;
+    source?: string;
+    ownerNotes?: string;
+  }
+): Promise<{ ok: boolean; order: Record<string, any>; finance: FinanceOverview }> {
+  const res = await fetch(`/api/admin/exchange/orders/${encodeURIComponent(orderId)}/remediate-verification`, {
+    method: 'POST',
+    headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
+export async function fetchAdminOrderReadiness(orderId: string): Promise<{
+  ok: boolean;
+  hasTemporaryError: boolean;
+  unavailableItems: Array<{
+    beatId: string;
+    beatTitle: string;
+    licenseKey: string;
+    licenseName: string;
+    missingFiles: string[];
+    temporaryError: boolean;
+  }>;
+  summaryRu: string;
+  summaryEn: string;
+}> {
+  const res = await fetch(`/api/admin/exchange/orders/${encodeURIComponent(orderId)}/readiness`, {
+    headers: adminAuthHeaders(),
+  });
+  return handleJson(res);
+}
+
+export interface AdminBeatReadinessReport {
+  beatId: string;
+  beatTitle: string;
+  slug: string;
+  status: string;
+  files: Record<'mp3' | 'wav' | 'stems' | 'midi', { ok: boolean; status: string; reason: string }>;
+  availableLicenses: LicenseKey[];
+  hasMissingFiles: boolean;
+}
+
+export async function fetchAdminCatalogReadiness(
+  filter: 'all' | 'missing' = 'all',
+  fresh = false
+): Promise<{
+  totalBeats: number;
+  readyFullCount: number;
+  missingFilesCount: number;
+  items: AdminBeatReadinessReport[];
+}> {
+  const qs = new URLSearchParams({ filter });
+  if (fresh) qs.set('fresh', '1');
+  const res = await fetch(`/api/admin/exchange/catalog-readiness?${qs.toString()}`, {
+    headers: adminAuthHeaders(),
   });
   return handleJson(res);
 }

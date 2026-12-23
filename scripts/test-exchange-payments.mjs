@@ -137,6 +137,7 @@ async function seedTestStore() {
   await savePrivateObject('masters/beat-1-mp3-v1.mp3', Buffer.from('CLEAN-MP3-BEAT-1-V1'), 'audio/mpeg');
   await savePrivateObject('masters/beat-1-wav-v1.wav', Buffer.from('CLEAN-WAV-BEAT-1-V1'), 'audio/wav');
   await savePrivateObject('masters/beat-1-stems-v1.zip', Buffer.from('CLEAN-STEMS-BEAT-1-V1'), 'application/zip');
+  await savePrivateObject('masters/beat-1-midi-v1.mid', Buffer.from('MThd\x00\x00\x00\x06\x00\x01\x00\x01\x01\xe0'), 'audio/midi');
   await savePrivateObject('masters/beat-2-mp3-v1.mp3', Buffer.from('CLEAN-MP3-BEAT-2-V1'), 'audio/mpeg');
   await savePrivateObject('masters/beat-2-wav-v1.wav', Buffer.from('CLEAN-WAV-BEAT-2-V1'), 'audio/wav');
   await savePrivateObject('masters/beat-3-mp3-v1.mp3', Buffer.from('CLEAN-MP3-BEAT-3-V1'), 'audio/mpeg');
@@ -164,6 +165,7 @@ async function seedTestStore() {
           mp3: 'masters/beat-1-mp3-v1.mp3',
           wav: 'masters/beat-1-wav-v1.wav',
           stems: 'masters/beat-1-stems-v1.zip',
+          midi: 'masters/beat-1-midi-v1.mid',
         },
         assetVersion: 'v1',
         previewVersion: 'beat-1-preview-v1',
@@ -636,12 +638,37 @@ await test('Crash after PDF reuses artifact (no 2nd PDF), email outage keeps fil
   assert.equal(crashJob.items[0].pdfCount, 1, 'Never generates a second license PDF');
   assert.equal(crashJob.emailStatus, 'sent');
 
-  // 5B: Missing WAV material -> keeps payment paid, does NOT substitute public preview, recovers after owner attaches WAV!
+  // 5B: Missing WAV material -> blocked before checkout by strict readiness gate; if removed AFTER checkout, keeps payment paid, does NOT substitute public preview, recovers after owner re-attaches WAV!
+  const blockedMissing = await createExchangeOrder({
+    artistName: 'Missing Wav Blocked',
+    email: 'missing@example.invalid',
+    items: [{ beatId: 'beat-3', licenseKey: 'wav' }],
+    paymentMethod: 'stripe',
+  });
+  assert.equal(blockedMissing.ok, false, 'Strict asset readiness blocks WAV checkout when WAV is missing');
+  assert.equal(blockedMissing.code, 'ASSETS_INCOMPLETE');
+
+  // Attach WAV temporarily so order can be placed, then simulate post-checkout file loss
+  await savePrivateObject('masters/beat-3-wav-v1.wav', Buffer.from('CLEAN-WAV-BEAT-3-V1'), 'audio/wav');
+  await mutateStore((s) => {
+    const b3 = s.beats.find((b) => b.id === 'beat-3');
+    b3.privateMasters.wav = 'masters/beat-3-wav-v1.wav';
+    return s;
+  });
   const ordMissing = await createExchangeOrder({
     artistName: 'Missing Wav Buyer',
     email: 'missing@example.invalid',
     items: [{ beatId: 'beat-3', licenseKey: 'wav' }],
     paymentMethod: 'stripe',
+  });
+  assert.equal(ordMissing.ok, true);
+  // Simulate WAV link & object vanishing after buyer paid
+  await mutateStore((s) => {
+    const b3 = s.beats.find((b) => b.id === 'beat-3');
+    b3.privateMasters.wav = '';
+    const ord = s.orders.find((o) => o.id === ordMissing.order.id);
+    if (ord?.items?.[0]?.fileVersions) ord.items[0].fileVersions.wav = null;
+    return s;
   });
   await submitBuyerPaymentProof({ orderId: ordMissing.order.id, sanitizedReceipts: [validateAndSanitizeReceiptImage(createSamplePngWithTextChunk('miss'))] });
   const confMiss = await confirmOrderPaymentByOwner({
@@ -657,8 +684,7 @@ await test('Crash after PDF reuses artifact (no 2nd PDF), email outage keeps fil
   assert.match(confMiss.deliveryResult.error, /wav/i);
   assert.equal(serializeOrderForBuyer(confMiss.order, readStore()).filesReady, false);
 
-  // Owner uploads missing WAV master and clicks "Повторить выдачу"
-  await savePrivateObject('masters/beat-3-wav-v1.wav', Buffer.from('CLEAN-WAV-BEAT-3-V1'), 'audio/wav');
+  // Owner re-attaches missing WAV master and clicks "Проверить файлы и повторить выдачу"
   await mutateStore((s) => {
     const b3 = s.beats.find((b) => b.id === 'beat-3');
     b3.privateMasters.wav = 'masters/beat-3-wav-v1.wav';

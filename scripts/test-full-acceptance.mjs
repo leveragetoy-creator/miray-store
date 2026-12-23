@@ -104,6 +104,7 @@ for (let i = 1; i <= 5; i++) {
   await savePrivateObject(`masters/acc-b${i}-mp3.mp3`, Buffer.from(`MP3-${i}`), 'audio/mpeg');
   await savePrivateObject(`masters/acc-b${i}-wav.wav`, Buffer.from(`WAV-${i}`), 'audio/wav');
   await savePrivateObject(`masters/acc-b${i}-stems.zip`, Buffer.from(`STEMS-${i}`), 'application/zip');
+  await savePrivateObject(`masters/acc-b${i}-midi.mid`, Buffer.from('MThd\x00\x00\x00\x06\x00\x01\x00\x01\x01\xe0'), 'audio/midi');
 }
 await mutateStore((s) => {
   s.beats = [1, 2, 3, 4, 5].map((n) => ({
@@ -126,6 +127,7 @@ await mutateStore((s) => {
       mp3: `masters/acc-b${n}-mp3.mp3`,
       wav: `masters/acc-b${n}-wav.wav`,
       stems: `masters/acc-b${n}-stems.zip`,
+      midi: `masters/acc-b${n}-midi.mid`,
     },
     status: 'published',
     plays: 0,
