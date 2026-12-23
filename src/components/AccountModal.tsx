@@ -359,7 +359,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       {list.map((beat) => (
                         <div key={beat.id} className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/35 p-3">
                           <div className="flex items-center gap-3 min-w-0">
-                            <BeatCover beat={beat} variant="thumb" size={44} alt={beat.title} className="h-11 w-11 shrink-0 rounded-xl" />
+                            <span className="mr-ah-box mr-ah-box--44">
+                              <BeatCover beat={beat} variant="thumb" size={44} alt={beat.title} />
+                            </span>
                             <div className="min-w-0">
                               <p className="font-display truncate text-sm font-bold text-white">{beat.title}</p>
                               <p className="font-mono-tech text-[11px] text-zinc-400">

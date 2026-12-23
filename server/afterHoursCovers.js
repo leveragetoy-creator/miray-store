@@ -5,9 +5,9 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export const COVER_ART_VERSION = 'ah1';
+export const COVER_ART_VERSION = 'ah2';
 export const COVER_FALLBACK_URL = `/covers-ah/v1/fallback.webp?v=${COVER_ART_VERSION}`;
-export const MOTIF_COUNT = 24;
+export const MOTIF_COUNT = 60;
 
 // Immutable-ID binding for the 4 flagship After Hours artworks from MIRAY-Playhead-Kit
 export const FLAGSHIP_COVERS_BY_ID = Object.freeze({

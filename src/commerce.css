@@ -243,6 +243,26 @@
   border-top: 1px solid var(--ticket-rule);
   box-shadow: 0 -12px 24px #0003;
 }
+/* Short landscape screens (e.g. 844x390): single clean scroll region with compact header/tabs, no nested scroll trap */
+@media (max-height: 520px) {
+  .commerce-dialog {
+    max-height: 96dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .commerce-heading {
+    padding-block: .6rem;
+  }
+  .commerce-scroll {
+    flex: 0 0 auto;
+    overflow: visible;
+    padding-block: .75rem;
+  }
+  .commerce-actions {
+    max-height: none;
+    overflow: visible;
+  }
+}
 .commerce-dialog :is(button,a):focus-visible, .ticket-preview:focus-visible {
   outline: 2px solid var(--focus-gold);
   outline-offset: -3px;

@@ -165,10 +165,18 @@
 .deck-console { display: grid; gap: clamp(12px, 2.4dvh, 30px); grid-template-columns: minmax(0, 1fr); }
 .deck-console h2 { font: 700 clamp(28px, 3.8vw, 56px)/1.25 var(--font-poster); text-transform: uppercase; }
 .deck-console small { color: var(--gold); font-size: 12px; }
-.deck-art { display: grid; justify-content: center; touch-action: pan-y; user-select: none; }
+.deck-art {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  padding-block: 16px;
+  overflow: hidden;
+  touch-action: pan-y;
+  user-select: none;
+}
 .deck-art .deck-sleeve { --side: min(28vw, 356px, 56dvh); filter: drop-shadow(0 26px 26px #0009); }
-.deck-art .deck-vinyl { left: 58%; }
-.deck-art .deck-sleeve { margin-right: calc(var(--side) * .56); }
+.deck-art .deck-vinyl { left: 56%; }
+.deck-art .deck-sleeve { margin-right: calc(var(--side) * .54); }
 .deck-art .deck-vinyl i::after {
   content: "MIRAY"; color: var(--accent-ink); position: absolute; inset: 18% 0 auto;
   font: 700 clamp(12px, 1.7vw, 20px)/1 var(--font-poster); letter-spacing: .08em; text-align: center;
@@ -200,7 +208,9 @@
   .deck-bar { --deck-size: 38px; }
   .deck-stage { display: flex; flex-direction: column; gap: clamp(14px, 3dvh, 32px); }
   .deck-console { width: min(100%, 460px); gap: clamp(10px, 1.7dvh, 24px); }
-  .deck-art .deck-sleeve { --side: min(52vw, 30dvh, 290px); }
+  .deck-art { padding-block: 12px; }
+  .deck-art .deck-sleeve { --side: min(46vw, 28dvh, 260px); margin-right: calc(var(--side) * .48); }
+  .deck-art .deck-vinyl { left: 50%; }
   .deck-head { padding-block: 0 8px; }
   .deck-console .deck-play { width: 56px; height: 56px; }
 }

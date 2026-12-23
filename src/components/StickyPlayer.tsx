@@ -110,7 +110,9 @@ export function DeckQueue({ onSelect, onClose }: { onSelect?: () => void; onClos
             }}>
             <GripVertical size={15} aria-hidden="true" />
             <button type="button" className="deck-track" onClick={() => { playBeat(beat, queue); onSelect?.(); }}>
-              <BeatCover beat={beat} variant="thumb" size={38} className="w-[38px] h-[38px] shrink-0" alt="" />
+              <span className="mr-ah-box mr-ah-box--38">
+                <BeatCover beat={beat} variant="thumb" size={38} alt="" />
+              </span>
               <span className="deck-info">
                 <strong>{beat.title}</strong>
                 <small>{beat.bpm} BPM · {beat.musicalKey} · {formatDuration(beat.duration)}</small>

@@ -298,16 +298,18 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
           >
             {/* Sticky Header */}
             <div className="commerce-heading">
-              <div className="flex items-center gap-3 min-w-0">
-                <BeatCover
-                  beat={beat}
-                  variant="thumb"
-                  size={48}
-                  alt={beat.title}
-                  className="h-12 w-12 shrink-0 rounded-[var(--radius-control)] border border-[var(--rule)]"
-                />
-                <div className="min-w-0">
-                  <h3 className="font-poster truncate text-2xl">
+              <div className="flex flex-1 items-center gap-3 min-w-0">
+                <span className="mr-ah-box mr-ah-box--48 border border-[var(--rule)]">
+                  <BeatCover
+                    beat={beat}
+                    variant="thumb"
+                    size={48}
+                    eager
+                    alt={beat.title}
+                  />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <h3 className="font-poster truncate text-2xl leading-tight">
                     {beat.title}
                   </h3>
                   <p className="font-mono-tech truncate text-[11px] text-[var(--gold)]">

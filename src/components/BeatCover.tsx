@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import type { Beat } from '../types/store';
 import '../covers.css';
 
-export const COVER_FALLBACK_URL = '/covers-ah/v1/fallback.webp?v=ah1';
+export const COVER_FALLBACK_URL = '/covers-ah/v1/fallback.webp?v=ah2';
 
 export type BeatCoverVariant = 'thumb' | 'card' | 'detail' | 'player';
 
@@ -96,12 +96,14 @@ export const BeatCover: React.FC<BeatCoverProps> = ({
               <span className="mr-ah-dot" />
               {serial}
             </span>
+          </span>
+          <span className="mr-ah-bottom">
+            <span className="mr-ah-title" data-len={lenBucket}>
+              {titleText}
+            </span>
             <svg className="mr-ah-mark" viewBox="0 0 24 24" fill="currentColor">
               <path d="M8.4 2.2c-1.1 0-1.9 1.3-1.8 3.2.1 1.7.7 3.7 1.5 5.1-1.9.8-3.1 2.5-3.1 4.5 0 3.1 3.1 5.6 7 5.6s7-2.5 7-5.6c0-2-1.2-3.7-3.1-4.5.8-1.4 1.4-3.4 1.5-5.1.1-1.9-.7-3.2-1.8-3.2-1.2 0-2.3 1.7-2.9 4.5-.2 1-.4 1.9-.7 2.5-.3-.6-.5-1.5-.7-2.5-.6-2.8-1.7-4.5-2.9-4.5zm1.1 11.4a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5zm5 0a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5z" />
             </svg>
-          </span>
-          <span className="mr-ah-title" data-len={lenBucket}>
-            {titleText}
           </span>
         </span>
       )}
