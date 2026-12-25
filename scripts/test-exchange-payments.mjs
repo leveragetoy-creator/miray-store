@@ -638,14 +638,14 @@ await test('Crash after PDF reuses artifact (no 2nd PDF), email outage keeps fil
   assert.equal(crashJob.items[0].pdfCount, 1, 'Never generates a second license PDF');
   assert.equal(crashJob.emailStatus, 'sent');
 
-  // 5B: Missing WAV material -> blocked before checkout by strict readiness gate; if removed AFTER checkout, keeps payment paid, does NOT substitute public preview, recovers after owner re-attaches WAV!
+  // 5B: Missing Unlimited kit (WAV + Stems) -> blocked before checkout by strict readiness gate; if WAV is removed AFTER auto-WAV checkout, keeps payment paid, does NOT substitute public preview, recovers after owner re-attaches WAV!
   const blockedMissing = await createExchangeOrder({
-    artistName: 'Missing Wav Blocked',
+    artistName: 'Missing Unlimited Blocked',
     email: 'missing@example.invalid',
-    items: [{ beatId: 'beat-3', licenseKey: 'wav' }],
+    items: [{ beatId: 'beat-3', licenseKey: 'unlimited' }],
     paymentMethod: 'stripe',
   });
-  assert.equal(blockedMissing.ok, false, 'Strict asset readiness blocks WAV checkout when WAV is missing');
+  assert.equal(blockedMissing.ok, false, 'Strict asset readiness blocks Unlimited checkout when WAV/stems are missing');
   assert.equal(blockedMissing.code, 'ASSETS_INCOMPLETE');
 
   // Attach WAV temporarily so order can be placed, then simulate post-checkout file loss

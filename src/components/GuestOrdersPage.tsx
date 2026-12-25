@@ -343,7 +343,13 @@ export const GuestOrdersPage: React.FC<GuestOrdersPageProps> = ({ onNavigate }) 
                         {order.filesReady && (
                           <span className="order-stamp is-ready">
                             <CheckCircle2 className="h-3 w-3" />
-                            {isRu ? 'Доступно для скачивания' : 'Ready to Download'}
+                            {order.manualFulfillmentState === 'pending' || order.manualFulfillmentState === 'partial'
+                              ? isRu
+                                ? 'MP3 и PDF доступны'
+                                : 'MP3 & PDF ready'
+                              : isRu
+                              ? 'Доступно для скачивания'
+                              : 'Ready to Download'}
                           </span>
                         )}
                       </div>
@@ -383,54 +389,92 @@ export const GuestOrdersPage: React.FC<GuestOrdersPageProps> = ({ onNavigate }) 
                   </div>
 
                   <div className="space-y-2">
-                    {order.items.map((it) => (
-                      <div
-                        key={it.lineId}
-                        className="order-track flex flex-wrap items-center justify-between gap-2 text-xs"
-                      >
-                        <div>
-                          <p className="font-poster text-xl">{it.beatTitle}</p>
-                          <p className="text-xs text-[var(--low)]">{it.licenseName}</p>
-                        </div>
-
-                        {order.filesReady && it.downloads ? (
-                          <div className="flex flex-wrap gap-1.5">
-                            {it.downloads.mp3 && (
-                              <a
-                                href={it.downloads.mp3}
-                                className="inline-flex items-center gap-1 btn-accent px-2.5 py-1 text-xs font-extrabold text-[var(--fg)]"
+                    {order.items.map((it) => {
+                      const mf = it.manualFulfillment;
+                      const hasManual = Boolean(mf?.required && mf.formats && Object.keys(mf.formats).length > 0);
+                      const fmtKeys = hasManual
+                        ? Object.keys(mf!.formats).filter((k) => mf!.formats[k]?.required !== false)
+                        : [];
+                      const wantsWav = fmtKeys.includes('wav');
+                      const wantsStems = fmtKeys.includes('stems');
+                      let manualBadge = '';
+                      if (hasManual && order.paymentState === 'paid') {
+                        if (mf!.status === 'sent') {
+                          manualBadge = isRu
+                            ? 'Продюсер отметил файлы как отправленные'
+                            : 'Producer marked files as sent';
+                        } else if (wantsWav && wantsStems) {
+                          manualBadge = isRu
+                            ? 'WAV и дорожки ожидают отправки на почту'
+                            : 'WAV & stems awaiting email delivery';
+                        } else if (wantsWav) {
+                          manualBadge = isRu
+                            ? 'WAV ожидает отправки на почту'
+                            : 'WAV awaiting email delivery';
+                        } else {
+                          manualBadge = isRu
+                            ? 'Дорожки ожидают отправки на почту'
+                            : 'Stems awaiting email delivery';
+                        }
+                      }
+                      return (
+                        <div
+                          key={it.lineId}
+                          className="order-track flex flex-wrap items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="space-y-0.5">
+                            <p className="font-poster text-xl">{it.beatTitle}</p>
+                            <p className="text-xs text-[var(--low)]">{it.licenseName}</p>
+                            {manualBadge && (
+                              <p
+                                className={`text-[11px] font-semibold ${
+                                  mf?.status === 'sent' ? 'text-emerald-300' : 'text-[var(--gold)]'
+                                }`}
                               >
-                                <Download className="h-3 w-3" /> MP3
-                              </a>
-                            )}
-                            {it.downloads.wav && (
-                              <a
-                                href={it.downloads.wav}
-                                className="inline-flex items-center gap-1 btn-accent px-2.5 py-1 text-xs font-extrabold text-[var(--fg)]"
-                              >
-                                <Download className="h-3 w-3" /> WAV
-                              </a>
-                            )}
-                            {it.downloads.stems && (
-                              <a
-                                href={it.downloads.stems}
-                                className="inline-flex items-center gap-1 btn-accent px-2.5 py-1 text-xs font-extrabold text-[var(--fg)]"
-                              >
-                                <Download className="h-3 w-3" /> Stems
-                              </a>
-                            )}
-                            {it.downloads.pdf && (
-                              <a
-                                href={it.downloads.pdf}
-                                className="inline-flex items-center gap-1 btn-night-outline px-2.5 py-1 text-xs font-bold text-[var(--fg)]"
-                              >
-                                <FileText className="h-3 w-3 text-[var(--gold)]" /> PDF
-                              </a>
+                                {manualBadge}
+                              </p>
                             )}
                           </div>
-                        ) : null}
-                      </div>
-                    ))}
+
+                          {order.filesReady && it.downloads ? (
+                            <div className="flex flex-wrap gap-1.5">
+                              {it.downloads.mp3 && (
+                                <a
+                                  href={it.downloads.mp3}
+                                  className="inline-flex items-center gap-1 btn-accent px-2.5 py-1 text-xs font-extrabold text-[var(--fg)]"
+                                >
+                                  <Download className="h-3 w-3" /> MP3
+                                </a>
+                              )}
+                              {it.downloads.wav && (
+                                <a
+                                  href={it.downloads.wav}
+                                  className="inline-flex items-center gap-1 btn-accent px-2.5 py-1 text-xs font-extrabold text-[var(--fg)]"
+                                >
+                                  <Download className="h-3 w-3" /> WAV
+                                </a>
+                              )}
+                              {it.downloads.stems && (
+                                <a
+                                  href={it.downloads.stems}
+                                  className="inline-flex items-center gap-1 btn-accent px-2.5 py-1 text-xs font-extrabold text-[var(--fg)]"
+                                >
+                                  <Download className="h-3 w-3" /> Stems
+                                </a>
+                              )}
+                              {it.downloads.pdf && (
+                                <a
+                                  href={it.downloads.pdf}
+                                  className="inline-flex items-center gap-1 btn-night-outline px-2.5 py-1 text-xs font-bold text-[var(--fg)]"
+                                >
+                                  <FileText className="h-3 w-3 text-[var(--gold)]" /> PDF
+                                </a>
+                              )}
+                            </div>
+                          ) : null}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               ))}

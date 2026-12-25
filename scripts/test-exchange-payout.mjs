@@ -269,8 +269,12 @@ const tgClick = (callbackData, messageId = 701) =>
 try {
   console.log('\n=== MIRAY STORE — ExchangerBotAli Manual Payout & Asset Readiness Acceptance ===\n');
 
-  // 1. XORT MP3 ready, XG WAV unavailable, VET Unlimited unavailable -> returns ALL 3 missing files even when requireCompleteAssets is false or omitted!
+  // 1. XORT MP3 ready, XG broken missing_object WAV, VET Unlimited missing -> returns ALL 3 missing files even when requireCompleteAssets is false or omitted!
   {
+    await mutateStore((s) => {
+      s.beats.find((x) => x.id === 'beat-xg').privateMasters.wav = 'masters/xg-missing-object.wav';
+      return s;
+    });
     const ordersBefore = readStore().orders.length;
     const emailsBefore = inbox.length;
     const tgBefore = tgCalls.length;
@@ -294,10 +298,14 @@ try {
       assert.equal(res.unavailableItems.length, 2, 'Both XG and VET reported in one response');
       assert.deepEqual(res.missingFiles.sort(), ['VET:stems', 'VET:wav', 'XG:wav'].sort(), 'All 3 missing files listed');
     }
+    await mutateStore((s) => {
+      delete s.beats.find((x) => x.id === 'beat-xg').privateMasters.wav;
+      return s;
+    });
     assert.equal(readStore().orders.length, ordersBefore, 'Zero orders created');
     assert.equal(inbox.length, emailsBefore, 'Zero emails sent');
     assert.equal(tgCalls.length, tgBefore, 'Zero Telegram notifications sent');
-    console.log('  [PASS] 1. Incomplete kits (XORT MP3 ok, XG WAV & VET Unlimited missing) blocked with all 3 missing files');
+    console.log('  [PASS] 1. Incomplete kits (XORT MP3 ok, XG broken WAV & VET Unlimited missing) blocked with all 3 missing files');
   }
 
   // 2. Unsupported external URL, unreachable supported external URL, storage access error (503) & RU/EN errors

@@ -12,6 +12,9 @@ import { MEDIA_BUCKET, getSupabaseCredentials } from './supabase.js';
 
 const ALL_TIER_KEYS = ['mp3', 'wav', 'stems', 'unlimited', 'exclusive'];
 const LEASE_TIER_KEYS = ['mp3', 'wav', 'stems', 'unlimited'];
+// WAV Lease & Trackout Stems allow manual producer delivery of unattached WAV / Stems ZIP
+// as long as a valid clean MP3 master is ready on the server (Unlimited & Exclusive stay strictly full-kit).
+export const MANUAL_EXTRA_SUPPORTED_TIERS = new Set(['wav', 'stems']);
 const EXTERNAL_CHECK_CACHE_TTL_MS = 60_000;
 const PRIVATE_CHECK_CACHE_TTL_MS = 15_000;
 const externalUrlCheckCache = new Map();
@@ -552,6 +555,31 @@ export async function inspectBeatTierReadiness(beat, licenseKey, { fresh = false
     };
   }
 
+  if (
+    LEASE_TIER_KEYS.includes(cleanKey) &&
+    beat.prices &&
+    Object.prototype.hasOwnProperty.call(beat.prices, cleanKey) &&
+    (beat.prices[cleanKey] === null || beat.prices[cleanKey] === '' || Number(beat.prices[cleanKey]) <= 0)
+  ) {
+    const expected = expectedFilesForLicenseKey(cleanKey);
+    return {
+      beatId: beat.id,
+      beatTitle: beat.title,
+      licenseKey: cleanKey,
+      ready: false,
+      temporaryError: false,
+      disabledByPrice: true,
+      expectedFiles: expected,
+      autoFiles: [],
+      manualFiles: [],
+      fulfillmentMode: 'auto',
+      readyFiles: [],
+      missingFiles: expected,
+      issues: [{ fileKind: cleanKey, status: 'missing_link', reason: 'Тариф отключён ценой для этого бита' }],
+      fileVersions: {},
+    };
+  }
+
   if (cleanKey === 'exclusive') {
     const kit = await inspectExclusiveKitReadiness(beat, { fresh });
     const snap = snapshotItemFileVersions(beat, 'exclusive');
@@ -562,6 +590,9 @@ export async function inspectBeatTierReadiness(beat, licenseKey, { fresh = false
       ready: kit.ready,
       temporaryError: kit.temporaryError,
       expectedFiles: snap.expectedFiles,
+      autoFiles: kit.ready ? snap.expectedFiles : [],
+      manualFiles: [],
+      fulfillmentMode: 'auto',
       readyFiles: snap.expectedFiles.filter((f) => !kit.missingFiles.includes(f)),
       missingFiles: kit.missingFiles,
       issues: kit.issues,
@@ -572,15 +603,20 @@ export async function inspectBeatTierReadiness(beat, licenseKey, { fresh = false
 
   const snap = snapshotItemFileVersions(beat, cleanKey);
   const readyFiles = [];
+  const manualFiles = [];
   const missingFiles = [];
   const issues = [];
   let temporaryError = false;
+  const allowManualExtra = MANUAL_EXTRA_SUPPORTED_TIERS.has(cleanKey);
 
   for (const kind of snap.expectedFiles) {
     const ver = snap.fileVersions[kind];
     const check = await inspectFileVersion(ver, { beatId: beat.id, fresh });
     if (check.ok) {
       readyFiles.push(kind);
+    } else if (allowManualExtra && kind !== 'mp3' && check.status === 'missing_link') {
+      // Unlinked WAV / Stems ZIP on WAV Lease or Trackout Stems is fulfilled manually by the producer
+      manualFiles.push(kind);
     } else {
       missingFiles.push(kind);
       issues.push({ fileKind: kind, status: check.status, reason: check.reason });
@@ -595,6 +631,9 @@ export async function inspectBeatTierReadiness(beat, licenseKey, { fresh = false
     ready: missingFiles.length === 0,
     temporaryError,
     expectedFiles: snap.expectedFiles,
+    autoFiles: readyFiles,
+    manualFiles,
+    fulfillmentMode: manualFiles.length > 0 ? 'manual_extra' : 'auto',
     readyFiles,
     missingFiles,
     issues,
@@ -630,16 +669,30 @@ export async function inspectBeatCatalogReadiness(beat, { fresh = false } = {}) 
   const tiers = {};
   const availableLicenses = [];
   const tierAvailability = {};
+  const tierFulfillment = {};
 
   for (const key of ALL_TIER_KEYS) {
     const required = key === 'exclusive' ? ['mp3', 'wav', 'stems', 'midi'] : expectedFilesForLicenseKey(key);
+    const autoFiles = [];
+    const manualFiles = [];
     const missing = [];
     const issues = [];
     let temporaryError = false;
+    const allowManualExtra = MANUAL_EXTRA_SUPPORTED_TIERS.has(key);
 
     if (explicitAllowed && !explicitAllowed.has(key)) {
-      tiers[key] = { ready: false, temporaryError: false, disabledByOwner: true, missingFiles: required, issues: [] };
+      tiers[key] = {
+        ready: false,
+        temporaryError: false,
+        disabledByOwner: true,
+        autoFiles: [],
+        manualFiles: [],
+        fulfillmentMode: 'auto',
+        missingFiles: required,
+        issues: [],
+      };
       tierAvailability[key] = 'unavailable';
+      tierFulfillment[key] = 'auto';
       continue;
     }
 
@@ -649,8 +702,18 @@ export async function inspectBeatCatalogReadiness(beat, { fresh = false } = {}) 
       Object.prototype.hasOwnProperty.call(beat.prices, key) &&
       (beat.prices[key] === null || beat.prices[key] === '' || Number(beat.prices[key]) <= 0)
     ) {
-      tiers[key] = { ready: false, temporaryError: false, disabledByPrice: true, missingFiles: [], issues: [] };
+      tiers[key] = {
+        ready: false,
+        temporaryError: false,
+        disabledByPrice: true,
+        autoFiles: [],
+        manualFiles: [],
+        fulfillmentMode: 'auto',
+        missingFiles: [],
+        issues: [],
+      };
       tierAvailability[key] = 'unavailable';
+      tierFulfillment[key] = 'auto';
       continue;
     }
 
@@ -665,11 +728,17 @@ export async function inspectBeatCatalogReadiness(beat, { fresh = false } = {}) 
             : 'missing_link';
           if (isTemporaryCheckStatus(st)) temporaryError = true;
           issues.push({ fileKind: 'midi', status: st, reason: fileChecks.midi.reason || 'MIDI отсутствует' });
+        } else {
+          autoFiles.push('midi');
         }
         continue;
       }
       const fc = fileChecks[kind];
-      if (!fc.ok) {
+      if (fc.ok) {
+        autoFiles.push(kind);
+      } else if (allowManualExtra && kind !== 'mp3' && fc.status === 'missing_link') {
+        manualFiles.push(kind);
+      } else {
         missing.push(kind);
         issues.push({ fileKind: kind, status: fc.status, reason: fc.reason });
         if (isTemporaryCheckStatus(fc.status)) temporaryError = true;
@@ -677,7 +746,9 @@ export async function inspectBeatCatalogReadiness(beat, { fresh = false } = {}) 
     }
 
     const ready = missing.length === 0;
-    tiers[key] = { ready, temporaryError, missingFiles: missing, issues };
+    const fulfillmentMode = manualFiles.length > 0 ? 'manual_extra' : 'auto';
+    tiers[key] = { ready, temporaryError, autoFiles, manualFiles, fulfillmentMode, missingFiles: missing, issues };
+    tierFulfillment[key] = fulfillmentMode;
     if (ready) {
       availableLicenses.push(key);
       tierAvailability[key] = 'ready';
@@ -687,6 +758,7 @@ export async function inspectBeatCatalogReadiness(beat, { fresh = false } = {}) 
   }
 
   const hasMissingFiles = ['mp3', 'wav', 'stems'].some((k) => !fileChecks[k].ok);
+  const unsellableCore = !fileChecks.mp3.ok || beat.status !== 'active';
   const problemReasons = Array.from(
     new Set(
       ['mp3', 'wav', 'stems', 'midi']
@@ -710,7 +782,9 @@ export async function inspectBeatCatalogReadiness(beat, { fresh = false } = {}) 
     tiers,
     availableLicenses,
     tierAvailability,
+    tierFulfillment,
     hasMissingFiles,
+    unsellableCore,
     problemReasons,
   };
 }
@@ -724,6 +798,7 @@ export function buildCatalogTierSummary(beats, readinessList) {
   for (const key of ALL_TIER_KEYS) {
     tiers[key] = {
       eligibleCount: 0,
+      manualExtraCount: 0,
       unavailableCount: 0,
       temporaryErrorCount: 0,
       status: 'empty', // 'ready' | 'empty' | 'error'
@@ -740,8 +815,10 @@ export function buildCatalogTierSummary(beats, readinessList) {
     totalPublished += 1;
     for (const key of ALL_TIER_KEYS) {
       const state = rep?.tierAvailability?.[key] || 'unavailable';
+      const fulfill = rep?.tierFulfillment?.[key] || 'auto';
       if (state === 'ready') {
         tiers[key].eligibleCount += 1;
+        if (fulfill === 'manual_extra') tiers[key].manualExtraCount += 1;
       } else if (state === 'temp_unavailable') {
         tiers[key].temporaryErrorCount += 1;
         hasTemporaryError = true;
@@ -779,7 +856,7 @@ export function buildAdminCatalogReadinessReport(
 ) {
   const tierSummary = {};
   for (const k of ALL_TIER_KEYS) {
-    tierSummary[k] = { readyCount: 0, unavailableCount: 0, tempErrorCount: 0 };
+    tierSummary[k] = { readyCount: 0, manualExtraCount: 0, unavailableCount: 0, tempErrorCount: 0 };
   }
   const reasonSummary = {
     missing_link: 0,
@@ -792,19 +869,25 @@ export function buildAdminCatalogReadinessReport(
 
   let publishedBeats = 0;
   let missingFilesCount = 0;
+  let unsellableCount = 0;
 
   for (let i = 0; i < (readinessList || []).length; i++) {
     const rep = readinessList[i];
     const beat = beats[i];
     if (!rep || !beat) continue;
     if (rep.hasMissingFiles) missingFilesCount += 1;
+    if (rep.unsellableCore) unsellableCount += 1;
     const isPublished = beat.status === 'active';
     if (isPublished) {
       publishedBeats += 1;
       for (const k of ALL_TIER_KEYS) {
         const st = rep.tierAvailability?.[k] || 'unavailable';
-        if (st === 'ready') tierSummary[k].readyCount += 1;
-        else if (st === 'temp_unavailable') tierSummary[k].tempErrorCount += 1;
+        if (st === 'ready') {
+          tierSummary[k].readyCount += 1;
+          if (rep.tierFulfillment?.[k] === 'manual_extra') {
+            tierSummary[k].manualExtraCount += 1;
+          }
+        } else if (st === 'temp_unavailable') tierSummary[k].tempErrorCount += 1;
         else tierSummary[k].unavailableCount += 1;
       }
     }
@@ -822,6 +905,7 @@ export function buildAdminCatalogReadinessReport(
       if (st === 'ready') return false;
     }
     if (filter === 'all') return true;
+    if (filter === 'unsellable') return Boolean(rep.unsellableCore);
     if (filter === 'missing') return rep.hasMissingFiles;
     if (filter === 'ready') return !rep.hasMissingFiles;
     return Array.isArray(rep.problemReasons) && rep.problemReasons.includes(filter);
@@ -832,6 +916,7 @@ export function buildAdminCatalogReadinessReport(
     publishedBeats,
     readyFullCount: (readinessList || []).length - missingFilesCount,
     missingFilesCount,
+    unsellableCount,
     storageMode,
     checkedAt: new Date().toISOString(),
     tierSummary,

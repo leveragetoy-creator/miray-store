@@ -67,11 +67,28 @@ ${button ? `<table ${table} width="100%"><tr>
   return { subject: ['MIRAY', clean(id), clean(heading)].join(' · '), html, text };
 }
 
+function describeManualFormats(order, en) {
+  const manualItems = (order.items || []).filter((it) => (it.deliveryPlan?.manualFiles || []).length > 0);
+  if (manualItems.length === 0) return '';
+  const parts = manualItems.map((it) => {
+    const fmts = (it.deliveryPlan?.manualFiles || []).map((f) =>
+      f === 'wav' ? (en ? 'master WAV' : 'мастер WAV') : f === 'stems' ? (en ? 'stems ZIP' : 'архив дорожек ZIP') : f.toUpperCase()
+    );
+    return `${it.beatTitle} (${fmts.join(en ? ' & ' : ' и ')})`;
+  });
+  return en
+    ? `The producer will send separately to ${order.email}: ${parts.join('; ')}.`
+    : `Продюсер отдельно отправит на ${order.email}: ${parts.join('; ')}.`;
+}
+
 // Never put an external payment URL in mail. A later notice can go through
 // /my-orders without replacing the original guest token or storing it in plaintext.
 export function makeOrderMail(order, kind, { orderUrl = '', historyUrl = '', downloads = [] } = {}) {
-  const t = (ru, en) => order.locale === 'en' ? en : ru;
+  const en = order.locale === 'en';
+  const t = (ru, enStr) => en ? enStr : ru;
   const total = formatMoneyCents(order.totalCents, order.currency);
+  const manualNote = describeManualFormats(order, en);
+  const hasManual = Boolean(manualNote);
   const items = (order.items || []).map(item => ({ title: item.beatTitle, detail: item.licenseName }));
   const common = { id: order.orderCode, locale: order.locale, total, rows: items, amountLabel: t('Сумма заказа', 'Order total') };
   const button = orderUrl ? { url: orderUrl, label: t('Открыть заказ', 'Open order') }
@@ -83,10 +100,21 @@ export function makeOrderMail(order, kind, { orderUrl = '', historyUrl = '', dow
   if (kind === 'delivery') {
     if (order.paymentState !== 'paid' || !downloads.length) throw new Error('Delivery requires a paid order and files.');
     return mailFrame({ ...common, rows: downloads,
-      heading: t('Файлы и лицензия готовы', 'Your files and license are ready'),
-      preheader: t('Оплата подтверждена. Скачайте покупку.', 'Payment confirmed. Download your purchase.'),
-      copy: [t('Мы подтвердили оплату. Скачайте файлы и именную PDF-лицензию в течение 48 часов.',
-        'Payment confirmed. Download your files and personal PDF license within 48 hours.')],
+      heading: hasManual
+        ? t('MP3 и PDF-лицензия готовы', 'Your MP3 and PDF license are ready')
+        : t('Файлы и лицензия готовы', 'Your files and license are ready'),
+      preheader: hasManual
+        ? t('Оплата подтверждена. MP3 и PDF доступны, дополнительные файлы отправит продюсер.',
+            'Payment confirmed. MP3 and PDF are ready; the producer will send extra files separately.')
+        : t('Оплата подтверждена. Скачайте покупку.', 'Payment confirmed. Download your purchase.'),
+      copy: [
+        hasManual
+          ? t('Мы подтвердили оплату. Чистый MP3 и именная PDF-лицензия уже доступны для скачивания (ссылки действуют 48 часов).',
+              'Payment confirmed. Your clean MP3 and personal PDF license are ready to download (links are valid for 48 hours).')
+          : t('Мы подтвердили оплату. Скачайте файлы и именную PDF-лицензию в течение 48 часов.',
+              'Payment confirmed. Download your files and personal PDF license within 48 hours.'),
+        manualNote,
+      ],
       amountLabel: t('Оплачено', 'Paid'), button,
       footer: t('Если ссылки истекут, восстановите доступ через «Мои заказы».', 'If the links expire, restore access in My orders.'),
     });
@@ -129,8 +157,13 @@ export function makeOrderMail(order, kind, { orderUrl = '', historyUrl = '', dow
           `Open your order and check the amount on ${provider} before paying.`),
       t('После перевода вернитесь в заказ и нажмите «Я оплатил».', 'After payment, return to your order and select “I Paid”.')
     ],
-    footer: t('Файлы и PDF-лицензия откроются после подтверждения оплаты владельцем. Сохраните это письмо.',
-      'Your files and PDF license unlock after the store owner confirms payment. Keep this email for access.'),
+    footer: hasManual
+      ? t(
+          `После подтверждения оплаты здесь откроются MP3 и PDF-лицензия. ${manualNote} Сохраните это письмо.`,
+          `Once payment is confirmed, your MP3 and PDF license unlock on the order page. ${manualNote} Keep this email for access.`
+        )
+      : t('Файлы и PDF-лицензия откроются после подтверждения оплаты владельцем. Сохраните это письмо.',
+          'Your files and PDF license unlock after the store owner confirms payment. Keep this email for access.'),
   });
 }
 

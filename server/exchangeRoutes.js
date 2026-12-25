@@ -34,6 +34,8 @@ import {
   hasSuspiciousStoreCodeVerification,
   inspectExclusiveKitReadiness,
   inspectOrderItemsReadiness,
+  listOrdersPendingManualFulfillment,
+  markOrderManualFulfillmentSent,
   markOrderWaitingPayout,
   processDeliveryJob,
   recordOrderNetPayout,
@@ -60,6 +62,7 @@ import {
 import {
   flushTelegramOutbox,
   handleTelegramWebhookUpdate,
+  refreshManualSendCardMessage,
   verifyTelegramWebhookSecret,
 } from './telegramBot.js';
 
@@ -796,7 +799,17 @@ export function createExchangeRouter({
 
     const filtered = (store.orders || [])
       .filter((o) => {
-        if (stateFilter && stateFilter !== 'all' && o.paymentState !== stateFilter) return false;
+        if (stateFilter === 'pending_manual') {
+          if (
+            o.isTestOrder ||
+            o.paymentState !== 'paid' ||
+            (o.manualFulfillmentState !== 'pending' && o.manualFulfillmentState !== 'partial')
+          ) {
+            return false;
+          }
+        } else if (stateFilter && stateFilter !== 'all' && o.paymentState !== stateFilter) {
+          return false;
+        }
         if (methodFilter && methodFilter !== 'all' && o.paymentMethod !== methodFilter) return false;
         if (q) {
           const hay = [
@@ -835,11 +848,54 @@ export function createExchangeRouter({
 
     return res.json({
       orders: filtered,
+      pendingManualCount: listOrdersPendingManualFulfillment(store).length,
       finance: computeFinanceOverview(store),
       payoutBatches: store.payoutBatches || [],
       exclusiveReserves: (store.exclusiveReserves || []).filter(
         (r) => r.status === 'active' || r.status === 'under_review'
       ),
+    });
+  });
+
+  router.get('/admin/exchange/orders/pending-manual', requireAdmin, (_req, res) => {
+    const store = readStore();
+    const pending = listOrdersPendingManualFulfillment(store).map((o) => {
+      const { guestTokenHash: _omit, ...safeOrder } = o;
+      return safeOrder;
+    });
+    return res.json({
+      count: pending.length,
+      orders: pending,
+    });
+  });
+
+  router.post('/admin/exchange/orders/:id/manual-fulfillment', requireAdmin, async (req, res) => {
+    const {
+      target = 'all',
+      lineId = null,
+      format = null,
+      expectedVersion = null,
+      note = '',
+    } = req.body || {};
+    const result = await markOrderManualFulfillmentSent({
+      orderId: req.params.id,
+      expectedVersion,
+      target,
+      lineId,
+      format,
+      actor: 'owner_admin',
+      channel: 'owner_admin',
+      note,
+    });
+    if (!result.ok) {
+      return res.status(result.status || 400).json(result);
+    }
+    if (result.order) {
+      await refreshManualSendCardMessage(result.order, getRequestOrigin(req)).catch(() => {});
+    }
+    return res.json({
+      ...result,
+      pendingManualCount: listOrdersPendingManualFulfillment(readStore()).length,
     });
   });
 

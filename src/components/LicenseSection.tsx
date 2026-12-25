@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Check, ChevronDown, ChevronUp, Crown, FileText, RefreshCw } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -12,6 +12,7 @@ interface LicenseSectionProps {
   licenses: LicenseTier[];
   bulkDeal?: BulkDealType;
   tierCatalogSummary?: TierCatalogSummary;
+  offerEnabledLicenses?: LicenseKey[];
   onRetryReadiness?: () => void;
   retryingReadiness?: boolean;
   onOpenExclusiveContact: () => void;
@@ -20,15 +21,23 @@ interface LicenseSectionProps {
 export const LicenseSection: React.FC<LicenseSectionProps> = ({
   licenses,
   tierCatalogSummary,
+  offerEnabledLicenses,
   onRetryReadiness,
   retryingReadiness = false,
   onOpenExclusiveContact,
 }) => {
   const { t, lang } = useLanguage();
-  const { globalLicense, setGlobalLicense, clearGlobalLicense } = useCart();
+  const { globalLicense, setGlobalLicense } = useCart();
   const { showToast } = useToast();
   const [previewKey, setPreviewKey] = useState<LicenseKey | null>(null);
   const [showCompare, setShowCompare] = useState(false);
+  const [highlightedTiers, setHighlightedTiers] = useState<LicenseKey[]>([]);
+
+  useEffect(() => {
+    if (highlightedTiers.length === 0) return;
+    const timer = window.setTimeout(() => setHighlightedTiers([]), 4500);
+    return () => window.clearTimeout(timer);
+  }, [highlightedTiers]);
 
   const localized = licenses.map((l) => localizeLicenseTier(l, lang));
   const leaseTiers = localized.filter((l) => l.key !== 'exclusive');
@@ -37,9 +46,23 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
   const totalPublished = tierCatalogSummary?.totalPublished ?? null;
   const getTierStat = (key: LicenseKey) => tierCatalogSummary?.tiers?.[key] ?? null;
 
+  const availableLeaseTiers = leaseTiers.filter((tier) => {
+    const st = getTierStat(tier.key);
+    return Boolean(st && st.status === 'ready' && st.eligibleCount > 0);
+  });
+
+  const exclusiveOffersEnabled = (offerEnabledLicenses ?? ['exclusive']).includes('exclusive');
+
+  const preferReducedMotion = () =>
+    document.documentElement.dataset.motion === 'off' ||
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
   const formatAvailabilityLabel = (key: LicenseKey) => {
+    if (!tierCatalogSummary || totalPublished === null) {
+      return lang === 'ru' ? 'Проверяем доступность…' : 'Checking availability…';
+    }
     const stat = getTierStat(key);
-    if (!stat || totalPublished === null) return null;
+    if (!stat) return null;
     if (stat.status === 'error') {
       return lang === 'ru'
         ? 'Не удалось проверить доступность'
@@ -55,36 +78,87 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
       : `Available: ${stat.eligibleCount} of ${totalPublished}`;
   };
 
+  const formatCompareAvailability = (key: LicenseKey) => {
+    if (!tierCatalogSummary || totalPublished === null) {
+      return lang === 'ru' ? 'Проверка…' : 'Checking…';
+    }
+    const stat = getTierStat(key);
+    if (!stat) return '—';
+    if (stat.status === 'error') {
+      return lang === 'ru' ? 'Ошибка проверки' : 'Check failed';
+    }
+    if (stat.eligibleCount === 0) {
+      return lang === 'ru' ? `0 из ${totalPublished}` : `0 of ${totalPublished}`;
+    }
+    return lang === 'ru'
+      ? `${stat.eligibleCount} из ${totalPublished}`
+      : `${stat.eligibleCount} of ${totalPublished}`;
+  };
+
+  const getDeliveryNoteForTier = (key: LicenseKey): string | null => {
+    const stat = getTierStat(key);
+    const hasManualExtra = (stat?.manualExtraCount ?? 0) > 0;
+    if (key === 'wav' && hasManualExtra) {
+      return lang === 'ru'
+        ? 'MP3 и PDF откроются автоматически после подтверждения оплаты · мастер WAV продюсер отправит отдельно на почту из заказа.'
+        : 'MP3 & PDF unlock automatically after payment confirmation · the producer separately sends the Master WAV to your order email.';
+    }
+    if (key === 'stems' && hasManualExtra) {
+      return lang === 'ru'
+        ? 'MP3 и PDF откроются автоматически после подтверждения оплаты · WAV и архив дорожек продюсер отправит отдельно на почту из заказа.'
+        : 'MP3 & PDF unlock automatically after payment confirmation · the producer separately sends Master WAV & Stems ZIP to your order email.';
+    }
+    return null;
+  };
+
+  const shortTierLabel = (tier: LicenseTier) => {
+    if (tier.key === 'mp3') return 'MP3';
+    if (tier.key === 'wav') return 'WAV';
+    if (tier.key === 'stems') return 'Trackout';
+    if (tier.key === 'unlimited') return 'Unlimited';
+    return tier.name;
+  };
+
+  const getShowAvailableButtonLabel = () => {
+    if (availableLeaseTiers.length === 1) {
+      const only = availableLeaseTiers[0];
+      return lang === 'ru' ? `Перейти к «${only.name}»` : `Go to ${only.name}`;
+    }
+    const names = availableLeaseTiers.map(shortTierLabel).join(', ');
+    return lang === 'ru'
+      ? `Доступные лицензии: ${names}`
+      : `Available licenses: ${names}`;
+  };
+
   const handleShowAvailableLicenses = () => {
-    if (globalLicense) {
-      const currStat = getTierStat(globalLicense);
-      if (currStat && currStat.eligibleCount === 0) {
-        clearGlobalLicense();
-      }
-    }
-    const firstReady = localized.find((tier) => {
-      const st = getTierStat(tier.key);
-      return st && st.eligibleCount > 0;
-    });
-    if (firstReady) {
-      const el = document.querySelector<HTMLElement>(`[data-license-card="${firstReady.key}"]`);
-      el?.scrollIntoView({
-        behavior:
-          document.documentElement.dataset.motion === 'off' ||
-          window.matchMedia('(prefers-reduced-motion: reduce)').matches
-            ? 'instant'
-            : 'smooth',
-        block: 'center',
+    if (availableLeaseTiers.length === 0) return;
+    // Never mutate the buyer's selected tier or cart automatically — only highlight & focus!
+    const keys = availableLeaseTiers.map((tier) => tier.key);
+    setHighlightedTiers(keys);
+    const firstKey = keys[0];
+    const el = document.querySelector<HTMLElement>(`[data-license-card="${firstKey}"]`);
+    if (el) {
+      el.scrollIntoView({
+        behavior: preferReducedMotion() ? 'instant' : 'smooth',
+        block: 'start',
       });
-      const focusTarget = el?.querySelector<HTMLElement>('button:not(:disabled)');
-      focusTarget?.focus();
+      const focusTarget = el.querySelector<HTMLElement>('button:not(:disabled)');
+      focusTarget?.focus({ preventScroll: true });
     }
+    const namesList = availableLeaseTiers.map((tier) => tier.name).join(', ');
     showToast(
       lang === 'ru'
-        ? 'Показаны доступные лицензии каталога'
-        : 'Showing available catalog licenses',
+        ? `Доступны сейчас: ${namesList}`
+        : `Currently available: ${namesList}`,
       'info'
     );
+  };
+
+  const handleScrollToSection = (id: string) => {
+    document.getElementById(id)?.scrollIntoView({
+      behavior: preferReducedMotion() ? 'instant' : 'smooth',
+      block: 'start',
+    });
   };
 
   const handleChooseTier = (tier: LicenseTier) => {
@@ -100,7 +174,7 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
       'success'
     );
     document.getElementById('catalog')?.scrollIntoView({
-      behavior: document.documentElement.dataset.motion === 'off' || window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      behavior: preferReducedMotion() ? 'instant' : 'smooth',
     });
   };
 
@@ -119,6 +193,7 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
 
           <button
             type="button"
+            data-testid="toggle-compare-licenses"
             onClick={() => setShowCompare((v) => !v)}
             aria-expanded={showCompare}
             className="btn-night-outline inline-flex items-center gap-2 min-h-11 px-4 text-xs font-semibold cursor-pointer"
@@ -133,9 +208,13 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
           {leaseTiers.map((tier, index) => {
             const isSelectedGlobal = globalLicense === tier.key;
             const stat = getTierStat(tier.key);
+            const isLoading = !tierCatalogSummary;
             const isEmpty = Boolean(stat && stat.status === 'empty');
             const isCheckError = Boolean(stat && stat.status === 'error');
+            const isHighlighted = highlightedTiers.includes(tier.key);
             const availabilityText = formatAvailabilityLabel(tier.key);
+            const deliveryNote = !isEmpty && !isCheckError ? getDeliveryNoteForTier(tier.key) : null;
+
             return (
               <article
                 key={tier.key}
@@ -144,20 +223,13 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
                 data-selected={isSelectedGlobal}
                 data-popular={tier.popular && !isEmpty}
                 data-unavailable={isEmpty || undefined}
+                data-available-highlight={isHighlighted ? 'true' : undefined}
               >
                 <div className="ticket-serial">
                   <span aria-hidden="true">MR / {String(index + 1).padStart(2, '0')}</span>
                   <span className="ticket-stamp">
-                    {isSelectedGlobal && !isEmpty && <Check size={12} aria-hidden="true" />}
-                    {isEmpty
-                      ? lang === 'ru'
-                        ? 'Пока недоступно'
-                        : 'Currently unavailable'
-                      : isCheckError
-                      ? lang === 'ru'
-                        ? 'Ошибка проверки'
-                        : 'Check failed'
-                      : isSelectedGlobal
+                    {isSelectedGlobal && !isEmpty && !isCheckError && <Check size={12} aria-hidden="true" />}
+                    {isSelectedGlobal && !isEmpty && !isCheckError
                       ? t.licensing.tierSelectedBadge
                       : tier.badge}
                   </span>
@@ -173,7 +245,9 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
                     <p
                       data-testid={`license-tier-count-${tier.key}`}
                       className={`mt-1.5 font-mono-tech text-[11px] font-semibold ${
-                        isCheckError
+                        isLoading
+                          ? 'text-[var(--low)]'
+                          : isCheckError
                           ? 'text-rose-300'
                           : isEmpty
                           ? 'text-amber-300'
@@ -187,6 +261,15 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
                   <p className="ticket-format font-mono-tech">
                     {tier.format}
                   </p>
+
+                  {deliveryNote && (
+                    <p
+                      data-testid={`license-delivery-note-${tier.key}`}
+                      className="mt-2 rounded-[var(--radius-control)] border border-[var(--gold)]/25 bg-[var(--bg)]/70 px-2.5 py-2 text-[11px] leading-snug text-[var(--fg)]"
+                    >
+                      {deliveryNote}
+                    </p>
+                  )}
 
                   <ul className="ticket-features">
                     {tier.features.map((feat, idx) => (
@@ -219,14 +302,33 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
                       </span>
                     </button>
                   ) : isEmpty ? (
-                    <button
-                      type="button"
-                      data-testid={`show-available-licenses-${tier.key}`}
-                      onClick={handleShowAvailableLicenses}
-                      className="btn-night-outline w-full min-h-11 py-2 px-2 text-xs font-bold cursor-pointer"
-                    >
-                      {lang === 'ru' ? 'Показать доступные лицензии' : 'Show available licenses'}
-                    </button>
+                    availableLeaseTiers.length > 0 ? (
+                      <button
+                        type="button"
+                        data-testid={`show-available-licenses-${tier.key}`}
+                        onClick={handleShowAvailableLicenses}
+                        className="btn-night-outline w-full min-h-11 py-2 px-2 text-xs font-bold cursor-pointer"
+                      >
+                        {getShowAvailableButtonLabel()}
+                      </button>
+                    ) : (
+                      <div className="grid grid-cols-1 gap-1.5 w-full" data-testid={`no-available-licenses-${tier.key}`}>
+                        <button
+                          type="button"
+                          onClick={() => handleScrollToSection('catalog')}
+                          className="btn-night-outline w-full min-h-10 py-1.5 px-2 text-xs font-bold cursor-pointer"
+                        >
+                          {lang === 'ru' ? 'Вернуться к каталогу' : 'Back to catalog'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleScrollToSection('contact')}
+                          className="btn-night-outline w-full min-h-10 py-1.5 px-2 text-xs font-semibold cursor-pointer"
+                        >
+                          {lang === 'ru' ? 'Связаться с поддержкой' : 'Contact support'}
+                        </button>
+                      </div>
+                    )
                   ) : (
                     <button
                       type="button"
@@ -257,7 +359,7 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
         {/* Comparison Table */}
         {showCompare && (
           <div className="ticket-compare mt-6" tabIndex={0} role="region" aria-label={t.licensing.compareToggle}>
-            <table className="w-full min-w-[600px] text-left text-xs">
+            <table className="w-full min-w-[620px] text-left text-xs">
               <thead>
                 <tr className="border-b border-[var(--rule)] bg-[var(--bg)] text-[var(--low)] font-mono-tech uppercase text-[10px]">
                   <th className="px-4 py-3">{t.licensing.compareFeature}</th>
@@ -276,6 +378,69 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
                       {formatMoney(tier.price ?? 0)}
                     </td>
                   ))}
+                </tr>
+                <tr data-testid="compare-availability-row">
+                  <td className="px-4 py-3 font-medium text-[var(--low)]">
+                    {lang === 'ru' ? 'Доступно битов' : 'Available beats'}
+                  </td>
+                  {leaseTiers.map((tier) => {
+                    const st = getTierStat(tier.key);
+                    const cellClass =
+                      !tierCatalogSummary
+                        ? 'text-[var(--low)]'
+                        : st?.status === 'error'
+                        ? 'text-rose-300'
+                        : st?.status === 'empty'
+                        ? 'text-amber-300'
+                        : 'text-[var(--gold)]';
+                    return (
+                      <td
+                        key={tier.key}
+                        data-testid={`compare-tier-count-${tier.key}`}
+                        className={`px-4 py-3 font-mono-tech font-semibold ${cellClass}`}
+                      >
+                        {formatCompareAvailability(tier.key)}
+                      </td>
+                    );
+                  })}
+                </tr>
+                <tr data-testid="compare-delivery-row">
+                  <td className="px-4 py-3 font-medium text-[var(--low)]">
+                    {lang === 'ru' ? 'Выдача файлов' : 'Delivery'}
+                  </td>
+                  {leaseTiers.map((tier) => {
+                    const st = getTierStat(tier.key);
+                    const hasManual = (st?.manualExtraCount ?? 0) > 0;
+                    let text: string;
+                    if (tier.key === 'mp3') {
+                      text = lang === 'ru' ? 'MP3 + PDF автоматически' : 'MP3 + PDF automatic';
+                    } else if (tier.key === 'wav') {
+                      text = hasManual
+                        ? lang === 'ru'
+                          ? 'MP3 + PDF сразу · WAV отдельно на почту'
+                          : 'MP3 + PDF auto · WAV emailed separately'
+                        : lang === 'ru'
+                        ? 'WAV + MP3 + PDF автоматически'
+                        : 'WAV + MP3 + PDF automatic';
+                    } else if (tier.key === 'stems') {
+                      text = hasManual
+                        ? lang === 'ru'
+                          ? 'MP3 + PDF сразу · WAV + ZIP отдельно на почту'
+                          : 'MP3 + PDF auto · WAV + ZIP emailed separately'
+                        : lang === 'ru'
+                        ? 'Стемы + WAV + MP3 + PDF автоматически'
+                        : 'Stems + WAV + MP3 + PDF automatic';
+                    } else {
+                      text = lang === 'ru'
+                        ? 'Полный комплект с сервера'
+                        : 'Full server kit';
+                    }
+                    return (
+                      <td key={tier.key} className="px-4 py-3 text-[11px] leading-snug">
+                        {text}
+                      </td>
+                    );
+                  })}
                 </tr>
                 <tr>
                   <td className="px-4 py-3 font-medium text-[var(--low)]">{t.licensing.compareFormat}</td>
@@ -323,7 +488,31 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
           const exclStat = getTierStat('exclusive');
           const exclEmpty = Boolean(exclStat && exclStat.status === 'empty');
           const exclErr = Boolean(exclStat && exclStat.status === 'error');
-          const exclAvailText = formatAvailabilityLabel('exclusive');
+          const readyKitCount = exclStat?.eligibleCount ?? 0;
+
+          let exclBadgeText: string;
+          if (exclErr) {
+            exclBadgeText = lang === 'ru' ? 'Не удалось проверить доступность' : 'Could not verify availability';
+          } else if (exclusiveOffersEnabled) {
+            if (totalPublished !== null && readyKitCount > 0) {
+              exclBadgeText =
+                lang === 'ru'
+                  ? `По запросу · комплект готов у ${readyKitCount} из ${totalPublished}`
+                  : `By request · full kit ready on ${readyKitCount} of ${totalPublished}`;
+            } else {
+              exclBadgeText = lang === 'ru' ? 'По запросу' : 'By request';
+            }
+          } else {
+            exclBadgeText =
+              totalPublished !== null
+                ? lang === 'ru'
+                  ? `Пока недоступно · 0 из ${totalPublished}`
+                  : `Currently unavailable · 0 of ${totalPublished}`
+                : lang === 'ru'
+                ? 'Пока недоступно'
+                : 'Currently unavailable';
+          }
+
           return (
             <div
               data-license-card="exclusive"
@@ -333,20 +522,18 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
                 <div className="inline-flex flex-wrap items-center gap-2 font-mono-tech text-[11px] font-semibold tracking-[0.2em] text-[var(--gold)] uppercase">
                   <Crown className="h-3.5 w-3.5" />
                   <span>{t.licensing.exclusiveEyebrow}</span>
-                  {exclAvailText && (
-                    <span
-                      data-testid="license-tier-count-exclusive"
-                      className={`tracking-normal normal-case rounded px-2 py-0.5 border ${
-                        exclErr
-                          ? 'border-rose-500/40 bg-rose-500/10 text-rose-200'
-                          : exclEmpty
-                          ? 'border-amber-500/35 bg-amber-500/10 text-amber-200'
-                          : 'border-[var(--gold)]/35 bg-[var(--gold)]/10 text-[var(--gold)]'
-                      }`}
-                    >
-                      {exclAvailText}
-                    </span>
-                  )}
+                  <span
+                    data-testid="license-tier-count-exclusive"
+                    className={`tracking-normal normal-case rounded px-2 py-0.5 border ${
+                      exclErr
+                        ? 'border-rose-500/40 bg-rose-500/10 text-rose-200'
+                        : !exclusiveOffersEnabled && exclEmpty
+                        ? 'border-amber-500/35 bg-amber-500/10 text-amber-200'
+                        : 'border-[var(--gold)]/35 bg-[var(--gold)]/10 text-[var(--gold)]'
+                    }`}
+                  >
+                    {exclBadgeText}
+                  </span>
                 </div>
                 <h3 className="font-poster text-3xl">
                   {t.licensing.exclusiveTitle}
@@ -354,6 +541,13 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
                 <p className="max-w-2xl text-xs leading-relaxed text-[var(--low)]">
                   {t.licensing.exclusiveDesc}
                 </p>
+                {exclusiveOffersEnabled && (
+                  <p className="max-w-2xl text-[11px] leading-relaxed text-[var(--fg)]/80">
+                    {lang === 'ru'
+                      ? 'Заявка на Exclusive — это предварительный запрос без оплаты и без резерва бита. Перед выставлением оплаты сервер отдельно проверяет наличие полного комплекта файлов (MP3, WAV, стемы и MIDI).'
+                      : 'An Exclusive offer is a preliminary request — not a payment or beat reservation. Before any payment link is issued, the server verifies the full Exclusive kit (MP3, WAV, stems & MIDI).'}
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5 lg:shrink-0">
@@ -376,26 +570,31 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
                     <AlertTriangle className="h-3.5 w-3.5 text-rose-300" aria-hidden="true" />
                     {lang === 'ru' ? 'Повторить проверку' : 'Retry check'}
                   </button>
-                ) : exclEmpty ? (
+                ) : exclusiveOffersEnabled ? (
+                  <button
+                    type="button"
+                    data-testid="select-license-tier-exclusive"
+                    onClick={() => onOpenExclusiveContact()}
+                    className="btn-accent rounded-[var(--radius-control)] px-6 py-3 text-xs font-bold cursor-pointer"
+                  >
+                    {lang === 'ru' ? 'Подать заявку' : 'Request Exclusive'}
+                  </button>
+                ) : availableLeaseTiers.length > 0 ? (
                   <button
                     type="button"
                     data-testid="show-available-licenses-exclusive"
                     onClick={handleShowAvailableLicenses}
                     className="btn-night-outline rounded-[var(--radius-control)] px-5 py-3 text-xs font-bold cursor-pointer"
                   >
-                    {lang === 'ru' ? 'Показать доступные лицензии' : 'Show available licenses'}
+                    {getShowAvailableButtonLabel()}
                   </button>
                 ) : (
                   <button
                     type="button"
-                    data-testid="select-license-tier-exclusive"
-                    onClick={() => {
-                      setGlobalLicense('exclusive');
-                      onOpenExclusiveContact();
-                    }}
-                    className="btn-accent rounded-[var(--radius-control)] px-6 py-3 text-xs font-bold cursor-pointer"
+                    onClick={() => handleScrollToSection('contact')}
+                    className="btn-night-outline rounded-[var(--radius-control)] px-5 py-3 text-xs font-bold cursor-pointer"
                   >
-                    {t.licensing.makeOffer}
+                    {lang === 'ru' ? 'Связаться с поддержкой' : 'Contact support'}
                   </button>
                 )}
               </div>

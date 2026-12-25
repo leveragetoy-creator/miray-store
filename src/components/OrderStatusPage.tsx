@@ -840,80 +840,172 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
             {isRu ? 'Состав заказа и файлы' : 'Order Items & Files'}
           </h2>
           {order.filesReady && (
-            <span className="order-stamp is-ready">
+            <span className="order-stamp is-ready" data-testid="order-files-ready-badge">
               <CheckCircle2 className="h-3.5 w-3.5" />
-              {isRu ? 'Доступ открыт' : 'Ready to Download'}
+              {order.manualFulfillmentState === 'pending' || order.manualFulfillmentState === 'partial'
+                ? isRu
+                  ? 'MP3 и PDF доступны'
+                  : 'MP3 & PDF ready'
+                : isRu
+                ? 'Доступ открыт'
+                : 'Ready to Download'}
             </span>
           )}
         </div>
 
         <div className="space-y-3">
-          {order.items.map((item) => (
-            <div
-              key={item.lineId}
-              className="order-track space-y-3"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <p className="font-poster text-xl">{item.beatTitle}</p>
-                  <p className="text-xs text-[var(--low)]">
-                    {translatePhrase(item.licenseName, lang)} ·{' '}
-                    <span className="font-mono-tech uppercase text-[var(--order-ink)]">
-                      {item.expectedFiles.join(' + ')} + PDF
-                    </span>
-                  </p>
-                </div>
-                <span className="font-mono-tech text-sm font-bold text-[var(--gold)]">
-                  {item.isFreeBogo ? (isRu ? 'БЕСПЛАТНО' : 'FREE') : formatCents(item.priceCents, order.currency)}
-                </span>
-              </div>
+          {order.items.map((item) => {
+            const mf = item.manualFulfillment;
+            const hasManual = Boolean(mf?.required && mf.formats && Object.keys(mf.formats).length > 0);
+            const fmtKeys = hasManual
+              ? Object.keys(mf!.formats).filter((k) => mf!.formats[k]?.required !== false)
+              : [];
+            const wantsWav = fmtKeys.includes('wav');
+            const wantsStems = fmtKeys.includes('stems');
+            const wavSent = mf?.formats?.wav?.status === 'sent';
+            const stemsSent = mf?.formats?.stems?.status === 'sent';
 
-              {order.filesReady && item.downloads ? (
-                <div className="flex flex-wrap gap-2 pt-1" data-testid={`order-downloads-${item.lineId}`}>
-                  {item.downloads.mp3 && (
-                    <a
-                      href={item.downloads.mp3}
-                      className="inline-flex items-center gap-1.5 btn-accent px-3 py-2 text-xs font-extrabold text-[var(--fg)]"
-                    >
-                      <Download className="h-3.5 w-3.5" /> MP3
-                    </a>
-                  )}
-                  {item.downloads.wav && (
-                    <a
-                      href={item.downloads.wav}
-                      className="inline-flex items-center gap-1.5 btn-accent px-3 py-2 text-xs font-extrabold text-[var(--fg)]"
-                    >
-                      <Download className="h-3.5 w-3.5" /> WAV
-                    </a>
-                  )}
-                  {item.downloads.stems && (
-                    <a
-                      href={item.downloads.stems}
-                      className="inline-flex items-center gap-1.5 btn-accent px-3 py-2 text-xs font-extrabold text-[var(--fg)]"
-                    >
-                      <Download className="h-3.5 w-3.5" /> Stems
-                    </a>
-                  )}
-                  {item.downloads.pdf && (
-                    <a
-                      href={item.downloads.pdf}
-                      className="inline-flex items-center gap-1.5 btn-night-outline px-3 py-2 text-xs font-bold text-[var(--fg)]"
-                    >
-                      <FileText className="h-3.5 w-3.5 text-[var(--gold)]" />
-                      {isRu ? 'PDF-лицензия' : 'License PDF'}
-                    </a>
-                  )}
+            let manualStatusText = '';
+            if (hasManual) {
+              if (order.paymentState !== 'paid') {
+                const whatRu =
+                  wantsWav && wantsStems
+                    ? 'Мастер WAV и архив дорожек (ZIP)'
+                    : wantsWav
+                    ? 'Мастер WAV'
+                    : 'Архив дорожек (ZIP)';
+                const whatEn =
+                  wantsWav && wantsStems
+                    ? 'Master WAV and Stems ZIP'
+                    : wantsWav
+                    ? 'Master WAV'
+                    : 'Stems ZIP';
+                manualStatusText = isRu
+                  ? `${whatRu} продюсер отправит отдельно на ${order.email} после подтверждения оплаты.`
+                  : `${whatEn} will be sent separately by the producer to ${order.email} after payment confirmation.`;
+              } else if (mf!.status === 'sent') {
+                manualStatusText = isRu
+                  ? 'Продюсер отметил файлы как отправленные'
+                  : 'Producer marked files as sent';
+              } else if (mf!.status === 'partial') {
+                const parts = fmtKeys.map((k) => {
+                  const sent = mf!.formats[k]?.status === 'sent';
+                  if (k === 'wav') {
+                    return isRu
+                      ? `WAV: ${sent ? 'отмечен отправленным' : 'ожидает отправки на почту'}`
+                      : `WAV: ${sent ? 'marked sent' : 'awaiting email delivery'}`;
+                  }
+                  return isRu
+                    ? `Дорожки (ZIP): ${sent ? 'отмечены отправленными' : 'ожидают отправки на почту'}`
+                    : `Stems (ZIP): ${sent ? 'marked sent' : 'awaiting email delivery'}`;
+                });
+                manualStatusText = parts.join(' · ');
+              } else if (wantsWav && wantsStems && !wavSent && !stemsSent) {
+                manualStatusText = isRu
+                  ? `WAV и дорожки ожидают отправки на почту (${order.email})`
+                  : `WAV and stems awaiting email delivery (${order.email})`;
+              } else if (wantsWav) {
+                manualStatusText = isRu
+                  ? `WAV ожидает отправки на почту (${order.email})`
+                  : `WAV awaiting email delivery (${order.email})`;
+              } else {
+                manualStatusText = isRu
+                  ? `Дорожки ожидают отправки на почту (${order.email})`
+                  : `Stems awaiting email delivery (${order.email})`;
+              }
+            }
+
+            return (
+              <div
+                key={item.lineId}
+                className="order-track space-y-3"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="font-poster text-xl">{item.beatTitle}</p>
+                    <p className="text-xs text-[var(--low)]">
+                      {translatePhrase(item.licenseName, lang)} ·{' '}
+                      <span className="font-mono-tech uppercase text-[var(--order-ink)]">
+                        {item.expectedFiles.join(' + ')} + PDF
+                      </span>
+                    </p>
+                  </div>
+                  <span className="font-mono-tech text-sm font-bold text-[var(--gold)]">
+                    {item.isFreeBogo ? (isRu ? 'БЕСПЛАТНО' : 'FREE') : formatCents(item.priceCents, order.currency)}
+                  </span>
                 </div>
-              ) : (
-                <p className="order-locked">
-                  <Lock size={14} aria-hidden="true" />
-                  {isRu
-                    ? 'Файлы и персональный PDF откроются здесь автоматически сразу после подтверждения оплаты владельцем.'
-                    : 'Clean files and personal PDF will unlock here automatically right after the owner confirms payment.'}
-                </p>
-              )}
-            </div>
-          ))}
+
+                {order.filesReady && item.downloads ? (
+                  <div className="space-y-2 pt-1">
+                    {hasManual && (
+                      <p className="text-xs font-semibold text-emerald-300" data-testid={`order-auto-ready-${item.lineId}`}>
+                        {isRu ? 'MP3 и PDF доступны' : 'MP3 & PDF ready'}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap gap-2" data-testid={`order-downloads-${item.lineId}`}>
+                      {item.downloads.mp3 && (
+                        <a
+                          href={item.downloads.mp3}
+                          className="inline-flex items-center gap-1.5 btn-accent px-3 py-2 text-xs font-extrabold text-[var(--fg)]"
+                        >
+                          <Download className="h-3.5 w-3.5" /> MP3
+                        </a>
+                      )}
+                      {item.downloads.wav && (
+                        <a
+                          href={item.downloads.wav}
+                          className="inline-flex items-center gap-1.5 btn-accent px-3 py-2 text-xs font-extrabold text-[var(--fg)]"
+                        >
+                          <Download className="h-3.5 w-3.5" /> WAV
+                        </a>
+                      )}
+                      {item.downloads.stems && (
+                        <a
+                          href={item.downloads.stems}
+                          className="inline-flex items-center gap-1.5 btn-accent px-3 py-2 text-xs font-extrabold text-[var(--fg)]"
+                        >
+                          <Download className="h-3.5 w-3.5" /> Stems
+                        </a>
+                      )}
+                      {item.downloads.pdf && (
+                        <a
+                          href={item.downloads.pdf}
+                          className="inline-flex items-center gap-1.5 btn-night-outline px-3 py-2 text-xs font-bold text-[var(--fg)]"
+                        >
+                          <FileText className="h-3.5 w-3.5 text-[var(--gold)]" />
+                          {isRu ? 'PDF-лицензия' : 'License PDF'}
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="order-locked">
+                    <Lock size={14} aria-hidden="true" />
+                    {hasManual
+                      ? isRu
+                        ? 'Чистый MP3 и персональный PDF откроются здесь автоматически сразу после подтверждения оплаты владельцем.'
+                        : 'Clean MP3 and your personal PDF will unlock here automatically right after the owner confirms payment.'
+                      : isRu
+                      ? 'Файлы и персональный PDF откроются здесь автоматически сразу после подтверждения оплаты владельцем.'
+                      : 'Clean files and personal PDF will unlock here automatically right after the owner confirms payment.'}
+                  </p>
+                )}
+
+                {hasManual && manualStatusText && (
+                  <p
+                    data-testid={`order-manual-status-${item.lineId}`}
+                    className={`rounded-[var(--radius-control)] border px-3 py-2 text-xs leading-snug ${
+                      mf?.status === 'sent'
+                        ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200'
+                        : 'border-[var(--gold)]/35 bg-[var(--gold)]/10 text-[var(--gold)]'
+                    }`}
+                  >
+                    {manualStatusText}
+                  </p>
+                )}
+              </div>
+            );
+          })}
         </div>
 
         <div className="order-total">

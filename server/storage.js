@@ -810,6 +810,7 @@ export function sanitizePublicBeat(beat, readiness = null) {
     ? {
         availableLicenses: readiness.availableLicenses,
         tierAvailability: readiness.tierAvailability,
+        tierFulfillment: readiness.tierFulfillment,
       }
     : {};
 

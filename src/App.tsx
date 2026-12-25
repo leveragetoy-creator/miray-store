@@ -1402,6 +1402,7 @@ const BeatStoreApp: React.FC = () => {
             licenses={store.licenses}
             bulkDeal={store.settings.bulkDeal}
             tierCatalogSummary={store.tierCatalogSummary}
+            offerEnabledLicenses={store.exchangePayments?.offerEnabledLicenses}
             onRetryReadiness={() => loadStore(true)}
             retryingReadiness={retryingReadiness}
             onOpenExclusiveContact={() => {

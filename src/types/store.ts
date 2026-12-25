@@ -141,6 +141,7 @@ export interface Beat {
   deliveryLinks?: DeliveryLinks;
   availableLicenses?: LicenseKey[];
   tierAvailability?: Partial<Record<LicenseKey, 'ready' | 'unavailable' | 'temp_unavailable'>>;
+  tierFulfillment?: Partial<Record<LicenseKey, 'auto' | 'manual_extra'>>;
   featured: boolean;
   freeDownload: boolean;
   status: BeatStatus;
@@ -389,8 +390,29 @@ export interface BuyerExchangeOrder {
     priceCents: number;
     isFreeBogo: boolean;
     expectedFiles: string[];
+    deliveryPlan?: {
+      autoFiles: string[];
+      manualFiles: string[];
+      fulfillmentMode: 'auto' | 'manual_extra';
+    };
+    manualFulfillment?: {
+      required: boolean;
+      status: 'not_required' | 'pending' | 'partial' | 'sent';
+      formats: Record<
+        string,
+        {
+          required: boolean;
+          status: 'pending' | 'sent';
+          sentAt?: string | null;
+          sentBy?: string | null;
+          channel?: string | null;
+          note?: string | null;
+        }
+      >;
+    };
     downloads: Record<string, string> | null;
   }>;
+  manualFulfillmentState?: 'not_required' | 'pending' | 'partial' | 'sent';
   filesReady: boolean;
   waitingPayout?: boolean;
   deliveryNeedsAttention?: boolean;
@@ -446,6 +468,7 @@ export interface PayoutBatch {
 
 export interface TierCatalogStat {
   eligibleCount: number;
+  manualExtraCount?: number;
   unavailableCount: number;
   temporaryErrorCount: number;
   status: 'ready' | 'empty' | 'error';

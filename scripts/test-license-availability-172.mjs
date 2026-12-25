@@ -269,10 +269,15 @@ try {
     });
 
     const rMp3 = await inspectBeatCatalogReadiness(bMp3, { fresh: true });
-    assert.deepEqual(rMp3.availableLicenses, ['mp3'], 'Clean MP3 only -> ONLY mp3 Lease');
+    assert.deepEqual(rMp3.availableLicenses, ['mp3', 'wav', 'stems'], 'Clean MP3 only -> MP3 (auto) + WAV & Trackout (manual_extra); Unlimited & Exclusive remain strictly blocked');
+    assert.equal(rMp3.tierFulfillment.mp3, 'auto');
+    assert.equal(rMp3.tierFulfillment.wav, 'manual_extra');
+    assert.equal(rMp3.tierFulfillment.stems, 'manual_extra');
 
     const rWav = await inspectBeatCatalogReadiness(bWav, { fresh: true });
-    assert.deepEqual(rWav.availableLicenses, ['mp3', 'wav'], 'MP3 + WAV without stems opens MP3 & WAV');
+    assert.deepEqual(rWav.availableLicenses, ['mp3', 'wav', 'stems'], 'MP3 + WAV -> MP3 & WAV auto, Trackout manual_extra');
+    assert.equal(rWav.tierFulfillment.wav, 'auto');
+    assert.equal(rWav.tierFulfillment.stems, 'manual_extra');
 
     const rStems = await inspectBeatCatalogReadiness(bStems, { fresh: true });
     assert.deepEqual(rStems.availableLicenses, ['mp3', 'wav', 'stems', 'unlimited'], 'MP3 + WAV + Stems ZIP opens Trackout & Unlimited (not Exclusive without MIDI)');
@@ -337,7 +342,9 @@ try {
       const diag = await diagRes.json();
       assert.equal(diag.publishedBeats, 6);
       assert.equal(diag.tierSummary.mp3.readyCount, 6);
-      assert.equal(diag.tierSummary.wav.readyCount, 0);
+      assert.equal(diag.tierSummary.wav.readyCount, 1, 'Unlinked WAV on MP3-ready beat opens in manual_extra mode while 5 broken WAV links stay blocked');
+      assert.equal(diag.tierSummary.wav.manualExtraCount, 1);
+      assert.equal(diag.tierSummary.unlimited.readyCount, 0);
       assert.ok(diag.reasonSummary.missing_link >= 1, 'Detects missing_link');
       assert.ok(diag.reasonSummary.missing_object >= 1, 'Detects missing_object');
       assert.ok(diag.reasonSummary.access_denied >= 1, 'Detects access_denied');
@@ -355,7 +362,7 @@ try {
       const pubJson = await pubRes.json();
       assert.equal(pubJson.tierCatalogSummary.totalPublished, 6);
       assert.equal(pubJson.tierCatalogSummary.tiers.mp3.eligibleCount, 6);
-      assert.equal(pubJson.tierCatalogSummary.tiers.wav.status, 'error', 'WAV shows error status when temp/access errors exist & 0 eligible');
+      assert.equal(pubJson.tierCatalogSummary.tiers.unlimited.status, 'error', 'Unlimited shows error status when temp/access errors exist & 0 eligible');
       for (const b of pubJson.beats) {
         assert.equal(b.privateMasters, undefined, 'Public beat must not leak privateMasters');
         assert.equal(b.deliveryLinks, undefined, 'Public beat must not leak deliveryLinks');
@@ -365,9 +372,9 @@ try {
       clearAssetReadinessCache();
     }
 
-    // Live upload of private WAV to XORT invalidates readiness cache immediately!
+    // Live upload of private WAV to XORT invalidates readiness cache immediately (manual_extra -> auto)!
     const beforeStore = await (await fetch(`${baseUrl}/api/store`)).json();
-    assert.equal(beforeStore.tierCatalogSummary.tiers.wav.eligibleCount, 0);
+    assert.equal(beforeStore.beats.find((b) => b.id === 'b-mp3').tierFulfillment.wav, 'manual_extra');
 
     const fd = new FormData();
     fd.append('masterWav', new Blob([Buffer.from('RIFF\x24\x00\x00\x00WAVEfmt NEWWAV')], { type: 'audio/wav' }), 'xort.wav');
@@ -378,9 +385,9 @@ try {
     });
     assert.equal(upRes.status, 200);
     const afterStore = await (await fetch(`${baseUrl}/api/store`)).json();
-    assert.equal(afterStore.tierCatalogSummary.tiers.wav.eligibleCount, 1, 'WAV immediately becomes eligible without manual cache clear');
     const xortAfter = afterStore.beats.find((b) => b.id === 'b-mp3');
     assert.equal(xortAfter.tierAvailability.wav, 'ready');
+    assert.equal(xortAfter.tierFulfillment.wav, 'auto', 'WAV immediately upgrades from manual_extra to auto without manual cache clear');
   });
 
   // 3. Server gate on ALL pre-payment paths: cart, old unpaid order with vanished file, accepted Exclusive offer + receipt fallback & post-payment recovery
@@ -685,15 +692,17 @@ try {
         assert.equal(await page.locator('.miray-track-row').count(), 20, 'Catalog paginated to 20');
         const mp3CountText = await page.getByTestId('license-tier-count-mp3').innerText();
         const wavCountText = await page.getByTestId('license-tier-count-wav').innerText();
+        const stemsCountText = await page.getByTestId('license-tier-count-stems').innerText();
         const unlCountText = await page.getByTestId('license-tier-count-unlimited').innerText();
         assert.ok(mp3CountText.includes('25'), `${lang} MP3 shows 25 of 25: ${mp3CountText}`);
-        assert.ok(wavCountText.includes('0') && wavCountText.includes('25'), `${lang} WAV shows 0 of 25: ${wavCountText}`);
+        assert.ok(wavCountText.includes('25'), `${lang} WAV shows 25 of 25 (manual extra): ${wavCountText}`);
+        assert.ok(stemsCountText.includes('25'), `${lang} Trackout shows 25 of 25 (manual extra): ${stemsCountText}`);
         assert.ok(unlCountText.includes('0') && unlCountText.includes('25'), `${lang} Unlimited shows 0 of 25: ${unlCountText}`);
 
-        // 0-beat tiers have NO active jump button, show "Показать доступные лицензии" / "Show available licenses", keep contract preview!
-        assert.equal(await page.getByTestId('select-license-tier-wav').count(), 0, '0-beat WAV has no active jump into empty catalog');
-        await page.getByTestId('show-available-licenses-wav').waitFor({ state: 'visible' });
-        await page.getByTestId('preview-contract-wav').waitFor({ state: 'visible' });
+        // 0-beat Unlimited has NO active jump button, shows available licenses button, keeps contract preview!
+        assert.equal(await page.getByTestId('select-license-tier-unlimited').count(), 0, '0-beat Unlimited has no active jump into empty catalog');
+        await page.getByTestId('show-available-licenses-unlimited').waitFor({ state: 'visible' });
+        await page.getByTestId('preview-contract-unlimited').waitFor({ state: 'visible' });
 
         // Open XG LicenseModal -> RU has "Пока недоступно" and ZERO "Недоступен"
         await page.locator('.miray-track-row', { hasText: 'XG' }).locator('.mr-price').click();
@@ -732,12 +741,14 @@ try {
         await ctx.close();
       }
 
-      // 5B: Partial catalog (attach WAV to XORT & XG via Admin API!) -> WAV shows 2 of 25, filters catalog, preserves search/filters on reset, persists across reload & detail return
+      // 5B: Partial catalog (attach WAV + Stems to XORT & XG via Admin API!) -> Unlimited shows 2 of 25, filters catalog, preserves search/filters on reset, persists across reload & detail return
       const fd1 = new FormData();
       fd1.append('masterWav', new Blob([Buffer.from('RIFF\x24\x00\x00\x00WAVEfmt XORT')], { type: 'audio/wav' }), 'xort.wav');
+      fd1.append('masterStems', new Blob([zipNoMidi], { type: 'application/zip' }), 'xort-stems.zip');
       assert.equal((await fetch(`${baseUrl}/api/admin/beats/ui-b-1/masters`, { method: 'POST', headers: adminHeaders, body: fd1 })).status, 200);
       const fd2 = new FormData();
       fd2.append('masterWav', new Blob([Buffer.from('RIFF\x24\x00\x00\x00WAVEfmt XG')], { type: 'audio/wav' }), 'xg.wav');
+      fd2.append('masterStems', new Blob([zipNoMidi], { type: 'application/zip' }), 'xg-stems.zip');
       assert.equal((await fetch(`${baseUrl}/api/admin/beats/ui-b-2/masters`, { method: 'POST', headers: adminHeaders, body: fd2 })).status, 200);
 
       const ctxP = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -746,38 +757,38 @@ try {
       await pageP.addInitScript(() => localStorage.setItem('miray_lang_v1', 'ru'));
       await pageP.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
 
-      const wavPartialText = await pageP.getByTestId('license-tier-count-wav').innerText();
-      assert.ok(wavPartialText.includes('2') && wavPartialText.includes('25'), `Partial WAV count 2 of 25: ${wavPartialText}`);
+      const unlPartialText = await pageP.getByTestId('license-tier-count-unlimited').innerText();
+      assert.ok(unlPartialText.includes('2') && unlPartialText.includes('25'), `Partial Unlimited count 2 of 25: ${unlPartialText}`);
 
-      // Select WAV -> catalog shows ONLY 2 eligible beats (XORT, XG)
-      await pageP.getByTestId('select-license-tier-wav').click();
+      // Select Unlimited -> catalog shows ONLY 2 eligible beats (XORT, XG)
+      await pageP.getByTestId('select-license-tier-unlimited').click();
       await pageP.waitForTimeout(200);
-      assert.equal(await pageP.locator('.miray-track-row').count(), 2, 'WAV filters catalog to 2 eligible beats');
+      assert.equal(await pageP.locator('.miray-track-row').count(), 2, 'Unlimited filters catalog to 2 eligible beats');
 
       // Apply search query "XG" -> narrows to 1 beat
       await pageP.locator('.mr-search input').fill('XG');
       await pageP.waitForTimeout(300);
       assert.equal(await pageP.locator('.miray-track-row').count(), 1);
 
-      // Reload preserves WAV selection & search filter
+      // Reload preserves Unlimited selection & search filter
       await pageP.reload({ waitUntil: 'networkidle' });
-      assert.equal(await pageP.locator('.miray-track-row').count(), 1, 'Reload preserves WAV + search');
+      assert.equal(await pageP.locator('.miray-track-row').count(), 1, 'Reload preserves Unlimited + search');
 
       // Open beat detail page & return -> preserves state
       await pageP.locator('.miray-track-row .mr-title').first().click();
       await pageP.waitForURL('**/beats/**');
       await pageP.locator('button', { hasText: /каталог|Catalog/i }).first().click();
       await pageP.waitForTimeout(250);
-      assert.equal(await pageP.locator('.miray-track-row').count(), 1, 'Returning from beat detail preserves WAV + search');
+      assert.equal(await pageP.locator('.miray-track-row').count(), 1, 'Returning from beat detail preserves Unlimited + search');
 
       // Reset ONLY tier -> preserves search "XG"
       await pageP.getByTestId('active-license-indicator').locator('button').click();
       await pageP.waitForTimeout(200);
       assert.equal(await pageP.locator('.mr-search input').inputValue(), 'XG', 'Resetting tier preserves search query');
 
-      // Distinct empty state for store-wide unavailable tier (user had 'unlimited' stored in localStorage)
+      // Distinct empty state for store-wide unavailable tier (user had 'exclusive' stored in localStorage with 0 MIDI kits)
       await pageP.evaluate(() => {
-        localStorage.setItem('miray_global_license_v1', 'unlimited');
+        localStorage.setItem('miray_global_license_v1', 'exclusive');
       });
       await pageP.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
       await pageP.getByTestId('tier-unavailable-empty-state').waitFor({ state: 'visible' });

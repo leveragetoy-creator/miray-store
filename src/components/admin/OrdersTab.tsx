@@ -32,6 +32,7 @@ import {
   fetchAdminOrderReadiness,
   fetchAdminReceiptBlobUrl,
   getOrderContractPdfUrl,
+  markAdminOrderManualFulfillment,
   markAdminOrderWaitingPayout,
   recordAdminOrderNetPayout,
   remediateAdminOrderVerification,
@@ -74,6 +75,7 @@ const DELIVERY_LABELS: Record<string, string> = {
 
 export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
   const [orders, setOrders] = useState<Array<Record<string, any>>>([]);
+  const [pendingManualCount, setPendingManualCount] = useState(0);
   const [finance, setFinance] = useState<FinanceOverview | null>(null);
   const [payoutBatches, setPayoutBatches] = useState<PayoutBatch[]>([]);
   const [loading, setLoading] = useState(true);
@@ -125,6 +127,7 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
         method: methodFilter,
       });
       setOrders(res.orders || []);
+      setPendingManualCount(Number(res.pendingManualCount) || 0);
       setFinance(res.finance || null);
       setPayoutBatches(res.payoutBatches || []);
     } catch {
@@ -244,6 +247,38 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
       await loadData();
     } catch (err) {
       setOrderMsg(order.id, false, err instanceof Error ? err.message : 'Ошибка.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleMarkManualSent = async (
+    order: Record<string, any>,
+    opts: { target: 'all' | 'item' | 'format'; lineId?: string; format?: string; label: string }
+  ) => {
+    const confirmText =
+      `Отметить отправку для ${order.orderCode} (${opts.label}) на ${order.email}?\n\n` +
+      'Эта кнопка только записывает факт отправки в магазине. Она не рассылает файлы, не подтверждает оплату повторно и не перезапускает автовыдачу.';
+    if (!window.confirm(confirmText)) return;
+    setBusyId(order.id);
+    try {
+      const res = await markAdminOrderManualFulfillment(order.id, {
+        expectedVersion: order.version,
+        target: opts.target,
+        lineId: opts.lineId || null,
+        format: opts.format || null,
+      });
+      setOrderMsg(
+        order.id,
+        true,
+        res.deduplicated
+          ? 'Эти файлы уже были отмечены отправленными ранее.'
+          : `Отмечено отправленным: ${(res.changedLabels || [opts.label]).join(', ')}.`
+      );
+      await loadData();
+    } catch (err) {
+      setOrderMsg(order.id, false, err instanceof Error ? err.message : 'Ошибка отметки отправки.');
+      await loadData();
     } finally {
       setBusyId(null);
     }
@@ -661,12 +696,28 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
             className="w-full rounded-xl border border-white/10 bg-black/50 pl-9 pr-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-[var(--gold)]/50"
           />
         </div>
+        <button
+          type="button"
+          data-testid="admin-orders-filter-pending-manual"
+          aria-pressed={stateFilter === 'pending_manual'}
+          onClick={() => setStateFilter(stateFilter === 'pending_manual' ? 'all' : 'pending_manual')}
+          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold cursor-pointer ${
+            stateFilter === 'pending_manual'
+              ? 'border-[var(--gold)] bg-[var(--gold)]/20 text-[var(--gold)]'
+              : pendingManualCount > 0
+              ? 'border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/20'
+              : 'border-white/10 bg-white/5 text-zinc-400 hover:text-zinc-200'
+          }`}
+        >
+          📦 Ждут отправки ({pendingManualCount})
+        </button>
         <select
           value={stateFilter}
           onChange={(e) => setStateFilter(e.target.value)}
           className="rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-zinc-200 cursor-pointer"
         >
           <option value="all">Все статусы</option>
+          <option value="pending_manual">Ждут отправки WAV/ZIP ({pendingManualCount})</option>
           <option value="under_review">На проверке</option>
           <option value="awaiting_link">Ожидает ссылку</option>
           <option value="awaiting_payment">Ожидает оплаты</option>
@@ -751,6 +802,23 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
                       <span className="text-[11px] text-zinc-400">
                         {DELIVERY_LABELS[order.deliveryState] || order.deliveryState}
                       </span>
+                      {order.paymentState === 'paid' &&
+                        !order.isTestOrder &&
+                        (order.manualFulfillmentState === 'pending' || order.manualFulfillmentState === 'partial') && (
+                          <span
+                            data-testid={`admin-order-manual-badge-${order.orderCode}`}
+                            className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold text-amber-200"
+                          >
+                            📦 Ждут отправки WAV/ZIP
+                          </span>
+                        )}
+                      {order.paymentState === 'paid' &&
+                        !order.isTestOrder &&
+                        order.manualFulfillmentState === 'sent' && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-200">
+                            📦 WAV/ZIP отмечены отправленными
+                          </span>
+                        )}
                       {hasDupReceipt && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 px-2 py-0.5 text-[10px] font-bold text-rose-200">
                           <AlertTriangle className="h-3 w-3" /> Дубль чека!
@@ -1072,6 +1140,146 @@ export const OrdersTab: React.FC<OrdersTabProps> = ({ onRefresh }) => {
                         </div>
                       </div>
                     )}
+
+                    {/* Manual WAV / Stems ZIP Sending Checklist (only for paid orders with manual items) */}
+                    {order.paymentState === 'paid' &&
+                      !order.isTestOrder &&
+                      order.manualFulfillmentState &&
+                      order.manualFulfillmentState !== 'not_required' && (() => {
+                        const manualItems = (order.items || []).filter(
+                          (it: any) => it.manualFulfillment?.required && it.manualFulfillment?.formats
+                        );
+                        const isPending =
+                          order.manualFulfillmentState === 'pending' || order.manualFulfillmentState === 'partial';
+                        return (
+                          <div
+                            data-testid={`admin-manual-fulfillment-box-${order.orderCode}`}
+                            className={`rounded-xl border p-4 space-y-3 text-xs ${
+                              isPending
+                                ? 'border-amber-400/45 bg-amber-500/[0.06]'
+                                : 'border-emerald-500/35 bg-emerald-500/[0.05]'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <p className={`font-bold ${isPending ? 'text-amber-200' : 'text-emerald-200'}`}>
+                                  {isPending
+                                    ? '📦 Нужно отправить файлы вручную (WAV / дорожки)'
+                                    : '✅ Все ручные файлы отмечены отправленными'}
+                                </p>
+                                <p className="text-[11px] text-zinc-300 mt-0.5">
+                                  Email доставки:{' '}
+                                  <strong className="font-mono-tech text-white">{order.email}</strong>
+                                  {' · '}Артист: <strong className="text-white">{order.artistName}</strong>
+                                  {order.notes ? ` · Контакт/заметка: ${order.notes}` : ''}
+                                </p>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard?.writeText(order.email || '').catch(() => {});
+                                    setOrderMsg(order.id, true, `Email доставки скопирован: ${order.email}`);
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-3 py-1.5 text-[11px] font-semibold text-zinc-200 hover:bg-white/10 cursor-pointer"
+                                >
+                                  <Copy className="h-3 w-3" /> Скопировать email
+                                </button>
+                                {isPending && (
+                                  <button
+                                    type="button"
+                                    data-testid={`admin-mark-all-manual-sent-${order.orderCode}`}
+                                    disabled={busyId === order.id}
+                                    onClick={() =>
+                                      handleMarkManualSent(order, {
+                                        target: 'all',
+                                        label: 'все оставшиеся WAV/ZIP',
+                                      })
+                                    }
+                                    className="btn-accent inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-[11px] font-extrabold cursor-pointer disabled:opacity-50"
+                                  >
+                                    <Check className="h-3.5 w-3.5" /> Отметить всё отправленным
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="space-y-2">
+                              {manualItems.map((it: any) => {
+                                const fmtEntries = Object.entries(it.manualFulfillment.formats || {}).filter(
+                                  ([, slot]: any) => slot && slot.required !== false
+                                );
+                                return (
+                                  <div
+                                    key={it.lineId}
+                                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/40 px-3 py-2"
+                                  >
+                                    <div>
+                                      <p className="font-semibold text-white">
+                                        {it.beatTitle}{' '}
+                                        <span className="font-normal text-zinc-400">({it.licenseName})</span>
+                                      </p>
+                                      <div className="mt-1 flex flex-wrap gap-2">
+                                        {fmtEntries.map(([fmt, slot]: any) => {
+                                          const sent = slot.status === 'sent';
+                                          const label = fmt === 'wav' ? 'WAV (мастер)' : fmt === 'stems' ? 'архив дорожек ZIP' : fmt.toUpperCase();
+                                          return (
+                                            <span
+                                              key={fmt}
+                                              className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] ${
+                                                sent
+                                                  ? 'bg-emerald-500/15 text-emerald-200'
+                                                  : 'bg-amber-500/15 text-amber-200'
+                                              }`}
+                                            >
+                                              {sent ? '✅' : '⏳'} {label}
+                                              {sent && slot.sentAt
+                                                ? ` (${new Date(slot.sentAt).toLocaleDateString()})`
+                                                : ''}
+                                            </span>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {fmtEntries
+                                        .filter(([, slot]: any) => slot.status !== 'sent')
+                                        .map(([fmt]) => {
+                                          const shortLabel = fmt === 'wav' ? 'WAV' : fmt === 'stems' ? 'ZIP' : fmt.toUpperCase();
+                                          return (
+                                            <button
+                                              key={fmt}
+                                              type="button"
+                                              data-testid={`admin-mark-format-sent-${it.lineId}-${fmt}`}
+                                              disabled={busyId === order.id}
+                                              onClick={() =>
+                                                handleMarkManualSent(order, {
+                                                  target: 'format',
+                                                  lineId: it.lineId,
+                                                  format: fmt,
+                                                  label: `${it.beatTitle} (${shortLabel})`,
+                                                })
+                                              }
+                                              className="rounded-lg border border-[var(--gold)]/45 bg-[var(--gold)]/10 px-2.5 py-1 text-[11px] font-bold text-[var(--gold)] hover:bg-[var(--gold)]/20 cursor-pointer disabled:opacity-50"
+                                            >
+                                              ✓ Отметить {shortLabel}
+                                            </button>
+                                          );
+                                        })}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+
+                            {isPending && (
+                              <p className="text-[11px] text-zinc-400">
+                                Эта отметка только фиксирует факт отправки файлов в магазине. Она не рассылает файлы, не подтверждает оплату повторно и не перезапускает автовыдачу MP3/PDF.
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })()}
 
                     {/* Paid order financial summary + optional net payout recording ("Указать выплату") */}
                     {order.paymentState === 'paid' && !order.isTestOrder && order.verification && (

@@ -85,9 +85,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
   const [readinessByBeatId, setReadinessByBeatId] = useState<Record<string, AdminBeatReadinessReport>>({});
   const [catalogReadinessMeta, setCatalogReadinessMeta] = useState<{
     publishedBeats: number;
+    unsellableCount: number;
     storageMode: 'supabase' | 'local';
     checkedAt: string;
-    tierSummary: Record<LicenseKey, { readyCount: number; unavailableCount: number; tempErrorCount: number }>;
+    tierSummary: Record<
+      LicenseKey,
+      { readyCount: number; manualExtraCount?: number; unavailableCount: number; tempErrorCount: number }
+    >;
     reasonSummary: Record<string, number>;
   } | null>(null);
   const [missingFilesCount, setMissingFilesCount] = useState(0);
@@ -107,6 +111,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
       if (report.tierSummary && report.reasonSummary) {
         setCatalogReadinessMeta({
           publishedBeats: report.publishedBeats || 0,
+          unsellableCount: report.unsellableCount || 0,
           storageMode: report.storageMode || 'local',
           checkedAt: report.checkedAt || '',
           tierSummary: report.tierSummary,
@@ -448,6 +453,23 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
                   </button>
                   <button
                     type="button"
+                    data-testid="admin-filter-unsellable"
+                    aria-pressed={beatsFilesFilter === 'unsellable'}
+                    onClick={() => setBeatsFilesFilter(beatsFilesFilter === 'unsellable' ? 'all' : 'unsellable')}
+                    className={`rounded-xl border px-2.5 py-1.5 text-xs font-semibold cursor-pointer ${
+                      beatsFilesFilter === 'unsellable'
+                        ? 'border-rose-400/60 bg-rose-500/20 text-rose-200'
+                        : (catalogReadinessMeta?.unsellableCount || 0) > 0
+                        ? 'border-rose-500/35 bg-rose-500/10 text-rose-200 hover:text-rose-100'
+                        : 'border-white/10 bg-white/5 text-zinc-400'
+                    }`}
+                  >
+                    {ru
+                      ? `Нельзя продать (${catalogReadinessMeta?.unsellableCount || 0})`
+                      : `Unsellable (${catalogReadinessMeta?.unsellableCount || 0})`}
+                  </button>
+                  <button
+                    type="button"
                     data-testid="admin-filter-missing-files"
                     aria-pressed={beatsFilesFilter === 'missing'}
                     onClick={() => setBeatsFilesFilter('missing')}
@@ -536,6 +558,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
                           </span>
                           <span className="text-zinc-500"> / {catalogReadinessMeta.publishedBeats}</span>
                         </p>
+                        {(stat.manualExtraCount || 0) > 0 && (
+                          <p className="text-[10px] text-[var(--gold)]">
+                            {ru ? `ручная отправка: ${stat.manualExtraCount}` : `manual email: ${stat.manualExtraCount}`}
+                          </p>
+                        )}
                         {stat.tempErrorCount > 0 && (
                           <p className="text-[10px] text-rose-300">
                             {ru ? `Сбой проверки: ${stat.tempErrorCount}` : `Check error: ${stat.tempErrorCount}`}
@@ -589,6 +616,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
                 const rep = readinessByBeatId[b.id];
                 if (!rep) return beatsFilesFilter === 'missing';
                 if (beatsFilesFilter === 'missing') return rep.hasMissingFiles;
+                if (beatsFilesFilter === 'unsellable') return Boolean(rep.unsellableCore);
                 return Array.isArray(rep.problemReasons) && rep.problemReasons.includes(beatsFilesFilter);
               })
               .map((b) => {

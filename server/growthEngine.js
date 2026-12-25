@@ -406,8 +406,15 @@ export async function createPriceOffer({
   }
 
   const beat = (storeSnap.beats || []).find((b) => b.id === String(beatId || ''));
-  if (!beat || beat.status === 'sold') {
+  if (!beat || ['sold', 'draft', 'archived'].includes(beat.status)) {
     return { ok: false, status: 409, error: 'Бит недоступен или уже продан на Exclusive.' };
+  }
+  if (
+    Array.isArray(beat.availableLicenses) &&
+    beat.availableLicenses.length > 0 &&
+    !beat.availableLicenses.includes(licenseKey)
+  ) {
+    return { ok: false, status: 400, error: `Тариф "${licenseKey}" отключён для этого бита.` };
   }
 
   const enabledLics = storeSnap.exchangeSettings?.offerEnabledLicenses || ['exclusive'];

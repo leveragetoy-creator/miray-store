@@ -13,6 +13,8 @@ import {
   findAmbiguousOrdersForPayout,
   hasSuspiciousStoreCodeVerification,
   inspectOrderItemsReadiness,
+  listOrdersPendingManualFulfillment,
+  markOrderManualFulfillmentSent,
   markOrderWaitingPayout,
   normalizePaymentSource,
   processDeliveryJob,
@@ -148,6 +150,132 @@ function registerTelegramAction(store, { ownerId, chatId, orderId, orderVersion,
   return key;
 }
 
+function formatManualFormatRu(fmt) {
+  if (fmt === 'wav') return 'WAV (мастер)';
+  if (fmt === 'stems') return 'архив дорожек ZIP';
+  return fileKindLabelRu(fmt);
+}
+
+function getManualDeliverablesSummary(order) {
+  const manualItems = [];
+  const autoOnlyItems = [];
+  let pendingCount = 0;
+  let totalCount = 0;
+  for (const item of order?.items || []) {
+    const mf = item.manualFulfillment;
+    if (!mf || !mf.required || !mf.formats) {
+      autoOnlyItems.push(item);
+      continue;
+    }
+    const entries = Object.entries(mf.formats)
+      .filter(([, slot]) => slot && slot.required !== false)
+      .map(([fmt, slot]) => {
+        totalCount += 1;
+        const sent = slot.status === 'sent';
+        if (!sent) pendingCount += 1;
+        return { fmt, sent, sentAt: slot.sentAt || null, label: formatManualFormatRu(fmt) };
+      });
+    if (entries.length > 0) {
+      manualItems.push({ item, entries });
+    } else {
+      autoOnlyItems.push(item);
+    }
+  }
+  return { manualItems, autoOnlyItems, pendingCount, totalCount };
+}
+
+function resolveOrderOptionalContact(order, store) {
+  const parts = [];
+  if (order?.userId) {
+    const u = (store?.users || []).find((x) => x.id === order.userId);
+    if (u?.telegramUsername) {
+      const handle = String(u.telegramUsername).replace(/^@+/, '');
+      if (handle) parts.push(`Telegram: @${handle}`);
+    }
+  }
+  if (order?.contactChannel) {
+    parts.push(String(order.contactChannel).trim());
+  }
+  if (order?.notes) {
+    const cleanNote = String(order.notes).trim().slice(0, 140);
+    if (cleanNote) parts.push(cleanNote);
+  }
+  return parts.join(' · ');
+}
+
+export function formatManualSendCardHtml(order, store) {
+  const job = (store.deliveryJobs || []).find((j) => j.orderId === order.id);
+  const { manualItems, autoOnlyItems, pendingCount } = getManualDeliverablesSummary(order);
+  const allSent = order.manualFulfillmentState === 'sent' || (manualItems.length > 0 && pendingCount === 0);
+  const header = allSent
+    ? `✅ <b>Файлы отмечены отправленными · ${escapeHtml(order.orderCode)}</b>`
+    : `📦 <b>Нужно отправить файлы · ${escapeHtml(order.orderCode)}</b>`;
+
+  const lines = [
+    header,
+    '',
+    `<b>Кому</b> — <code>${escapeHtml(order.email)}</code>`,
+    `<b>Артист</b> — ${escapeHtml(order.artistName)}`,
+  ];
+
+  const optionalContact = resolveOrderOptionalContact(order, store);
+  if (optionalContact) {
+    lines.push(`<b>Контакт</b> — ${escapeHtml(optionalContact)}`);
+  }
+
+  lines.push('', '<b>Что отправить:</b>');
+  for (const { item, entries } of manualItems) {
+    const fmtText = entries
+      .map((e) => `${e.sent ? '✅' : '⏳'} ${escapeHtml(e.label)}`)
+      .join(', ');
+    lines.push(`• <b>${escapeHtml(item.beatTitle)}</b> (${escapeHtml(item.licenseName)}) — ${fmtText}`);
+  }
+
+  if (autoOnlyItems.length > 0) {
+    const titles = autoOnlyItems.map((it) => escapeHtml(it.beatTitle)).join(', ');
+    lines.push(`<i>Позиции с MP3 без ручной отправки (${titles}) — вручную отправлять ничего не нужно.</i>`);
+  }
+
+  let autoStatusLine = 'Автовыдача: ⏳ подготовка MP3 и PDF сайтом.';
+  if (order.deliveryState === 'ready' || order.deliveryState === 'delivered' || job?.status === 'ready' || job?.status === 'delivered') {
+    autoStatusLine = 'Автовыдача: ✅ MP3 и PDF по всем позициям выдаёт сайт.';
+  } else if (order.deliveryState === 'failed' || job?.status === 'failed') {
+    autoStatusLine = 'Автовыдача: ❌ ошибка выдачи MP3 и PDF — проверьте карточку заказа.';
+  }
+  lines.push('', autoStatusLine);
+
+  if (allSent) {
+    lines.push('', '<i>Все ручные форматы отмечены как отправленные. При необходимости детали доступны в карточке заказа.</i>');
+  } else {
+    lines.push('', '<i>Отправьте указанные файлы покупателю на email выше, затем нажмите «Отметить отправку».</i>');
+  }
+
+  return lines.join('\n').slice(0, 3900);
+}
+
+function buildManualSendKeyboard(store, order, cfg, siteUrl) {
+  const rows = [];
+  const adminOrderUrl = `${resolveSiteUrl(siteUrl)}/admin?tab=orders&order=${encodeURIComponent(order.orderCode)}`;
+  const mk = (action, payload = null) =>
+    registerTelegramAction(store, {
+      ownerId: cfg.ownerId,
+      chatId: cfg.ownerChatId,
+      orderId: order.id,
+      orderVersion: order.version,
+      action,
+      payload,
+    });
+
+  if (order.manualFulfillmentState === 'pending' || order.manualFulfillmentState === 'partial') {
+    rows.push([{ text: '✅ Отметить отправку', callback_data: mk('manual_send_review') }]);
+  }
+  rows.push([
+    { text: '📋 Скопировать email', copy_text: { text: String(order.email || '') } },
+    { text: '📂 Открыть заказ', url: adminOrderUrl },
+  ]);
+  return { inline_keyboard: rows };
+}
+
 export function formatOrderCardHtml(order, store) {
   const job = (store.deliveryJobs || []).find((j) => j.orderId === order.id);
   const sub = order.payerSubmission || {};
@@ -235,6 +363,15 @@ export function formatOrderCardHtml(order, store) {
         lines.push('', '<b>Недостающие файлы:</b>', ...missingLines);
       }
     }
+    if (order.manualFulfillmentState === 'pending' || order.manualFulfillmentState === 'partial') {
+      const { pendingCount } = getManualDeliverablesSummary(order);
+      lines.push(
+        '',
+        `📦 <b>Ручная отправка:</b> ⏳ ожидают отправки на <code>${escapeHtml(order.email)}</code> (${pendingCount} шт.)`
+      );
+    } else if (order.manualFulfillmentState === 'sent') {
+      lines.push('', '📦 <b>Ручная отправка:</b> ✅ продюсер отметил файлы отправленными');
+    }
   } else if (order.paymentState === 'conflict' && order.conflictDetails) {
     lines.push('', `🛑 <b>Конфликт:</b> ${escapeHtml(order.conflictDetails.note || 'Требуется ручной разбор')}`);
   } else if (order.paymentState === 'on_hold' && order.holdReason) {
@@ -316,6 +453,9 @@ function buildOrderCardKeyboard(store, order, cfg, siteUrl) {
     const suspicious = hasSuspiciousStoreCodeVerification(order);
     const job = (store.deliveryJobs || []).find((j) => j.orderId === order.id);
     if (!suspicious) {
+      if (order.manualFulfillmentState === 'pending' || order.manualFulfillmentState === 'partial') {
+        rows.push([{ text: '📦 Отметить отправку файлов', callback_data: mk('manual_send_review') }]);
+      }
       if (job && (job.status === 'failed' || job.status === 'queued')) {
         rows.push([{ text: '🔁 Проверить файлы и повторить выдачу', callback_data: mk('retry_delivery') }]);
       } else if (job && (job.status === 'ready' || job.status === 'delivered')) {
@@ -342,6 +482,81 @@ export async function notifyOwnerTelegram(eventType, order, extra = {}, siteUrl 
     return { ok: false, skipped: true, reason: 'Telegram owner bot not configured' };
   }
 
+  const resolvedSiteUrl = siteUrl || extra?.siteUrl || '';
+
+  // Dedicated prominent alert when paid order requires manual WAV / Stems ZIP sending
+  if (eventType === 'manual_files_required') {
+    const freshOrder = store.orders.find((o) => o.id === order.id) || order;
+    if (
+      !freshOrder ||
+      freshOrder.isTestOrder ||
+      freshOrder.paymentState !== 'paid' ||
+      !freshOrder.manualFulfillmentState ||
+      freshOrder.manualFulfillmentState === 'not_required'
+    ) {
+      return { ok: true, skipped: true, reason: 'manual_fulfillment_not_required' };
+    }
+    if (freshOrder.telegramManualMessageId && !extra?.forceResend) {
+      return {
+        ok: true,
+        deduplicated: true,
+        messageId: freshOrder.telegramManualMessageId,
+      };
+    }
+
+    const manualText = formatManualSendCardHtml(freshOrder, store);
+    let manualMarkup = null;
+    await mutateStore((s) => {
+      const target = s.orders.find((o) => o.id === freshOrder.id) || freshOrder;
+      manualMarkup = buildManualSendKeyboard(s, target, cfg, resolvedSiteUrl);
+      return s;
+    });
+
+    try {
+      const sent = await callTelegramApi(cfg.botToken, 'sendMessage', {
+        chat_id: cfg.ownerChatId,
+        text: manualText,
+        parse_mode: 'HTML',
+        disable_web_page_preview: true,
+        reply_markup: manualMarkup,
+      });
+      if (sent?.message_id) {
+        await mutateStore((s) => {
+          const target = s.orders.find((o) => o.id === freshOrder.id);
+          if (target) {
+            target.telegramManualMessageId = sent.message_id;
+            target.telegramManualNotifiedAt = new Date().toISOString();
+          }
+          return s;
+        });
+      }
+      return { ok: true, messageId: sent?.message_id || null };
+    } catch (err) {
+      await mutateStore((s) => {
+        if (!s.telegramState) {
+          s.telegramState = { processedUpdateIds: [], actions: {}, pendingPrompts: {}, outbox: [] };
+        }
+        const alreadyQueued = (s.telegramState.outbox || []).some(
+          (x) => x.eventType === 'manual_files_required' && x.orderId === freshOrder.id
+        );
+        if (!alreadyQueued) {
+          s.telegramState.outbox.push({
+            id: crypto.randomUUID(),
+            eventType: 'manual_files_required',
+            orderId: freshOrder.id,
+            extra: { siteUrl: resolvedSiteUrl },
+            siteUrl: resolvedSiteUrl,
+            attempts: 1,
+            lastError: err instanceof Error ? err.message : 'Telegram unreachable',
+            createdAt: new Date().toISOString(),
+          });
+        }
+        return s;
+      });
+      return { ok: false, queued: true, error: err instanceof Error ? err.message : 'Telegram error' };
+    }
+  }
+
   let text = formatOrderCardHtml(order, store);
   if (eventType === 'order_created') {
     text = `💳 <b>Новый заказ — клиент перешёл к оплате</b>\n<i>Как только покупатель оплатит и отправит чек через «Я оплатил», скриншот придёт сюда на проверку.</i>\n\n${text}`;
@@ -356,7 +571,7 @@ export async function notifyOwnerTelegram(eventType, order, extra = {}, siteUrl 
   let replyMarkup = null;
   await mutateStore((s) => {
     const fresh = s.orders.find((o) => o.id === order.id) || order;
-    replyMarkup = buildOrderCardKeyboard(s, fresh, cfg, siteUrl);
+    replyMarkup = buildOrderCardKeyboard(s, fresh, cfg, resolvedSiteUrl);
     return s;
   });
 
@@ -538,6 +753,33 @@ async function refreshCardMessage(cfg, order, siteUrl, messageId) {
   }).catch(() => {});
 }
 
+export async function refreshManualSendCardMessage(order, siteUrl = '', explicitMessageId = null) {
+  const store = readStore();
+  const cfg = resolveTelegramOrdersConfig(store);
+  if (!cfg.enabled) return;
+  const freshOrder = store.orders.find((o) => o.id === order.id) || order;
+  const targetMsgId = explicitMessageId || freshOrder.telegramManualMessageId;
+  if (!targetMsgId) return;
+  let kb = null;
+  await mutateStore((s) => {
+    kb = buildManualSendKeyboard(s, freshOrder, cfg, siteUrl);
+    return s;
+  });
+  const text = formatManualSendCardHtml(freshOrder, readStore());
+  try {
+    await callTelegramApi(cfg.botToken, 'editMessageText', {
+      chat_id: cfg.ownerChatId,
+      message_id: targetMsgId,
+      text,
+      parse_mode: 'HTML',
+      disable_web_page_preview: true,
+      reply_markup: kb,
+    });
+  } catch {
+    // Ignore edit error when card wasn't changed or message is old
+  }
+}
+
 async function markUpdateProcessed(updateId) {
   await mutateStore((s) => {
     if (!s.telegramState) {
@@ -656,12 +898,193 @@ export async function handleTelegramWebhookUpdate(update, { siteUrl = '' } = {})
         return { ok: true, action: 'back_to_card' };
       }
 
+      if (act.action === 'manual_send_back') {
+        await answerCb('Возврат к уведомлению об отправке');
+        await refreshManualSendCardMessage(order, siteUrl, msgId);
+        await markUpdateProcessed(updateId);
+        return { ok: true, action: 'manual_send_back' };
+      }
+
       // Version check for all state-changing actions!
       if (Number(order.version) !== Number(act.orderVersion)) {
         await answerCb('Статус заказа уже изменился — обновляю карточку.');
-        await refreshCardMessage(cfg, order, siteUrl, msgId);
+        if (act.action === 'manual_send_review' || act.action === 'manual_send_confirm') {
+          await refreshManualSendCardMessage(order, siteUrl, msgId);
+        } else {
+          await refreshCardMessage(cfg, order, siteUrl, msgId);
+        }
         await markUpdateProcessed(updateId);
         return { ok: true, stale: true, refreshed: true };
+      }
+
+      // Manual WAV / Stems ZIP sending: review screen before recording sent fact
+      if (act.action === 'manual_send_review') {
+        if (order.manualFulfillmentState !== 'pending' && order.manualFulfillmentState !== 'partial') {
+          await answerCb('Все ручные файлы по этому заказу уже отмечены отправленными.');
+          await refreshManualSendCardMessage(order, siteUrl, msgId);
+          await markUpdateProcessed(updateId);
+          return { ok: true, action: 'manual_send_review', alreadySent: true };
+        }
+        await answerCb('Открываю сводку ручной отправки...');
+        const { manualItems } = getManualDeliverablesSummary(order);
+        const pendingEntries = [];
+        const lines = [
+          `📦 <b>Подтвердить отправку файлов · ${escapeHtml(order.orderCode)}</b>`,
+          '',
+          `<b>Кому</b> — <code>${escapeHtml(order.email)}</code>`,
+          `<b>Артист</b> — ${escapeHtml(order.artistName)}`,
+          '',
+          '<b>Осталось отправить вручную:</b>',
+        ];
+        for (const { item, entries } of manualItems) {
+          const unsent = entries.filter((e) => !e.sent);
+          if (unsent.length === 0) continue;
+          lines.push(
+            `• <b>${escapeHtml(item.beatTitle)}</b> (${escapeHtml(item.licenseName)}): ${unsent.map((e) => escapeHtml(e.label)).join(', ')}`
+          );
+          for (const e of unsent) {
+            pendingEntries.push({
+              lineId: item.lineId,
+              beatTitle: item.beatTitle,
+              fmt: e.fmt,
+              shortLabel: e.fmt === 'wav' ? 'WAV' : e.fmt === 'stems' ? 'ZIP' : e.fmt.toUpperCase(),
+            });
+          }
+        }
+        lines.push(
+          '',
+          '<i>Эта кнопка только записывает факт отправки в магазине. Она не рассылает файлы, не подтверждает оплату повторно и не перезапускает автовыдачу.</i>'
+        );
+
+        let allKey = '';
+        let backKey = '';
+        const formatButtons = [];
+        await mutateStore((s) => {
+          const ord = s.orders.find((o) => o.id === order.id) || order;
+          allKey = registerTelegramAction(s, {
+            ownerId: cfg.ownerId,
+            chatId: cfg.ownerChatId,
+            orderId: ord.id,
+            orderVersion: ord.version,
+            action: 'manual_send_confirm',
+            payload: { target: 'all' },
+            ttlMs: 30 * 60 * 1000,
+          });
+          if (pendingEntries.length > 1) {
+            for (const pe of pendingEntries.slice(0, 8)) {
+              const fk = registerTelegramAction(s, {
+                ownerId: cfg.ownerId,
+                chatId: cfg.ownerChatId,
+                orderId: ord.id,
+                orderVersion: ord.version,
+                action: 'manual_send_confirm',
+                payload: { target: 'format', lineId: pe.lineId, format: pe.fmt },
+                ttlMs: 30 * 60 * 1000,
+              });
+              formatButtons.push({
+                text: `✓ ${String(pe.beatTitle).slice(0, 18)} · ${pe.shortLabel}`,
+                callback_data: fk,
+              });
+            }
+          }
+          const isFromMainCard = msgId && ord.telegramCardMessageId && msgId === ord.telegramCardMessageId && msgId !== ord.telegramManualMessageId;
+          backKey = registerTelegramAction(s, {
+            ownerId: cfg.ownerId,
+            chatId: cfg.ownerChatId,
+            orderId: ord.id,
+            orderVersion: ord.version,
+            action: isFromMainCard ? 'back_to_card' : 'manual_send_back',
+            ttlMs: 30 * 60 * 1000,
+          });
+          return s;
+        });
+
+        const kbRows = [
+          [
+            {
+              text: pendingEntries.length > 1 ? '✅ Отметить всё отправленным' : '✅ Подтвердить: файл отправлен',
+              callback_data: allKey,
+            },
+          ],
+        ];
+        for (let i = 0; i < formatButtons.length; i += 2) {
+          kbRows.push(formatButtons.slice(i, i + 2));
+        }
+        kbRows.push([{ text: '⬅️ Назад', callback_data: backKey }]);
+
+        const reviewPayload = {
+          chat_id: cfg.ownerChatId,
+          text: lines.join('\n'),
+          parse_mode: 'HTML',
+          disable_web_page_preview: true,
+          reply_markup: { inline_keyboard: kbRows },
+        };
+        if (msgId) {
+          try {
+            await callTelegramApi(cfg.botToken, 'editMessageText', {
+              ...reviewPayload,
+              message_id: msgId,
+            });
+          } catch {
+            await callTelegramApi(cfg.botToken, 'sendMessage', reviewPayload);
+          }
+        } else {
+          await callTelegramApi(cfg.botToken, 'sendMessage', reviewPayload);
+        }
+        await markUpdateProcessed(updateId);
+        return {
+          ok: true,
+          action: 'manual_send_review',
+          confirmAllCallbackData: allKey,
+          formatButtons,
+        };
+      }
+
+      // Manual WAV / Stems ZIP sending: record sent fact (all / item / format)
+      if (act.action === 'manual_send_confirm') {
+        const payload = act.payload || {};
+        await answerCb('Записываю факт отправки файлов...');
+        const res = await markOrderManualFulfillmentSent({
+          orderId: order.id,
+          expectedVersion: act.orderVersion,
+          target: payload.target || 'all',
+          lineId: payload.lineId || null,
+          format: payload.format || null,
+          actor: `tg:${cfg.ownerId}`,
+          channel: 'owner_telegram',
+        });
+        await markUpdateProcessed(updateId);
+        if (!res.ok) {
+          await callTelegramApi(cfg.botToken, 'sendMessage', {
+            chat_id: cfg.ownerChatId,
+            text: `⚠️ <b>Не удалось отметить отправку по ${escapeHtml(order.orderCode)}:</b>\n${escapeHtml(res.error || 'Ошибка')}`,
+            parse_mode: 'HTML',
+            disable_web_page_preview: true,
+          }).catch(() => {});
+          await refreshManualSendCardMessage(res.order || order, siteUrl, msgId);
+          return { ok: false, error: res.error, code: res.code };
+        }
+        const updatedOrder = res.order;
+        if (updatedOrder.telegramManualMessageId) {
+          await refreshManualSendCardMessage(updatedOrder, siteUrl, updatedOrder.telegramManualMessageId);
+        }
+        if (
+          msgId &&
+          msgId !== updatedOrder.telegramManualMessageId &&
+          msgId !== updatedOrder.telegramCardMessageId
+        ) {
+          await refreshManualSendCardMessage(updatedOrder, siteUrl, msgId);
+        }
+        if (updatedOrder.telegramCardMessageId) {
+          await refreshCardMessage(cfg, updatedOrder, siteUrl, updatedOrder.telegramCardMessageId);
+        }
+        return {
+          ok: true,
+          action: 'manual_send_confirm',
+          deduplicated: Boolean(res.deduplicated),
+          manualFulfillmentState: updatedOrder.manualFulfillmentState,
+          changedLabels: res.changedLabels || [],
+        };
       }
 
       // Optional "Жду выплату" (keeps under_review & files locked)
@@ -1046,6 +1469,7 @@ export async function handleTelegramWebhookUpdate(update, { siteUrl = '' } = {})
       const cmdNormalized = text.replace(/^(\/[a-zA-Z0-9_]+)@[a-zA-Z0-9_]+(?=\s|$)/, '$1');
 
       if (cmdNormalized === '/start' || cmdNormalized === '/help') {
+        const pendingManualCount = listOrdersPendingManualFulfillment(store).length;
         await callTelegramApi(cfg.botToken, 'sendMessage', {
           chat_id: cfg.ownerChatId,
           text: [
@@ -1053,6 +1477,7 @@ export async function handleTelegramWebhookUpdate(update, { siteUrl = '' } = {})
             '',
             'Команды:',
             '• /orders — заказы, требующие проверки или ссылки',
+            `• /pending_files — оплаченные заказы, ждущие ручной отправки WAV/ZIP${pendingManualCount > 0 ? ` (${pendingManualCount})` : ''}`,
             '• /order MR-1042 — открыть карточку конкретного заказа',
             '',
             'Доступ разрешён только владельцу в этом личном чате.',
@@ -1063,17 +1488,45 @@ export async function handleTelegramWebhookUpdate(update, { siteUrl = '' } = {})
         return { ok: true, command: 'start' };
       }
 
+      if (cmdNormalized === '/pending_files' || cmdNormalized === '/manual') {
+        const pendingManual = listOrdersPendingManualFulfillment(store);
+        if (pendingManual.length === 0) {
+          await callTelegramApi(cfg.botToken, 'sendMessage', {
+            chat_id: cfg.ownerChatId,
+            text: '✅ Нет оплаченных заказов, ожидающих ручной отправки WAV или дорожек.',
+          });
+          await markUpdateProcessed(updateId);
+          return { ok: true, command: 'pending_files', count: 0 };
+        }
+        let deliveredAny = 0;
+        for (const ord of pendingManual.slice(0, 10)) {
+          const sent = await notifyOwnerTelegram('manual_files_required', ord, { forceResend: true }, siteUrl);
+          if (!sent?.ok) {
+            return { ok: false, retryable: true, action: 'pending_files_send_failed', deliveredAny };
+          }
+          deliveredAny += 1;
+        }
+        await markUpdateProcessed(updateId);
+        return { ok: true, command: 'pending_files', count: pendingManual.length };
+      }
+
       if (cmdNormalized === '/orders') {
         const pending = (store.orders || []).filter((o) =>
           ['awaiting_link', 'under_review', 'on_hold', 'conflict'].includes(o.paymentState)
         );
+        const pendingManualCount = listOrdersPendingManualFulfillment(store).length;
         if (pending.length === 0) {
+          const extraHint =
+            pendingManualCount > 0
+              ? `\n\n📦 Ожидают ручной отправки WAV/ZIP: <b>${pendingManualCount}</b> — откройте /pending_files.`
+              : '';
           await callTelegramApi(cfg.botToken, 'sendMessage', {
             chat_id: cfg.ownerChatId,
-            text: '✅ Нет заказов, ожидающих проверки или ссылки.',
+            text: `✅ Нет заказов, ожидающих проверки или ссылки.${extraHint}`,
+            parse_mode: 'HTML',
           });
           await markUpdateProcessed(updateId);
-          return { ok: true, command: 'orders', count: 0 };
+          return { ok: true, command: 'orders', count: 0, pendingManualCount };
         }
         let deliveredAny = 0;
         for (const ord of pending.slice(0, 5)) {
@@ -1083,8 +1536,15 @@ export async function handleTelegramWebhookUpdate(update, { siteUrl = '' } = {})
           }
           deliveredAny += 1;
         }
+        if (pendingManualCount > 0) {
+          await callTelegramApi(cfg.botToken, 'sendMessage', {
+            chat_id: cfg.ownerChatId,
+            text: `📦 Также ждут ручной отправки WAV/ZIP: <b>${pendingManualCount}</b> — команда /pending_files.`,
+            parse_mode: 'HTML',
+          }).catch(() => {});
+        }
         await markUpdateProcessed(updateId);
-        return { ok: true, command: 'orders', count: pending.length };
+        return { ok: true, command: 'orders', count: pending.length, pendingManualCount };
       }
 
       const orderCmdMatch = /^\/order\s+([A-Za-z0-9-]+)$/i.exec(cmdNormalized);

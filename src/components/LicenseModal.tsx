@@ -10,7 +10,7 @@ import {
   ShoppingBag,
   X,
 } from 'lucide-react';
-import { createPriceOfferApi, submitOrder } from '../api/client';
+import { createPriceOfferApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useCart, type LeaseLicenseKey } from '../context/CartContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -19,12 +19,11 @@ import type {
   Beat,
   LicenseKey,
   LicenseTier,
-  Order,
   PublicExchangePaymentsSummary,
   StoreSettings,
 } from '../types/store';
 import { BASE_LEASE_ORDER, getValidTierPrice, shortLicenseTag } from '../utils/beatPricing';
-import { buildChannelLinks, buildOrderSummaryText, formatMoney } from '../utils/cartDeals';
+import { formatMoney } from '../utils/cartDeals';
 import { localizeLicenseTier } from '../utils/licenseI18n';
 import { ContractPreviewModal } from './ContractPreviewModal';
 import { BeatCover } from './BeatCover';
@@ -62,16 +61,23 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
   const [showCompare, setShowCompare] = useState(false);
   const [contractPreviewKey, setContractPreviewKey] = useState<LicenseKey | null>(null);
 
-  // Exclusive offer state (guest-friendly)
+  // Exclusive offer state (guest-friendly, editable buyer offer — never fixed $500)
   const [artistName, setArtistName] = useState(user?.artistName || '');
   const [email, setEmail] = useState(user?.email || '');
   const [socialHandle, setSocialHandle] = useState(user?.socialHandle || '');
-  const [offerAmount, setOfferAmount] = useState('500');
+  const [offerAmount, setOfferAmount] = useState('');
   const [notes, setNotes] = useState('');
   const [honeypot, setHoneypot] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [offerError, setOfferError] = useState<string | null>(null);
-  const [confirmedOffer, setConfirmedOffer] = useState<Order | null>(null);
+  const [confirmedOffer, setConfirmedOffer] = useState<{
+    offerCode: string;
+    accessToken?: string | null;
+    artistName: string;
+    email: string;
+    offeredPrice: number;
+    beatTitle: string;
+  } | null>(null);
   const [leaseOfferOpen, setLeaseOfferOpen] = useState(false);
   const [leaseOfferAmount, setLeaseOfferAmount] = useState('');
   const [leaseOfferSubmitting, setLeaseOfferSubmitting] = useState(false);
@@ -186,6 +192,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
 
   const offerEnabledLicenses = exchangePayments?.offerEnabledLicenses || ['exclusive'];
   const leaseOfferAllowed = !isSold && offerEnabledLicenses.includes(selectedKey);
+  const exclusiveOfferAllowed = !isSold && offerEnabledLicenses.includes('exclusive');
 
   const handleLeasePriceOfferSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -233,60 +240,63 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
   const handleExclusiveSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setOfferError(null);
+    if (!exclusiveOfferAllowed) {
+      setOfferError(
+        lang === 'ru'
+          ? 'Приём заявок на Exclusive сейчас отключён.'
+          : 'Exclusive offer requests are currently disabled.'
+      );
+      return;
+    }
     const numOffer = Number(offerAmount);
     if (!Number.isFinite(numOffer) || numOffer < 50) {
-      setOfferError('Minimum exclusive offer is $50.');
+      setOfferError(
+        lang === 'ru'
+          ? 'Минимальная сумма предложения — $50.'
+          : 'Minimum exclusive offer is $50.'
+      );
       return;
     }
     setSubmitting(true);
     try {
-      const { order } = await submitOrder({
-        type: 'exclusive_offer',
+      const res = await createPriceOfferApi({
+        beatId: beat.id,
+        licenseKey: 'exclusive',
+        offeredPrice: numOffer,
         artistName: artistName.trim(),
         email: email.trim(),
-        socialHandle: socialHandle.trim(),
-        contactChannel: 'telegram',
-        notes: notes.trim(),
+        contact: socialHandle.trim(),
+        comment: notes.trim(),
         website: honeypot,
         idempotencyKey: `excl-${beat.id}-${Date.now()}`,
-        items: [
-          {
-            beatId: beat.id,
-            beatTitle: beat.title,
-            licenseKey: 'exclusive',
-            licenseName: 'Exclusive Rights',
-            price: numOffer,
-            isFreeBogo: false,
-          },
-        ],
-        subtotal: numOffer,
-        discount: 0,
-        total: numOffer,
       });
-      setConfirmedOffer(order);
+      setConfirmedOffer({
+        offerCode: res.offer.offerCode,
+        accessToken: res.accessToken || null,
+        artistName: artistName.trim(),
+        email: email.trim(),
+        offeredPrice: numOffer,
+        beatTitle: beat.title,
+      });
       showToast(t.licensing.offerSentTitle, 'success');
     } catch (err) {
-      setOfferError(err instanceof Error ? err.message : 'Failed to submit exclusive offer.');
+      setOfferError(
+        err instanceof Error
+          ? err.message
+          : lang === 'ru'
+          ? 'Не удалось отправить заявку.'
+          : 'Failed to submit exclusive offer.'
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
-  const offerSummaryText = confirmedOffer
-    ? buildOrderSummaryText({
-        storeName: settings.storeName,
-        orderCode: confirmedOffer.orderCode,
-        artistName: confirmedOffer.artistName,
-        email: confirmedOffer.email,
-        socialHandle: confirmedOffer.socialHandle,
-        items: confirmedOffer.items,
-        subtotal: confirmedOffer.subtotal,
-        discount: 0,
-        total: confirmedOffer.total,
-        notes: confirmedOffer.notes,
-      })
-    : '';
-  const offerLinks = confirmedOffer ? buildChannelLinks(settings, offerSummaryText) : null;
+  const offerStatusUrl = confirmedOffer
+    ? `/offer/${encodeURIComponent(confirmedOffer.offerCode)}${
+        confirmedOffer.accessToken ? `?access=${encodeURIComponent(confirmedOffer.accessToken)}` : ''
+      }`
+    : null;
 
   const inputClass =
     'commerce-field w-full px-3.5 py-2.5 text-sm';
@@ -405,6 +415,20 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                             </span>
                             <span className="font-poster mt-1 block text-xl">{tier.name}</span>
                             <span className="ticket-format font-mono-tech">{tier.format}</span>
+                            {!unavailable && beat.tierFulfillment?.[key] === 'manual_extra' && (key === 'wav' || key === 'stems') && (
+                              <span
+                                data-testid={`modal-manual-delivery-note-${key}`}
+                                className="mt-1.5 block rounded border border-[var(--gold)]/30 bg-[var(--bg)]/70 px-2 py-1 text-[10px] leading-snug text-[var(--fg)]"
+                              >
+                                {key === 'wav'
+                                  ? lang === 'ru'
+                                    ? 'MP3 + PDF автоматически после оплаты · мастер WAV продюсер отправит отдельно на почту'
+                                    : 'MP3 + PDF unlock automatically · producer sends Master WAV separately by email'
+                                  : lang === 'ru'
+                                  ? 'MP3 + PDF автоматически после оплаты · WAV и архив дорожек продюсер отправит отдельно на почту'
+                                  : 'MP3 + PDF unlock automatically · producer sends WAV & Stems ZIP separately by email'}
+                              </span>
+                            )}
                             <span className="choice-features">
                               {tier.features.slice(0, 3).map((f, idx) => (
                                 <span key={idx} className="flex items-center gap-1.5">
@@ -493,37 +517,43 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                   )}
                 </>
               ) : confirmedOffer ? (
-                <div className="space-y-4 commerce-alert p-4">
+                <div className="space-y-4 commerce-alert p-4" data-testid="exclusive-offer-confirmed">
                   <div>
                     <span className="font-mono-tech text-xs font-bold text-[var(--gold)]">
-                      #{confirmedOffer.orderCode}
+                      {confirmedOffer.offerCode}
                     </span>
                     <h4 className="font-display mt-1 text-lg font-bold text-[var(--fg)]">
                       {t.licensing.offerSentTitle}
                     </h4>
-                  </div>
-                  <div className="rounded-[var(--radius-control)] border border-[var(--rule)] bg-[var(--bg)] p-3 font-mono-tech text-[11px] text-[var(--fg)] whitespace-pre-wrap">
-                    {offerSummaryText}
+                    <p className="mt-1 text-xs text-[var(--low)]">
+                      {lang === 'ru'
+                        ? `Заявка на «${confirmedOffer.beatTitle}» (${formatMoney(confirmedOffer.offeredPrice)}) отправлена продюсеру. Это предварительный запрос — оплаты и резерва бита пока нет.`
+                        : `Your request for "${confirmedOffer.beatTitle}" (${formatMoney(confirmedOffer.offeredPrice)}) has been sent. This is a preliminary inquiry — no payment or beat reservation has occurred yet.`}
+                    </p>
                   </div>
                   <div className="grid grid-cols-1 gap-2">
-                    {offerLinks?.telegramUrl && (
-                      <a
-                        href={offerLinks.telegramUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="btn-accent inline-flex items-center justify-center gap-2 rounded-[var(--radius-control)] py-2.5 text-xs font-bold"
+                    {offerStatusUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          if (onNavigate) onNavigate(offerStatusUrl);
+                          else window.location.href = offerStatusUrl;
+                        }}
+                        className="btn-accent inline-flex items-center justify-center gap-2 rounded-[var(--radius-control)] py-2.5 text-xs font-bold cursor-pointer"
                       >
-                        <Send className="h-3.5 w-3.5" /> {t.cart.sendTelegram}
-                      </a>
+                        <ExternalLink className="h-3.5 w-3.5" />{' '}
+                        {lang === 'ru' ? 'Открыть статус заявки' : 'Open offer status'}
+                      </button>
                     )}
-                    {offerLinks?.instagramUrl && (
+                    {settings.telegramHandle && (
                       <a
-                        href={offerLinks.instagramUrl}
+                        href={`https://t.me/${settings.telegramHandle.replace(/^@/, '')}`}
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center justify-center gap-2 btn-night-outline py-2.5 text-xs font-semibold text-[var(--fg)]"
                       >
-                        <ExternalLink className="h-3.5 w-3.5" /> {t.cart.sendInstagram}
+                        <Send className="h-3.5 w-3.5" /> {t.cart.sendTelegram}
                       </a>
                     )}
                   </div>
@@ -531,10 +561,24 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
               ) : (
                 <form id="exclusive-offer-form" onSubmit={handleExclusiveSubmit} className="space-y-3">
                   <div className="commerce-alert p-3.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="font-display text-sm font-bold text-[var(--fg)]">
-                        {t.licensing.exclusiveOfferTitle}
-                      </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <p className="font-display text-sm font-bold text-[var(--fg)]">
+                          {t.licensing.exclusiveOfferTitle}
+                        </p>
+                        <span
+                          data-testid="modal-exclusive-status-badge"
+                          className="rounded border border-[var(--gold)]/35 bg-[var(--gold)]/10 px-1.5 py-0.5 font-mono-tech text-[10px] font-semibold text-[var(--gold)]"
+                        >
+                          {exclusiveOfferAllowed
+                            ? lang === 'ru'
+                              ? 'По запросу'
+                              : 'By request'
+                            : lang === 'ru'
+                            ? 'Недоступно'
+                            : 'Unavailable'}
+                        </span>
+                      </div>
                       <button
                         type="button"
                         onClick={() => setContractPreviewKey('exclusive')}
@@ -544,7 +588,20 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                       </button>
                     </div>
                     <p className="mt-1 text-xs text-[var(--low)]">{t.licensing.exclusiveOfferDesc}</p>
+                    <p className="mt-1.5 text-[11px] text-[var(--fg)]/80">
+                      {lang === 'ru'
+                        ? 'Предварительная заявка не является оплатой и не бронирует бит. Перед оформлением оплаты продюсер и сервер проверят наличие полного комплекта (MP3, WAV, стемы и MIDI).'
+                        : 'Submitting a request is not a payment and does not reserve the beat. Before any payment link is issued, the full Exclusive kit (MP3, WAV, stems & MIDI) is verified on the server.'}
+                    </p>
                   </div>
+
+                  {!exclusiveOfferAllowed && !isSold && (
+                    <div role="alert" data-testid="exclusive-offers-disabled-notice" className="commerce-error">
+                      {lang === 'ru'
+                        ? 'Приём предварительных заявок на Exclusive сейчас отключён в настройках магазина.'
+                        : 'Exclusive offer requests are currently disabled in store settings.'}
+                    </div>
+                  )}
 
                   {offerError && (
                     <div role="alert" className="commerce-error">
@@ -571,6 +628,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                       <input
                         id="licensemodal-artistName"
                         required
+                        disabled={!exclusiveOfferAllowed}
                         value={artistName}
                         onChange={(e) => setArtistName(e.target.value)}
                         placeholder={t.cart.artistPlaceholder}
@@ -584,6 +642,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                       <input
                         id="licensemodal-email"
                         required
+                        disabled={!exclusiveOfferAllowed}
                         type="email"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
@@ -600,6 +659,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                       </label>
                       <input
                         id="licensemodal-socialHandle"
+                        disabled={!exclusiveOfferAllowed}
                         value={socialHandle}
                         onChange={(e) => setSocialHandle(e.target.value)}
                         placeholder={t.cart.handlePlaceholder}
@@ -613,9 +673,12 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                       <input
                         id="licensemodal-offerAmount"
                         required
+                        disabled={!exclusiveOfferAllowed}
                         type="number"
                         min={50}
+                        step="1"
                         value={offerAmount}
+                        placeholder="500"
                         onChange={(e) => setOfferAmount(e.target.value)}
                         className={`${inputClass} font-mono-tech`}
                       />
@@ -629,6 +692,7 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                     <textarea
                       id="licensemodal-notes"
                       rows={2}
+                      disabled={!exclusiveOfferAllowed}
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
                       placeholder={t.customModal.notesPlaceholder}
@@ -786,7 +850,8 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                 <button
                   type="submit"
                   form="exclusive-offer-form"
-                  disabled={submitting || isSold}
+                  data-testid="exclusive-offer-submit-btn"
+                  disabled={submitting || !exclusiveOfferAllowed}
                   className="btn-accent inline-flex h-12 w-full items-center justify-center gap-2 rounded-[var(--radius-control)] text-sm font-bold disabled:opacity-40 cursor-pointer"
                 >
                   <Crown className="h-4 w-4" />

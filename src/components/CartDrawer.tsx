@@ -634,7 +634,15 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                                 {item.licenseKey === 'mp3'
                                   ? 'MP3 + PDF'
                                   : item.licenseKey === 'wav'
-                                  ? 'WAV + MP3 + PDF'
+                                  ? item.beat.tierFulfillment?.wav === 'manual_extra'
+                                    ? lang === 'ru'
+                                      ? 'MP3 + PDF сразу · WAV отдельно на почту'
+                                      : 'MP3 + PDF auto · WAV emailed separately'
+                                    : 'WAV + MP3 + PDF'
+                                  : item.licenseKey === 'stems' && item.beat.tierFulfillment?.stems === 'manual_extra'
+                                  ? lang === 'ru'
+                                    ? 'MP3 + PDF сразу · WAV + ZIP отдельно на почту'
+                                    : 'MP3 + PDF auto · WAV + ZIP emailed separately'
                                   : 'Stems + WAV + MP3 + PDF'}
                               </p>
                             </div>
@@ -918,17 +926,48 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     </div>
                   ) : null}
 
-                  <div data-testid="cart-manual-verification-notice" aria-live="polite" className="cart-delivery">
-                    {isLinkRequestFlow && (lang === 'ru'
-                      ? 'Когда ссылка будет готова, она появится на странице заказа. Уведомим по email. '
-                      : 'We’ll email you when the payment link is ready on your order page. ')}
-                    {activeExMethod && !isLinkRequestFlow && (lang === 'ru'
-                      ? 'Ссылка на оплату появится сразу на странице заказа. '
-                      : 'Your payment link will appear immediately on your order page. ')}
-                    {lang === 'ru'
-                      ? 'Без регистрации. После подтверждения оплаты владельцем откроются файлы и именная PDF-лицензия.'
-                      : 'No account required. Your files and personalized PDF license unlock after the owner confirms payment.'}
-                  </div>
+                  {(() => {
+                    const hasManualWav = items.some(
+                      (it) => it.licenseKey === 'wav' && it.beat.tierFulfillment?.wav === 'manual_extra'
+                    );
+                    const hasManualStems = items.some(
+                      (it) => it.licenseKey === 'stems' && it.beat.tierFulfillment?.stems === 'manual_extra'
+                    );
+                    const hasManualExtra = hasManualWav || hasManualStems;
+                    const emailTarget = email.trim();
+                    const manualDescRu = hasManualStems
+                      ? 'Мастер WAV и архив дорожек (ZIP)'
+                      : 'Мастер WAV';
+                    const manualDescEn = hasManualStems
+                      ? 'Master WAV and Stems ZIP'
+                      : 'Master WAV';
+                    return (
+                      <div data-testid="cart-manual-verification-notice" aria-live="polite" className="cart-delivery space-y-1.5">
+                        <p>
+                          {isLinkRequestFlow && (lang === 'ru'
+                            ? 'Когда ссылка будет готова, она появится на странице заказа. Уведомим по email. '
+                            : 'We’ll email you when the payment link is ready on your order page. ')}
+                          {activeExMethod && !isLinkRequestFlow && (lang === 'ru'
+                            ? 'Ссылка на оплату появится сразу на странице заказа. '
+                            : 'Your payment link will appear immediately on your order page. ')}
+                          {hasManualExtra
+                            ? lang === 'ru'
+                              ? 'Без регистрации. После подтверждения оплаты владельцем чистый MP3 и именная PDF-лицензия откроются автоматически.'
+                              : 'No account required. After the owner confirms payment, your clean MP3 and personalized PDF license unlock automatically.'
+                            : lang === 'ru'
+                            ? 'Без регистрации. После подтверждения оплаты владельцем откроются файлы и именная PDF-лицензия.'
+                            : 'No account required. Your files and personalized PDF license unlock after the owner confirms payment.'}
+                        </p>
+                        {hasManualExtra && (
+                          <p data-testid="cart-manual-files-notice" className="font-medium text-[var(--gold)]">
+                            {lang === 'ru'
+                              ? `${manualDescRu} продюсер отправит отдельно на указанный email${emailTarget ? ` (${emailTarget})` : ' из заказа'}.`
+                              : `The producer will separately send ${manualDescEn} to ${emailTarget ? emailTarget : 'the delivery email from your order'}.`}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   <h3 className="ticket-eyebrow pt-2">{lang === 'ru' ? 'Данные покупателя' : 'Buyer details'}</h3>
                   <div>

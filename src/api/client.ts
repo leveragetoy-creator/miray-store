@@ -940,6 +940,7 @@ export async function fetchAdminExchangeOrders(params?: {
   method?: string;
 }): Promise<{
   orders: Array<Record<string, any>>;
+  pendingManualCount?: number;
   finance: FinanceOverview;
   payoutBatches: PayoutBatch[];
   exclusiveReserves: Array<Record<string, any>>;
@@ -1036,6 +1037,30 @@ export async function markAdminOrderWaitingPayout(
   return handleJson(res);
 }
 
+export async function markAdminOrderManualFulfillment(
+  orderId: string,
+  payload: {
+    target?: 'all' | 'item' | 'format';
+    lineId?: string | null;
+    format?: string | null;
+    expectedVersion?: number | null;
+    note?: string;
+  }
+): Promise<{
+  ok: boolean;
+  order: Record<string, any>;
+  deduplicated?: boolean;
+  changedLabels?: string[];
+  pendingManualCount?: number;
+}> {
+  const res = await fetch(`/api/admin/exchange/orders/${encodeURIComponent(orderId)}/manual-fulfillment`, {
+    method: 'POST',
+    headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return handleJson(res);
+}
+
 export async function recordAdminOrderNetPayout(
   orderId: string,
   payload: { netPayoutCents: number; netPayoutCurrency?: string; note?: string }
@@ -1094,7 +1119,9 @@ export interface AdminBeatReadinessReport {
   files: Record<'mp3' | 'wav' | 'stems' | 'midi', { ok: boolean; status: string; reason: string }>;
   availableLicenses: LicenseKey[];
   tierAvailability?: Record<LicenseKey, 'ready' | 'unavailable' | 'temp_unavailable'>;
+  tierFulfillment?: Partial<Record<LicenseKey, 'auto' | 'manual_extra'>>;
   hasMissingFiles: boolean;
+  unsellableCore?: boolean;
   problemReasons?: string[];
 }
 
@@ -1103,11 +1130,12 @@ export interface AdminCatalogReadinessReport {
   publishedBeats: number;
   readyFullCount: number;
   missingFilesCount: number;
+  unsellableCount?: number;
   storageMode: 'supabase' | 'local';
   checkedAt: string;
   tierSummary: Record<
     LicenseKey,
-    { readyCount: number; unavailableCount: number; tempErrorCount: number }
+    { readyCount: number; manualExtraCount?: number; unavailableCount: number; tempErrorCount: number }
   >;
   reasonSummary: Record<
     | 'missing_link'

@@ -347,6 +347,16 @@ export async function createExchangeOrder({
         isFreeBogo: false,
         licenseRevision: 'v1',
         expectedFiles: snap.expectedFiles,
+        deliveryPlan: {
+          autoFiles: [...snap.expectedFiles],
+          manualFiles: [],
+          fulfillmentMode: 'auto',
+        },
+        manualFulfillment: {
+          required: false,
+          status: 'not_required',
+          formats: {},
+        },
         fileVersions: snap.fileVersions,
         missingAtCheckout: snap.missingFiles,
         termsSnapshot: {
@@ -391,6 +401,16 @@ export async function createExchangeOrder({
         priceCents: Math.round(Number(pi.price || 0) * 100),
         licenseRevision: 'v1',
         expectedFiles: snap.expectedFiles,
+        deliveryPlan: {
+          autoFiles: [...snap.expectedFiles],
+          manualFiles: [],
+          fulfillmentMode: 'auto',
+        },
+        manualFulfillment: {
+          required: false,
+          status: 'not_required',
+          formats: {},
+        },
         fileVersions: snap.fileVersions,
         missingAtCheckout: snap.missingFiles,
         termsSnapshot: {
@@ -406,7 +426,7 @@ export async function createExchangeOrder({
     }
 
     // ALWAYS verify complete deliverable readiness for ALL items on the server
-    // regardless of client requireCompleteAssets flag (prevents selling incomplete WAV/Stems kits!)
+    // regardless of client requireCompleteAssets flag (prevents selling incomplete kits!)
     const readiness = await inspectOrderItemsReadiness(normalizedItems, storeSnap, { fresh: true });
     if (!readiness.ok) {
       const allMissing = readiness.unavailableItems.flatMap((u) =>
@@ -419,6 +439,35 @@ export async function createExchangeOrder({
         unavailableItems: readiness.unavailableItems,
         missingFiles: allMissing,
         error: locale === 'en' ? readiness.summaryEn : readiness.summaryRu,
+      };
+    }
+
+    // Snapshot immutable per-item deliveryPlan (autoFiles vs manualFiles) & manualFulfillment state!
+    for (let i = 0; i < normalizedItems.length; i++) {
+      const check = readiness.perItem?.[i]?.check;
+      const autoFiles = Array.isArray(check?.autoFiles)
+        ? [...check.autoFiles]
+        : [...normalizedItems[i].expectedFiles];
+      const manualFiles = Array.isArray(check?.manualFiles) ? [...check.manualFiles] : [];
+      const formats = {};
+      for (const fmt of manualFiles) {
+        formats[fmt] = {
+          required: true,
+          status: 'pending',
+          sentAt: null,
+          sentBy: null,
+          channel: null,
+        };
+      }
+      normalizedItems[i].deliveryPlan = {
+        autoFiles,
+        manualFiles,
+        fulfillmentMode: manualFiles.length > 0 ? 'manual_extra' : 'auto',
+      };
+      normalizedItems[i].manualFulfillment = {
+        required: manualFiles.length > 0,
+        status: manualFiles.length > 0 ? 'pending' : 'not_required',
+        formats,
       };
     }
   }
@@ -553,6 +602,9 @@ export async function createExchangeOrder({
       status: 'pending',
       paymentState,
       deliveryState: 'not_started',
+      manualFulfillmentState: normalizedItems.some((it) => it.manualFulfillment?.required)
+        ? 'pending'
+        : 'not_required',
       paymentMethod: methodId,
       paymentLinkSnapshot: {
         method: methodId,
@@ -1760,6 +1812,13 @@ export async function confirmOrderPaymentByOwner({
     const freshStore = readStore();
     const freshOrder = freshStore.orders.find((o) => o.id === orderId) || result.order;
     const freshJob = freshStore.deliveryJobs.find((j) => j.id === deliveryJobId) || result.deliveryJob;
+    if (
+      telegramNotifierAdapter &&
+      freshOrder &&
+      (freshOrder.manualFulfillmentState === 'pending' || freshOrder.manualFulfillmentState === 'partial')
+    ) {
+      await telegramNotifierAdapter('manual_files_required', freshOrder, { siteUrl }).catch(() => {});
+    }
     return {
       ...result,
       order: freshOrder,
@@ -1768,7 +1827,160 @@ export async function confirmOrderPaymentByOwner({
     };
   }
 
+  if (
+    telegramNotifierAdapter &&
+    !result.deduplicated &&
+    result.order &&
+    (result.order.manualFulfillmentState === 'pending' || result.order.manualFulfillmentState === 'partial')
+  ) {
+    await telegramNotifierAdapter('manual_files_required', result.order, { siteUrl }).catch(() => {});
+  }
+
   return result;
+}
+
+export function recomputeOrderManualFulfillmentState(order) {
+  if (!order || !Array.isArray(order.items)) return 'not_required';
+  let totalReq = 0;
+  let totalSent = 0;
+  for (const item of order.items) {
+    const mf = item.manualFulfillment;
+    if (!mf || !mf.required || !mf.formats) continue;
+    const fmtKeys = Object.keys(mf.formats).filter((k) => mf.formats[k]?.required !== false);
+    if (fmtKeys.length === 0) {
+      mf.status = 'not_required';
+      continue;
+    }
+    let itemSent = 0;
+    for (const k of fmtKeys) {
+      totalReq += 1;
+      if (mf.formats[k]?.status === 'sent') {
+        itemSent += 1;
+        totalSent += 1;
+      }
+    }
+    mf.status = itemSent === 0 ? 'pending' : itemSent === fmtKeys.length ? 'sent' : 'partial';
+  }
+  if (totalReq === 0) return 'not_required';
+  if (totalSent === 0) return 'pending';
+  if (totalSent >= totalReq) return 'sent';
+  return 'partial';
+}
+
+export function listOrdersPendingManualFulfillment(store) {
+  return (store?.orders || [])
+    .filter(
+      (o) =>
+        o &&
+        !o.isTestOrder &&
+        o.paymentState === 'paid' &&
+        (o.manualFulfillmentState === 'pending' || o.manualFulfillmentState === 'partial')
+    )
+    .sort((a, b) => new Date(a.paidAt || a.createdAt).getTime() - new Date(b.paidAt || b.createdAt).getTime());
+}
+
+/**
+ * Records that the producer manually sent WAV and/or Stems ZIP to the buyer.
+ * ONLY records the fulfillment fact — never sends files, never re-confirms payment, never re-runs auto delivery!
+ */
+export async function markOrderManualFulfillmentSent({
+  orderId,
+  expectedVersion = null,
+  target = 'all', // 'all' | 'item' | 'format'
+  lineId = null,
+  format = null,
+  actor = 'owner',
+  channel = 'owner_telegram',
+  note = '',
+}) {
+  let updatedOrder = null;
+  let errRes = null;
+  let deduplicated = false;
+  let changedLabels = [];
+
+  await mutateStore((store) => {
+    const order = store.orders.find((o) => o.id === orderId);
+    if (!order) {
+      errRes = { status: 404, error: 'Заказ не найден.' };
+      return store;
+    }
+    if (expectedVersion !== null && expectedVersion !== undefined && Number(order.version) !== Number(expectedVersion)) {
+      errRes = { status: 409, code: 'VERSION_MISMATCH', error: 'Заказ уже изменился — обновите карточку.', order };
+      return store;
+    }
+    if (order.paymentState !== 'paid' || order.isTestOrder) {
+      errRes = { status: 409, error: 'Отметить отправку файлов можно только по оплаченному заказу.', order };
+      return store;
+    }
+    if (!order.manualFulfillmentState || order.manualFulfillmentState === 'not_required') {
+      errRes = { status: 409, error: 'Для этого заказа ручная отправка файлов не требуется.', order };
+      return store;
+    }
+
+    const nowIso = new Date().toISOString();
+    const cleanActor = clampText(actor, 64) || 'owner';
+    const cleanChannel = clampText(channel, 32) || 'owner_telegram';
+    const cleanNote = clampText(note, 240);
+    const prevManualState = order.manualFulfillmentState;
+
+    for (const item of order.items || []) {
+      const mf = item.manualFulfillment;
+      if (!mf || !mf.required || !mf.formats) continue;
+      if ((target === 'item' || target === 'format') && lineId && item.lineId !== lineId) continue;
+
+      for (const fmt of Object.keys(mf.formats)) {
+        if (target === 'format' && format && fmt !== format) continue;
+        const slot = mf.formats[fmt];
+        if (!slot || slot.required === false || slot.status === 'sent') continue;
+        slot.status = 'sent';
+        slot.sentAt = nowIso;
+        slot.sentBy = cleanActor;
+        slot.channel = cleanChannel;
+        if (cleanNote) slot.note = cleanNote;
+        changedLabels.push(`${item.beatTitle} (${fmt === 'wav' ? 'WAV' : fmt === 'stems' ? 'ZIP' : fmt.toUpperCase()})`);
+      }
+    }
+
+    if (changedLabels.length === 0) {
+      deduplicated = true;
+      updatedOrder = JSON.parse(JSON.stringify(order));
+      return store;
+    }
+
+    const nextManualState = recomputeOrderManualFulfillmentState(order);
+    order.manualFulfillmentState = nextManualState;
+    order.version = (Number(order.version) || 1) + 1;
+    order.updatedAt = nowIso;
+
+    // Only mark the whole order 'delivered' when BOTH auto delivery AND manual fulfillment are done!
+    const job = (store.deliveryJobs || []).find((j) => j.orderId === order.id);
+    const autoDone = Boolean(
+      job?.status === 'delivered' ||
+        job?.status === 'ready' ||
+        order.deliveryState === 'ready' ||
+        order.deliveryState === 'delivered'
+    );
+    if (nextManualState === 'sent' && autoDone) {
+      order.deliveryState = 'delivered';
+      order.status = 'delivered';
+      order.deliveredAt = order.deliveredAt || nowIso;
+    }
+
+    appendOrderHistory(order, {
+      actor: cleanActor,
+      channel: cleanChannel,
+      event: 'manual_files_marked_sent',
+      fromState: prevManualState,
+      toState: nextManualState,
+      note: `Отмечена ручная отправка: ${changedLabels.join(', ')}${cleanNote ? ` · ${cleanNote}` : ''}`,
+    });
+
+    updatedOrder = JSON.parse(JSON.stringify(order));
+    return store;
+  });
+
+  if (errRes) return { ok: false, ...errRes };
+  return { ok: true, deduplicated, changedLabels, order: updatedOrder };
 }
 
 /**
@@ -2107,7 +2319,10 @@ export async function processDeliveryJob(jobId, { siteUrl = '', workerId = null,
     const jobItem =
       acquiredJob.items.find((ji) => ji.lineId === orderItem.lineId) || acquiredJob.items[idx];
     const beat = storeSnap.beats.find((b) => b.id === orderItem.beatId);
-    const expectedFiles = orderItem.expectedFiles || expectedFilesForLicenseKey(orderItem.licenseKey);
+    const expectedFiles =
+      Array.isArray(orderItem.deliveryPlan?.autoFiles) && orderItem.deliveryPlan.autoFiles.length > 0
+        ? orderItem.deliveryPlan.autoFiles
+        : orderItem.expectedFiles || expectedFilesForLicenseKey(orderItem.licenseKey);
 
     // Resolve files from immutable snapshot first; if missing at checkout and owner subsequently uploaded master, allow completing missing slot
     const snapshotVersions = orderItem.fileVersions || {};
@@ -2244,11 +2459,13 @@ export async function processDeliveryJob(jobId, { siteUrl = '', workerId = null,
         note: job.lastError,
       });
     } else {
+      const manualPending =
+        order.manualFulfillmentState === 'pending' || order.manualFulfillmentState === 'partial';
       job.status = job.emailStatus === 'sent' ? 'delivered' : 'ready';
       job.lastError = null;
       job.updatedAt = nowIso;
-      order.deliveryState = job.emailStatus === 'sent' ? 'delivered' : 'ready';
-      order.status = job.emailStatus === 'sent' ? 'delivered' : 'paid';
+      order.deliveryState = !manualPending && job.emailStatus === 'sent' ? 'delivered' : 'ready';
+      order.status = !manualPending && job.emailStatus === 'sent' ? 'delivered' : 'paid';
       order.filesReadyAt = order.filesReadyAt || nowIso;
       order.updatedAt = nowIso;
       if (stopAfterPdf) {
@@ -2374,7 +2591,11 @@ export async function dispatchDeliveryEmail(
   for (let idx = 0; idx < order.items.length; idx++) {
     const item = order.items[idx];
     const links = [];
-    for (const fileKind of item.expectedFiles || ['mp3']) {
+    const downloadableFiles =
+      Array.isArray(item.deliveryPlan?.autoFiles) && item.deliveryPlan.autoFiles.length > 0
+        ? item.deliveryPlan.autoFiles
+        : item.expectedFiles || ['mp3'];
+    for (const fileKind of downloadableFiles) {
       const signedPath = createSignedOrderDownloadUrl({
         orderId: order.id,
         itemIndex: idx,
@@ -2464,12 +2685,16 @@ export async function dispatchDeliveryEmail(
       j.emailResends.push({ at: nowIso, actor, status: emailStatus, error: sendError || null });
     }
     if (emailSent) {
+      const manualPending =
+        o.manualFulfillmentState === 'pending' || o.manualFulfillmentState === 'partial';
       j.status = 'delivered';
       j.lastError = null;
       j.completedAt = j.completedAt || nowIso;
-      o.deliveryState = 'delivered';
-      o.status = 'delivered';
-      o.deliveredAt = o.deliveredAt || nowIso;
+      o.deliveryState = manualPending ? 'ready' : 'delivered';
+      o.status = manualPending ? 'paid' : 'delivered';
+      if (!manualPending) {
+        o.deliveredAt = o.deliveredAt || nowIso;
+      }
     } else {
       j.status = 'ready'; // files remain READY & downloadable!
       j.lastError = sendError || null;
@@ -2586,8 +2811,12 @@ export function serializeOrderForBuyer(order, store, { prePaymentReadiness = nul
 
   const items = (order.items || []).map((item, idx) => {
     const downloads = {};
+    const autoFiles =
+      Array.isArray(item.deliveryPlan?.autoFiles) && item.deliveryPlan.autoFiles.length > 0
+        ? item.deliveryPlan.autoFiles
+        : item.expectedFiles || expectedFilesForLicenseKey(item.licenseKey);
     if (isReady) {
-      for (const fileKind of item.expectedFiles || ['mp3']) {
+      for (const fileKind of autoFiles) {
         downloads[fileKind] = createSignedOrderDownloadUrl({
           orderId: order.id,
           itemIndex: idx,
@@ -2614,6 +2843,16 @@ export function serializeOrderForBuyer(order, store, { prePaymentReadiness = nul
       priceCents: item.priceCents,
       isFreeBogo: Boolean(item.isFreeBogo),
       expectedFiles: item.expectedFiles || expectedFilesForLicenseKey(item.licenseKey),
+      deliveryPlan: item.deliveryPlan || {
+        autoFiles,
+        manualFiles: [],
+        fulfillmentMode: 'auto',
+      },
+      manualFulfillment: item.manualFulfillment || {
+        required: false,
+        status: 'not_required',
+        formats: {},
+      },
       downloads: isReady ? downloads : null,
     };
   });
@@ -2654,6 +2893,7 @@ export function serializeOrderForBuyer(order, store, { prePaymentReadiness = nul
     paymentMethod: order.paymentMethod,
     paymentState: order.paymentState,
     deliveryState: order.deliveryState,
+    manualFulfillmentState: order.manualFulfillmentState || 'not_required',
     waitingPayout: Boolean(order.waitingPayout),
     deliveryNeedsAttention: Boolean(
       isPaid && !isReady && (order.deliveryState === 'failed' || job?.status === 'failed')

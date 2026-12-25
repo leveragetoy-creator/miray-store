@@ -341,6 +341,20 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
                   );
                 })}
               </div>
+              {beat.tierFulfillment?.[selectedKey] === 'manual_extra' && (selectedKey === 'wav' || selectedKey === 'stems') && (
+                <p
+                  data-testid="beat-detail-manual-delivery-note"
+                  className="mt-2 rounded-lg border border-[var(--gold)]/30 bg-[var(--bg-surface)] px-3 py-2 text-[11px] leading-snug text-zinc-200"
+                >
+                  {selectedKey === 'wav'
+                    ? lang === 'ru'
+                      ? 'MP3 без тегов и именной PDF откроются автоматически после подтверждения оплаты. Мастер WAV продюсер отправит отдельно на почту из заказа.'
+                      : 'Clean MP3 and your personalized PDF unlock automatically after payment confirmation. The producer will separately email the Master WAV to your order email.'
+                    : lang === 'ru'
+                    ? 'MP3 без тегов и именной PDF откроются автоматически после подтверждения оплаты. Мастер WAV и архив дорожек (stems) продюсер отправит отдельно на почту из заказа.'
+                    : 'Clean MP3 and your personalized PDF unlock automatically after payment confirmation. The producer will separately email the Master WAV and Stems ZIP to your order email.'}
+                </p>
+              )}
             </div>
           )}
 
