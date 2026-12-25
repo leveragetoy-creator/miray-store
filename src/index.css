@@ -30,12 +30,11 @@
   --radius-xl: 6px;
   --radius-lg: 5px;
   --radius-md: 4px;
-  --font-sans: "Manrope Variable", Arial, "Helvetica Neue", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Manrope Variable", Arial, "Helvetica Neue", ui-sans-serif, system-ui, sans-serif;
-  --font-poster: "Oswald Variable", Impact, sans-serif;
-  --font-mono: "Courier New", "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-  /* VHS technical display stack (--font-vhs): self-hosted VCR OSD Mono RUS+VHS icons + tabular monospace fallback */
-  --font-vhs: "VCR OSD Mono", var(--font-mono), monospace;
+  --font-sans: "VCR OSD Mono", "Manrope Variable", Arial, ui-monospace, monospace;
+  --font-display: "VCR OSD Mono", "Manrope Variable", Arial, ui-monospace, monospace;
+  --font-poster: "VCR OSD Mono", "Oswald Variable", Impact, ui-monospace, monospace;
+  --font-mono: "VCR OSD Mono", "Courier New", ui-monospace, SFMono-Regular, monospace;
+  --font-vhs: "VCR OSD Mono", "Courier New", ui-monospace, monospace;
 }
 
 :root {
@@ -89,6 +88,7 @@
 
   body {
     font-family: var(--font-sans);
+    font-synthesis-weight: none;
     background-color: var(--bg-root);
     color: var(--text-primary);
     min-height: 100vh;
