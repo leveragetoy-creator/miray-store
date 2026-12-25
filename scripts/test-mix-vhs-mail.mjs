@@ -437,7 +437,8 @@ try {
     await page.waitForTimeout(150);
     assert.deepEqual((await readTitles()).slice(0, 5), mixTrace.entryTop5, 'Liking beat does NOT reshuffle');
 
-    // Capture VHS computed font telemetry
+    // Capture VHS computed font telemetry (wait for document.fonts.ready)
+    await page.evaluate(() => document.fonts?.ready);
     mixTrace.computedFonts = await page.evaluate(() => {
       const pick = (sel) => {
         const el = document.querySelector(sel);
@@ -456,6 +457,10 @@ try {
     });
     assert.ok(mixTrace.computedFonts.remix?.fontFamily.includes('VCR OSD Mono'), 'VHS font stack applied to REMIX');
     assert.ok(mixTrace.computedFonts.spec?.fontFamily.includes('VCR OSD Mono'), 'VHS font stack applied to BPM/Key specs');
+    assert.ok(
+      mixTrace.computedFonts.loadedFaces.some((f) => f.includes('VCR OSD Mono') && f.endsWith(':loaded')),
+      `VCR OSD Mono webfont actually loaded (got ${mixTrace.computedFonts.loadedFaces.join(', ')})`
+    );
     assert.equal(font404s.length, 0, `Zero 404 font requests (got ${font404s.join(', ')})`);
 
     // Expand pagination via «Показать ещё» then click REMIX -> resets to 20, 0 top-5 overlap, keeps focus on REMIX

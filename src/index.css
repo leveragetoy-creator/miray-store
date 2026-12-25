@@ -3,6 +3,16 @@
 @import "@fontsource-variable/manrope";
 @import "@fontsource-variable/oswald";
 
+@font-face {
+  font-family: "VCR OSD Mono";
+  src:
+    url("/fonts/vcr-osd-mono-rus-vhs.woff") format("woff"),
+    url("/fonts/vcr-osd-mono-rus-vhs.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 @theme {
   --color-zinc-50: #fff5e7;
   --color-zinc-100: #f4ece2;
@@ -24,12 +34,7 @@
   --font-display: "Manrope Variable", Arial, "Helvetica Neue", ui-sans-serif, system-ui, sans-serif;
   --font-poster: "Oswald Variable", Impact, sans-serif;
   --font-mono: "Courier New", "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-  /*
-   * VHS technical display stack (--font-vhs).
-   * To enable local WOFF2 once commercial webfont licensing for VCR OSD Mono RUS+VHS Icons is verified:
-   * 1) Place the licensed file at public/fonts/vcr-osd-mono-rus-vhs.woff2 (with its license file)
-   * 2) Add @font-face { font-family: 'VCR OSD Mono'; src: url('/fonts/vcr-osd-mono-rus-vhs.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
-   */
+  /* VHS technical display stack (--font-vhs): self-hosted VCR OSD Mono RUS+VHS icons + tabular monospace fallback */
   --font-vhs: "VCR OSD Mono", var(--font-mono), monospace;
 }
 

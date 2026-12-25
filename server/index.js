@@ -4448,7 +4448,10 @@ if (fs.existsSync(distDir)) {
       setHeaders: (res, filePath) => {
         if (filePath.endsWith('.html')) {
           res.setHeader('Cache-Control', 'no-cache');
-        } else if (filePath.includes(`${path.sep}covers-ah${path.sep}`)) {
+        } else if (
+          filePath.includes(`${path.sep}covers-ah${path.sep}`) ||
+          filePath.includes(`${path.sep}fonts${path.sep}`)
+        ) {
           res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
         }
       },
@@ -4456,7 +4459,12 @@ if (fs.existsSync(distDir)) {
   );
 
   app.get('/{*splat}', (req, res, next) => {
-    if (req.path.startsWith('/api/') || req.path.startsWith('/uploads/') || req.path.startsWith('/covers-ah/')) {
+    if (
+      req.path.startsWith('/api/') ||
+      req.path.startsWith('/uploads/') ||
+      req.path.startsWith('/covers-ah/') ||
+      req.path.startsWith('/fonts/')
+    ) {
       return next();
     }
     if (!fs.existsSync(indexHtmlPath)) {
