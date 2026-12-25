@@ -45,7 +45,7 @@ import {
   transitionOrderByOwner,
   verifyOrderGuestAccess,
 } from './orderEngine.js';
-import { inspectBeatsReadinessBatched } from './assetReadiness.js';
+import { buildAdminCatalogReadinessReport, inspectBeatsReadinessBatched } from './assetReadiness.js';
 import { clampText } from './security.js';
 import {
   PRIVATE_DIR,
@@ -307,7 +307,7 @@ export function createExchangeRouter({
     });
   });
 
-  router.get('/exchange/orders/:orderCode', (req, res) => {
+  router.get('/exchange/orders/:orderCode', async (req, res) => {
     const store = readStore();
     const order = findOrderByCodeOrId(store, req.params.orderCode);
     if (!order || !authorizeOrderAccess(req, order, store)) {
@@ -315,9 +315,13 @@ export function createExchangeRouter({
         error: 'Для доступа к заказу нужна защищённая ссылка из письма или вход в аккаунт.',
       });
     }
+    let prePaymentReadiness = null;
+    if (['awaiting_payment', 'awaiting_link', 'needs_info'].includes(order.paymentState)) {
+      prePaymentReadiness = await inspectOrderItemsReadiness(order.items || [], store, { fresh: true });
+    }
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    return res.json({ order: serializeOrderForBuyer(order, store) });
+    return res.json({ order: serializeOrderForBuyer(order, store, { prePaymentReadiness }) });
   });
 
   router.post(
@@ -988,17 +992,16 @@ export function createExchangeRouter({
   router.get('/admin/exchange/catalog-readiness', requireAdmin, async (req, res) => {
     const store = readStore();
     const filter = String(req.query.filter || 'all');
+    const tier = String(req.query.tier || 'all').toLowerCase();
     const fresh = req.query.fresh === '1' || req.query.fresh === 'true';
     const allBeats = store.beats || [];
     const reports = await inspectBeatsReadinessBatched(allBeats, { fresh });
-    const missingCount = reports.filter((r) => r.hasMissingFiles).length;
-    const filtered = filter === 'missing' ? reports.filter((r) => r.hasMissingFiles) : reports;
-    return res.json({
-      totalBeats: allBeats.length,
-      readyFullCount: reports.length - missingCount,
-      missingFilesCount: missingCount,
-      items: filtered,
+    const report = buildAdminCatalogReadinessReport(allBeats, reports, {
+      filter,
+      tier,
+      storageMode: isSupabaseEnabled() ? 'supabase' : 'local',
     });
+    return res.json(report);
   });
 
   router.post('/admin/exchange/orders/:id/retry-delivery', requireAdmin, async (req, res) => {

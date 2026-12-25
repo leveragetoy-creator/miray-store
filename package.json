@@ -27,7 +27,8 @@
     "test:recheck-playhead": "node scripts/test-recheck-playhead-fixes.mjs",
     "test:instant": "node scripts/test-instant-checkout.mjs && node scripts/test-backup-mode.mjs",
     "test:payout": "node scripts/test-exchange-payout.mjs",
-    "test:verify-all": "npm run typecheck && npm run test:i18n && npm run test:deals && node scripts/test-exchange-payments.mjs && node scripts/test-full-acceptance.mjs && npm run test:order-e2e && npm run test:owner-tg && npm run test:audit && npm run test:tier-sync && npm run test:playhead-covers && npm run test:recheck-playhead && npm run test:instant && npm run test:payout"
+    "test:availability-172": "node scripts/test-license-availability-172.mjs",
+    "test:verify-all": "npm run typecheck && npm run test:i18n && npm run test:deals && node scripts/test-exchange-payments.mjs && node scripts/test-full-acceptance.mjs && npm run test:order-e2e && npm run test:owner-tg && npm run test:audit && npm run test:tier-sync && npm run test:playhead-covers && npm run test:recheck-playhead && npm run test:instant && npm run test:payout && npm run test:availability-172"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^5.3.2",

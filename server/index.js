@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import cors from 'cors';
@@ -30,6 +31,8 @@ import {
   readPrivateObject,
   readStore,
   resolveAuthConfig,
+  savePrivateObject,
+  deletePrivateObject,
   sanitizeAdminAuthConfig,
   sanitizeGuestSettings,
   sanitizePublicAuthProviders,
@@ -38,7 +41,14 @@ import {
   sanitizeUser,
 } from './storage.js';
 import { sanitizePublicExchangeMethods } from './exchange.js';
-import { inspectBeatCatalogReadiness, inspectBeatsReadinessBatched } from './assetReadiness.js';
+import {
+  buildCatalogTierSummary,
+  clearAssetReadinessCache,
+  inspectBeatCatalogReadiness,
+  inspectBeatsReadinessBatched,
+  inspectZipEntryNames,
+  zipEntriesContainMidi,
+} from './assetReadiness.js';
 import { createExchangeRouter } from './exchangeRoutes.js';
 import { setGrowthAdapters } from './growthEngine.js';
 import {
@@ -246,16 +256,35 @@ function generateSafeFilename(originalName, fallbackExt) {
   return `${Date.now()}-${rand}${safeExt}`;
 }
 
+const MASTER_FIELD_KIND = {
+  masterMp3: 'mp3',
+  masterWav: 'wav',
+  masterStems: 'stems',
+  masterMidi: 'midi',
+};
+
 const uploadStorage = multer.diskStorage({
   destination: (_req, file, cb) => {
-    if (file.fieldname === 'audio' || file.fieldname === 'demoAudio') {
+    if (MASTER_FIELD_KIND[file.fieldname]) {
+      // Private masters NEVER land in public UPLOADS_DIR
+      cb(null, os.tmpdir());
+    } else if (file.fieldname === 'audio' || file.fieldname === 'demoAudio') {
       cb(null, AUDIO_DIR);
     } else {
       cb(null, COVERS_DIR);
     }
   },
   filename: (_req, file, cb) => {
-    const fallback = file.fieldname === 'audio' || file.fieldname === 'demoAudio' ? '.mp3' : '.webp';
+    const fallback =
+      file.fieldname === 'masterWav'
+        ? '.wav'
+        : file.fieldname === 'masterStems'
+        ? '.zip'
+        : file.fieldname === 'masterMidi'
+        ? '.mid'
+        : file.fieldname === 'audio' || file.fieldname === 'demoAudio' || file.fieldname === 'masterMp3'
+        ? '.mp3'
+        : '.webp';
     cb(null, generateSafeFilename(file.originalname, fallback));
   },
 });
@@ -263,14 +292,35 @@ const uploadStorage = multer.diskStorage({
 const upload = multer({
   storage: uploadStorage,
   limits: {
-    fileSize: 100 * 1024 * 1024, // 100MB max
+    fileSize: 250 * 1024 * 1024, // 250MB max (supports WAV + Stems ZIP)
   },
   fileFilter: (_req, file, cb) => {
-    if (file.fieldname === 'audio' || file.fieldname === 'demoAudio') {
+    if (file.fieldname === 'audio' || file.fieldname === 'demoAudio' || file.fieldname === 'masterMp3') {
       const ok =
         file.mimetype.startsWith('audio/') ||
         /\.(mp3|wav|ogg|flac|m4a|aac)$/i.test(file.originalname);
       return ok ? cb(null, true) : cb(new Error('Invalid audio file format'));
+    }
+    if (file.fieldname === 'masterWav') {
+      const ok =
+        file.mimetype.includes('wav') ||
+        file.mimetype === 'application/octet-stream' ||
+        /\.wav$/i.test(file.originalname);
+      return ok ? cb(null, true) : cb(new Error('Invalid WAV master file format'));
+    }
+    if (file.fieldname === 'masterStems') {
+      const ok =
+        file.mimetype.includes('zip') ||
+        file.mimetype === 'application/octet-stream' ||
+        /\.zip$/i.test(file.originalname);
+      return ok ? cb(null, true) : cb(new Error('Invalid Stems ZIP file format'));
+    }
+    if (file.fieldname === 'masterMidi') {
+      const ok =
+        file.mimetype.includes('midi') ||
+        file.mimetype === 'application/octet-stream' ||
+        /\.midi?$/i.test(file.originalname);
+      return ok ? cb(null, true) : cb(new Error('Invalid MIDI file format'));
     }
     if (file.fieldname === 'cover') {
       const ok =
@@ -281,6 +331,39 @@ const upload = multer({
     return cb(null, true);
   },
 });
+
+async function persistPrivateMasterFile(beatId, kind, file, assetVersion) {
+  if (!file || !file.path) return null;
+  try {
+    const buf = fs.readFileSync(file.path);
+    const extMap = { mp3: '.mp3', wav: '.wav', stems: '.zip', midi: '.mid' };
+    const mimeMap = {
+      mp3: 'audio/mpeg',
+      wav: 'audio/wav',
+      stems: 'application/zip',
+      midi: 'audio/midi',
+    };
+    const ext = extMap[kind] || path.extname(file.originalname || '').toLowerCase() || '.bin';
+    const key = `masters/${beatId}-${kind}-${assetVersion}${ext}`;
+    await savePrivateObject(key, buf, mimeMap[kind] || 'application/octet-stream');
+    let stemsMetadata = null;
+    if (kind === 'stems') {
+      const entries = inspectZipEntryNames(buf);
+      stemsMetadata = {
+        hasMidi: zipEntriesContainMidi(entries),
+        entriesCount: entries.length,
+        checkedAt: new Date().toISOString(),
+      };
+    }
+    return { key, stemsMetadata };
+  } finally {
+    try {
+      if (file.path && fs.existsSync(file.path)) fs.unlinkSync(file.path);
+    } catch {
+      // ignore temp cleanup failure
+    }
+  }
+}
 
 function requireAdmin(req, res, next) {
   if (!verifyAdminCsrfOrigin(req)) {
@@ -1609,11 +1692,13 @@ app.get('/api/health', (_req, res) => {
 
 app.get('/api/store', async (req, res) => {
   const store = readStore();
+  const fresh = req.query.fresh === '1' || req.query.fresh === 'true';
   const visible = store.beats
     .filter((b) => b.status !== 'draft' && b.status !== 'archived')
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  const readinessList = await inspectBeatsReadinessBatched(visible, { fresh: false });
+  const readinessList = await inspectBeatsReadinessBatched(visible, { fresh });
   const publicBeats = visible.map((b, i) => sanitizePublicBeat(b, readinessList[i]));
+  const tierCatalogSummary = buildCatalogTierSummary(visible, readinessList);
   const publicPacks = (store.packs || []).filter((p) => p.published);
 
   res.json({
@@ -1624,6 +1709,7 @@ app.get('/api/store', async (req, res) => {
     exchangePayments: sanitizePublicExchangeMethods(store),
     licenses: store.licenses,
     beats: publicBeats,
+    tierCatalogSummary,
     packs: publicPacks,
   });
 });
@@ -1634,6 +1720,11 @@ app.get('/api/beats', async (req, res) => {
   const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 20));
   const offset = Math.max(0, Number(req.query.offset) || 0);
   const compact = req.query.compact === '1' || req.query.compact === 'true';
+  const fresh = req.query.fresh === '1' || req.query.fresh === 'true';
+  const licenseFilter = String(req.query.licenseKey || '').trim().toLowerCase();
+  const validLicenseFilter = ['mp3', 'wav', 'stems', 'unlimited', 'exclusive'].includes(licenseFilter)
+    ? licenseFilter
+    : '';
 
   const favRaw = typeof req.query.favorites === 'string' ? req.query.favorites.trim() : '';
   const favoriteIds = favRaw ? favRaw.split(',').map((s) => s.trim()).filter(Boolean) : null;
@@ -1652,11 +1743,29 @@ app.get('/api/beats', async (req, res) => {
     favoriteIds,
   });
 
-  const sliceRaw = exactItems.slice(offset, offset + limit);
+  let eligibleExact = exactItems;
+  let exactReadinessMap = null;
+  if (validLicenseFilter) {
+    const allR = await inspectBeatsReadinessBatched(exactItems, { fresh });
+    exactReadinessMap = new Map();
+    eligibleExact = [];
+    for (let i = 0; i < exactItems.length; i++) {
+      const b = exactItems[i];
+      const r = allR[i];
+      if (b.status === 'active' && r?.tierAvailability?.[validLicenseFilter] === 'ready') {
+        eligibleExact.push(b);
+        exactReadinessMap.set(b.id, r);
+      }
+    }
+  }
+
+  const sliceRaw = eligibleExact.slice(offset, offset + limit);
   const simRaw = offset === 0 ? similarItems : [];
   const [sliceReadiness, simReadiness] = await Promise.all([
-    inspectBeatsReadinessBatched(sliceRaw, { fresh: false }),
-    inspectBeatsReadinessBatched(simRaw, { fresh: false }),
+    exactReadinessMap
+      ? Promise.resolve(sliceRaw.map((b) => exactReadinessMap.get(b.id)))
+      : inspectBeatsReadinessBatched(sliceRaw, { fresh }),
+    inspectBeatsReadinessBatched(simRaw, { fresh }),
   ]);
 
   const formatItem = (b, readiness) => {
@@ -1671,10 +1780,10 @@ app.get('/api/beats', async (req, res) => {
   return res.json({
     items: pageSlice,
     similarItems: simRaw.map((b, i) => formatItem(b, simReadiness[i])),
-    total: exactItems.length,
+    total: eligibleExact.length,
     offset,
     limit,
-    hasMore: offset + limit < exactItems.length,
+    hasMore: offset + limit < eligibleExact.length,
     parsedQuery: parsed,
   });
 });
@@ -3038,6 +3147,10 @@ app.post(
     { name: 'audio', maxCount: 1 },
     { name: 'cover', maxCount: 1 },
     { name: 'demoAudio', maxCount: 1 },
+    { name: 'masterMp3', maxCount: 1 },
+    { name: 'masterWav', maxCount: 1 },
+    { name: 'masterStems', maxCount: 1 },
+    { name: 'masterMidi', maxCount: 1 },
   ]),
   async (req, res) => {
     const files = req.files || {};
@@ -3095,6 +3208,7 @@ app.post(
       mp3Url: String(parsedDelivery?.mp3Url || '').trim(),
       wavUrl: String(parsedDelivery?.wavUrl || '').trim(),
       stemsUrl: String(parsedDelivery?.stemsUrl || '').trim(),
+      midiUrl: String(parsedDelivery?.midiUrl || '').trim(),
     };
 
     const uploadedAudioUrl = await persistUploadedFile(audioFile, 'audio');
@@ -3102,6 +3216,20 @@ app.post(
       ? await persistUploadedFile(demoAudioFile, 'audio')
       : String(body.demoAudioUrl || '').trim();
     const newBeatId = crypto.randomUUID();
+    const initialAssetVersion = 'v1';
+    const privateMasters = {};
+    const masterVersions = {};
+    let stemsMetadata = null;
+    for (const [field, kind] of Object.entries(MASTER_FIELD_KIND)) {
+      const mFile = files[field]?.[0];
+      if (!mFile) continue;
+      const saved = await persistPrivateMasterFile(newBeatId, kind, mFile, initialAssetVersion);
+      if (saved?.key) {
+        privateMasters[kind] = saved.key;
+        masterVersions[kind] = initialAssetVersion;
+        if (saved.stemsMetadata) stemsMetadata = saved.stemsMetadata;
+      }
+    }
     const existingCoverUrl = String(body.existingCoverUrl || '').trim();
     const isValidExistingCover =
       existingCoverUrl.startsWith('/uploads/') ||
@@ -3194,6 +3322,10 @@ app.post(
       waveform: normalizeWaveform(body.waveform),
       prices,
       deliveryLinks,
+      privateMasters,
+      assetVersion: initialAssetVersion,
+      masterVersions,
+      ...(stemsMetadata ? { stemsMetadata } : {}),
       featured: body.featured === 'true' || body.featured === true,
       freeDownload: body.freeDownload === 'true' || body.freeDownload === true,
       status: ['active', 'sold', 'draft', 'archived'].includes(body.status) ? body.status : 'active',
@@ -3208,6 +3340,7 @@ app.post(
       s.beats.unshift(newBeat);
       return s;
     });
+    clearAssetReadinessCache();
 
     return res.status(201).json({
       beat: {
@@ -3225,6 +3358,10 @@ app.put(
     { name: 'audio', maxCount: 1 },
     { name: 'cover', maxCount: 1 },
     { name: 'demoAudio', maxCount: 1 },
+    { name: 'masterMp3', maxCount: 1 },
+    { name: 'masterWav', maxCount: 1 },
+    { name: 'masterStems', maxCount: 1 },
+    { name: 'masterMidi', maxCount: 1 },
   ]),
   async (req, res) => {
     const { id } = req.params;
@@ -3237,6 +3374,24 @@ app.put(
     const uploadedAudioUrl = audioFile ? await persistUploadedFile(audioFile, 'audio') : null;
     const uploadedCoverUrl = coverFile ? await persistUploadedFile(coverFile, 'covers') : null;
     const uploadedDemoUrl = demoAudioFile ? await persistUploadedFile(demoAudioFile, 'audio') : null;
+
+    const prevStoreSnap = readStore();
+    const prevBeat = prevStoreSnap.beats.find((b) => b.id === id);
+    const hasAnyMasterUpload = Object.keys(MASTER_FIELD_KIND).some((f) => Boolean(files[f]?.[0]));
+    const nextMasterVersion = hasAnyMasterUpload ? `v${Date.now()}` : prevBeat?.assetVersion || 'v1';
+    const uploadedMasters = {};
+    let uploadedStemsMeta = null;
+    if (prevBeat && hasAnyMasterUpload) {
+      for (const [field, kind] of Object.entries(MASTER_FIELD_KIND)) {
+        const mFile = files[field]?.[0];
+        if (!mFile) continue;
+        const saved = await persistPrivateMasterFile(prevBeat.id, kind, mFile, nextMasterVersion);
+        if (saved?.key) {
+          uploadedMasters[kind] = saved.key;
+          if (saved.stemsMetadata) uploadedStemsMeta = saved.stemsMetadata;
+        }
+      }
+    }
 
     let updatedBeat = null;
     let oldAudioUrl = null;
@@ -3283,8 +3438,22 @@ app.put(
             mp3Url: String(parsedDelivery.mp3Url || '').trim(),
             wavUrl: String(parsedDelivery.wavUrl || '').trim(),
             stemsUrl: String(parsedDelivery.stemsUrl || '').trim(),
+            midiUrl: String(parsedDelivery.midiUrl ?? existing.deliveryLinks?.midiUrl ?? '').trim(),
           }
-        : existing.deliveryLinks || { mp3Url: '', wavUrl: '', stemsUrl: '' };
+        : existing.deliveryLinks || { mp3Url: '', wavUrl: '', stemsUrl: '', midiUrl: '' };
+
+      const nextPrivateMasters = { ...(existing.privateMasters || {}), ...uploadedMasters };
+      const nextMasterVersions = { ...(existing.masterVersions || {}) };
+      for (const kind of Object.keys(uploadedMasters)) {
+        nextMasterVersions[kind] = existing.assetVersion || 'v1';
+      }
+      for (const kind of ['mp3', 'wav', 'stems', 'midi']) {
+        const clearFlag = body[`clearMaster${kind[0].toUpperCase()}${kind.slice(1)}`];
+        if (clearFlag === 'true' || clearFlag === true) {
+          delete nextPrivateMasters[kind];
+          delete nextMasterVersions[kind];
+        }
+      }
 
       const parseOptList = (rawVal, fallback) => {
         if (rawVal === undefined) return fallback;
@@ -3384,6 +3553,9 @@ app.put(
         waveform: body.waveform ? normalizeWaveform(body.waveform) : existing.waveform,
         prices,
         deliveryLinks,
+        privateMasters: nextPrivateMasters,
+        masterVersions: nextMasterVersions,
+        ...(uploadedStemsMeta ? { stemsMetadata: uploadedStemsMeta } : {}),
         featured:
           body.featured !== undefined
             ? body.featured === 'true' || body.featured === true
@@ -3410,14 +3582,101 @@ app.put(
     if (!updatedBeat) {
       return res.status(404).json({ error: 'Beat not found.' });
     }
+    clearAssetReadinessCache();
+    const freshReadiness = await inspectBeatCatalogReadiness(updatedBeat, { fresh: true });
     return res.json({
       beat: {
         ...updatedBeat,
+        availableLicenses: freshReadiness.availableLicenses,
+        tierAvailability: freshReadiness.tierAvailability,
         displayCoverUrl: resolveBeatCoverPresentation(updatedBeat).coverUrl,
       },
+      readiness: freshReadiness,
     });
   }
 );
+
+app.post(
+  '/api/admin/beats/:id/masters',
+  requireAdmin,
+  upload.fields([
+    { name: 'masterMp3', maxCount: 1 },
+    { name: 'masterWav', maxCount: 1 },
+    { name: 'masterStems', maxCount: 1 },
+    { name: 'masterMidi', maxCount: 1 },
+  ]),
+  async (req, res) => {
+    const { id } = req.params;
+    const files = req.files || {};
+    const storeSnap = readStore();
+    const beat = storeSnap.beats.find((b) => b.id === id);
+    if (!beat) return res.status(404).json({ error: 'Beat not found.' });
+
+    const verStamp = `v${Date.now()}`;
+    const uploaded = {};
+    let stemsMeta = null;
+    for (const [field, kind] of Object.entries(MASTER_FIELD_KIND)) {
+      const mFile = files[field]?.[0];
+      if (!mFile) continue;
+      const saved = await persistPrivateMasterFile(beat.id, kind, mFile, verStamp);
+      if (saved?.key) {
+        uploaded[kind] = saved.key;
+        if (saved.stemsMetadata) stemsMeta = saved.stemsMetadata;
+      }
+    }
+    if (Object.keys(uploaded).length === 0) {
+      return res.status(400).json({ error: 'Attach at least one master file (MP3, WAV, Stems ZIP, or MIDI).' });
+    }
+
+    let updatedBeat = null;
+    await mutateStore((s) => {
+      const target = s.beats.find((b) => b.id === id);
+      if (!target) return s;
+      const currentVer = target.assetVersion || 'v1';
+      target.privateMasters = { ...(target.privateMasters || {}), ...uploaded };
+      target.masterVersions = { ...(target.masterVersions || {}) };
+      for (const k of Object.keys(uploaded)) {
+        target.masterVersions[k] = currentVer;
+      }
+      if (stemsMeta) target.stemsMetadata = stemsMeta;
+      updatedBeat = target;
+      return s;
+    });
+    clearAssetReadinessCache();
+    const readiness = await inspectBeatCatalogReadiness(updatedBeat, { fresh: true });
+    return res.json({ ok: true, readiness });
+  }
+);
+
+app.delete('/api/admin/beats/:id/masters/:kind', requireAdmin, async (req, res) => {
+  const { id, kind } = req.params;
+  if (!['mp3', 'wav', 'stems', 'midi'].includes(kind)) {
+    return res.status(400).json({ error: 'Invalid master kind.' });
+  }
+  let oldKey = null;
+  let updatedBeat = null;
+  await mutateStore((s) => {
+    const target = s.beats.find((b) => b.id === id);
+    if (!target) return s;
+    if (target.privateMasters && target.privateMasters[kind]) {
+      oldKey = target.privateMasters[kind];
+      delete target.privateMasters[kind];
+    }
+    if (target.masterVersions && target.masterVersions[kind]) {
+      delete target.masterVersions[kind];
+    }
+    if (kind === 'stems' && target.stemsMetadata) {
+      delete target.stemsMetadata;
+    }
+    updatedBeat = target;
+    return s;
+  });
+  if (!updatedBeat) return res.status(404).json({ error: 'Beat not found.' });
+  if (oldKey) await deletePrivateObject(oldKey).catch(() => {});
+  clearAssetReadinessCache();
+  const readiness = await inspectBeatCatalogReadiness(updatedBeat, { fresh: true });
+  return res.json({ ok: true, readiness });
+});
 
 app.delete('/api/beats/:id', requireAdmin, async (req, res) => {
   const { id } = req.params;
@@ -3435,6 +3694,7 @@ app.delete('/api/beats/:id', requireAdmin, async (req, res) => {
   if (!removed) {
     return res.status(404).json({ error: 'Beat not found.' });
   }
+  clearAssetReadinessCache();
   return res.json({ ok: true, id });
 });
 

@@ -316,8 +316,8 @@ export const DiscoverPage: React.FC<DiscoverPageProps> = ({
               <span>
                 {displayPrice.isUnavailable
                   ? lang === 'ru'
-                    ? 'Тариф недоступен'
-                    : 'Tier unavailable'
+                    ? 'Пока недоступно'
+                    : 'Currently unavailable'
                   : displayPrice.isExclusive
                   ? t.catalog.makeOfferShort
                   : `${t.licensing.addToCart} • ${formatMoney(displayPrice.price!)}`}

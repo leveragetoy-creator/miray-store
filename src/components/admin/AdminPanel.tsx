@@ -36,7 +36,7 @@ import {
 } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
-import type { AdminOverviewData, AnalyticsRange, Beat } from '../../types/store';
+import type { AdminOverviewData, AnalyticsRange, Beat, LicenseKey } from '../../types/store';
 import { formatDuration } from '../../utils/audioPeaks';
 import { formatMoney } from '../../utils/cartDeals';
 import { AnalyticsTab } from './AnalyticsTab';
@@ -81,8 +81,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [selectedBeatIds, setSelectedBeatIds] = useState<string[]>([]);
   const [bulkDeleting, setBulkDeleting] = useState(false);
-  const [beatsFilesFilter, setBeatsFilesFilter] = useState<'all' | 'missing'>('all');
+  const [beatsFilesFilter, setBeatsFilesFilter] = useState<string>('all');
   const [readinessByBeatId, setReadinessByBeatId] = useState<Record<string, AdminBeatReadinessReport>>({});
+  const [catalogReadinessMeta, setCatalogReadinessMeta] = useState<{
+    publishedBeats: number;
+    storageMode: 'supabase' | 'local';
+    checkedAt: string;
+    tierSummary: Record<LicenseKey, { readyCount: number; unavailableCount: number; tempErrorCount: number }>;
+    reasonSummary: Record<string, number>;
+  } | null>(null);
   const [missingFilesCount, setMissingFilesCount] = useState(0);
   const [loadingReadiness, setLoadingReadiness] = useState(false);
 
@@ -97,6 +104,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
       }
       setReadinessByBeatId(map);
       setMissingFilesCount(report.missingFilesCount || 0);
+      if (report.tierSummary && report.reasonSummary) {
+        setCatalogReadinessMeta({
+          publishedBeats: report.publishedBeats || 0,
+          storageMode: report.storageMode || 'local',
+          checkedAt: report.checkedAt || '',
+          tierSummary: report.tierSummary,
+          reasonSummary: report.reasonSummary,
+        });
+      }
     } catch {
       // ignore transient readiness check error
     } finally {
@@ -467,11 +483,113 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
               </div>
             )}
 
+            {catalogReadinessMeta && (
+              <div
+                data-testid="admin-readiness-summary"
+                className="rounded-2xl border border-white/10 bg-[var(--bg-surface)] p-4 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-mono-tech text-[11px] font-bold uppercase tracking-wider text-[var(--gold)]">
+                      {ru ? 'Диагностика готовности файлов и тарифов' : 'Catalog File & Tier Readiness'}
+                    </p>
+                    <p className="text-[11px] text-zinc-400">
+                      {ru
+                        ? `Опубликовано битов: ${catalogReadinessMeta.publishedBeats} · Хранилище: ${catalogReadinessMeta.storageMode === 'supabase' ? 'Supabase Private' : 'Локальный диск'}`
+                        : `Published beats: ${catalogReadinessMeta.publishedBeats} · Storage: ${catalogReadinessMeta.storageMode === 'supabase' ? 'Supabase Private' : 'Local disk'}`}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={loadingReadiness}
+                    onClick={() => loadCatalogReadiness(true)}
+                    className="rounded-xl border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:text-white cursor-pointer disabled:opacity-50"
+                  >
+                    {loadingReadiness ? (ru ? 'Проверка…' : 'Checking…') : ru ? 'Перепроверить сейчас' : 'Re-check now'}
+                  </button>
+                </div>
+
+                {/* Tier availability summary across published catalog */}
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                  {(['mp3', 'wav', 'stems', 'unlimited', 'exclusive'] as const).map((tierKey) => {
+                    const stat = catalogReadinessMeta.tierSummary[tierKey] || { readyCount: 0, unavailableCount: 0, tempErrorCount: 0 };
+                    const tierLabel =
+                      tierKey === 'mp3'
+                        ? 'MP3 Lease'
+                        : tierKey === 'wav'
+                        ? 'WAV Lease'
+                        : tierKey === 'stems'
+                        ? 'Trackout Stems'
+                        : tierKey === 'unlimited'
+                        ? 'Unlimited'
+                        : 'Exclusive';
+                    return (
+                      <div
+                        key={tierKey}
+                        data-testid={`admin-tier-stat-${tierKey}`}
+                        className="rounded-xl border border-white/10 bg-black/30 px-3 py-2"
+                      >
+                        <p className="font-mono-tech text-[10px] uppercase text-zinc-400">{tierLabel}</p>
+                        <p className="mt-0.5 font-mono-tech text-sm font-bold text-white">
+                          <span className={stat.readyCount > 0 ? 'text-emerald-300' : 'text-amber-300'}>
+                            {stat.readyCount}
+                          </span>
+                          <span className="text-zinc-500"> / {catalogReadinessMeta.publishedBeats}</span>
+                        </p>
+                        {stat.tempErrorCount > 0 && (
+                          <p className="text-[10px] text-rose-300">
+                            {ru ? `Сбой проверки: ${stat.tempErrorCount}` : `Check error: ${stat.tempErrorCount}`}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Reason breakdown filter pills */}
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="text-zinc-500 mr-1">{ru ? 'Причины:' : 'Reasons:'}</span>
+                  {(
+                    [
+                      ['missing_link', ru ? 'Нет привязки' : 'Unlinked'],
+                      ['missing_object', ru ? 'Нет объекта' : 'Missing object'],
+                      ['access_denied', ru ? 'Отказ доступа' : 'Access denied'],
+                      ['temporary_error', ru ? 'Временная ошибка' : 'Temp error'],
+                      ['missing_version', ru ? 'Нет версии' : 'Missing version'],
+                      ['unsupported_external', ru ? 'Внешний URL' : 'External URL'],
+                    ] as const
+                  ).map(([code, label]) => {
+                    const count = catalogReadinessMeta.reasonSummary[code] || 0;
+                    const active = beatsFilesFilter === code;
+                    return (
+                      <button
+                        key={code}
+                        type="button"
+                        data-testid={`admin-reason-filter-${code}`}
+                        onClick={() => setBeatsFilesFilter(active ? 'all' : code)}
+                        className={`rounded-lg border px-2 py-1 font-mono-tech text-[10px] cursor-pointer ${
+                          active
+                            ? 'border-[var(--gold)]/60 bg-[var(--gold)]/15 text-[var(--gold)]'
+                            : count > 0
+                            ? 'border-amber-500/30 bg-amber-500/10 text-amber-200 hover:border-amber-400/50'
+                            : 'border-white/10 bg-white/[0.03] text-zinc-500'
+                        }`}
+                      >
+                        {label}: {count}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {overview.beats
               .filter((b) => {
-                if (beatsFilesFilter !== 'missing') return true;
+                if (beatsFilesFilter === 'all') return true;
                 const rep = readinessByBeatId[b.id];
-                return rep ? rep.hasMissingFiles : true;
+                if (!rep) return beatsFilesFilter === 'missing';
+                if (beatsFilesFilter === 'missing') return rep.hasMissingFiles;
+                return Array.isArray(rep.problemReasons) && rep.problemReasons.includes(beatsFilesFilter);
               })
               .map((b) => {
               const isHeroFeatured = featuredBeatId === b.id;
@@ -479,8 +597,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
               const fileIssueLabel = (st: string) =>
                 st === 'missing_object'
                   ? ru ? 'нет объекта' : 'missing object'
-                  : st === 'access_error'
-                  ? ru ? 'ошибка доступа' : 'access error'
+                  : st === 'access_denied'
+                  ? ru ? 'отказ доступа' : 'access denied'
+                  : st === 'temporary_error' || st === 'access_error'
+                  ? ru ? 'временная ошибка' : 'temp error'
+                  : st === 'missing_version'
+                  ? ru ? 'нет версии' : 'missing version'
                   : st === 'unsupported_external'
                   ? ru ? 'внешний URL' : 'unsupported URL'
                   : ru ? 'нет привязки' : 'unlinked';
@@ -811,6 +933,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
           onClose={() => setShowBulkModal(false)}
           onCompleted={async () => {
             await loadOverview();
+            await loadCatalogReadiness(true);
             onStoreUpdated();
           }}
         />
@@ -830,6 +953,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onStoreUpdated }) => {
             setShowCreateModal(false);
             setEditingBeat(null);
             await loadOverview();
+            await loadCatalogReadiness(true);
             onStoreUpdated();
           }}
         />

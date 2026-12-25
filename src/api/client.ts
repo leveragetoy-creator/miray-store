@@ -211,8 +211,8 @@ export async function fetchMyOrders(): Promise<{ orders: Order[] }> {
 
 // ==================== STOREFRONT ====================
 
-export async function fetchStoreData(): Promise<StoreData> {
-  const res = await fetch('/api/store', {
+export async function fetchStoreData(fresh = false): Promise<StoreData> {
+  const res = await fetch(fresh ? '/api/store?fresh=1' : '/api/store', {
     headers: userAuthHeaders(),
   });
   return handleJson<StoreData>(res);
@@ -1090,26 +1090,49 @@ export interface AdminBeatReadinessReport {
   beatTitle: string;
   slug: string;
   status: string;
+  assetVersion?: string;
   files: Record<'mp3' | 'wav' | 'stems' | 'midi', { ok: boolean; status: string; reason: string }>;
   availableLicenses: LicenseKey[];
+  tierAvailability?: Record<LicenseKey, 'ready' | 'unavailable' | 'temp_unavailable'>;
   hasMissingFiles: boolean;
+  problemReasons?: string[];
+}
+
+export interface AdminCatalogReadinessReport {
+  totalBeats: number;
+  publishedBeats: number;
+  readyFullCount: number;
+  missingFilesCount: number;
+  storageMode: 'supabase' | 'local';
+  checkedAt: string;
+  tierSummary: Record<
+    LicenseKey,
+    { readyCount: number; unavailableCount: number; tempErrorCount: number }
+  >;
+  reasonSummary: Record<
+    | 'missing_link'
+    | 'missing_object'
+    | 'access_denied'
+    | 'temporary_error'
+    | 'missing_version'
+    | 'unsupported_external',
+    number
+  >;
+  items: AdminBeatReadinessReport[];
 }
 
 export async function fetchAdminCatalogReadiness(
-  filter: 'all' | 'missing' = 'all',
-  fresh = false
-): Promise<{
-  totalBeats: number;
-  readyFullCount: number;
-  missingFilesCount: number;
-  items: AdminBeatReadinessReport[];
-}> {
+  filter: string = 'all',
+  fresh = false,
+  tier: string = 'all'
+): Promise<AdminCatalogReadinessReport> {
   const qs = new URLSearchParams({ filter });
+  if (tier && tier !== 'all') qs.set('tier', tier);
   if (fresh) qs.set('fresh', '1');
   const res = await fetch(`/api/admin/exchange/catalog-readiness?${qs.toString()}`, {
     headers: adminAuthHeaders(),
   });
-  return handleJson(res);
+  return handleJson<AdminCatalogReadinessReport>(res);
 }
 
 export async function retryAdminOrderDelivery(orderId: string): Promise<Record<string, any>> {

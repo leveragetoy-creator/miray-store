@@ -216,8 +216,8 @@ export const StickyPlayer: React.FC<StickyPlayerProps> = ({
       ? t.catalog.sold
       : targetIsUnavailable
       ? lang === 'ru'
-        ? 'Недоступен'
-        : 'Unavailable'
+        ? 'Пока недоступно'
+        : 'Currently unavailable'
       : targetIsExclusive
       ? t.catalog.makeOfferShort
       : formatMoney(targetPrice!);

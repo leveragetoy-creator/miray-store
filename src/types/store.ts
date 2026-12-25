@@ -394,6 +394,21 @@ export interface BuyerExchangeOrder {
   filesReady: boolean;
   waitingPayout?: boolean;
   deliveryNeedsAttention?: boolean;
+  paymentLinkBlocked?: boolean;
+  canSubmitReceipt?: boolean;
+  paymentLinkAvailabilityError?: {
+    temporaryError: boolean;
+    summaryRu: string;
+    summaryEn: string;
+    unavailableItems: Array<{
+      beatId: string;
+      beatTitle: string;
+      licenseKey: string;
+      licenseName: string;
+      missingFiles: string[];
+      temporaryError: boolean;
+    }>;
+  } | null;
   emailStatus: string | null;
   createdAt: string;
   updatedAt: string;
@@ -429,6 +444,20 @@ export interface PayoutBatch {
   createdAt: string;
 }
 
+export interface TierCatalogStat {
+  eligibleCount: number;
+  unavailableCount: number;
+  temporaryErrorCount: number;
+  status: 'ready' | 'empty' | 'error';
+}
+
+export interface TierCatalogSummary {
+  totalPublished: number;
+  checkedAt: string;
+  hasTemporaryError: boolean;
+  tiers: Record<LicenseKey, TierCatalogStat>;
+}
+
 export interface StoreData {
   settings: StoreSettings;
   contactsUnlocked?: boolean;
@@ -437,6 +466,7 @@ export interface StoreData {
   exchangePayments?: PublicExchangePaymentsSummary;
   licenses: LicenseTier[];
   beats: Beat[];
+  tierCatalogSummary?: TierCatalogSummary;
   packs?: BeatPack[];
 }
 

@@ -2574,7 +2574,7 @@ export async function requestGuestOrderAccessRecovery({ email, orderCode = '', s
  * Builds a sanitized view of an order for the protected buyer status page.
  * NEVER exposes private storage keys, other orders, or raw master URLs!
  */
-export function serializeOrderForBuyer(order, store) {
+export function serializeOrderForBuyer(order, store, { prePaymentReadiness = null } = {}) {
   const job = (store.deliveryJobs || []).find((j) => j.orderId === order.id);
   const isPaid = order.paymentState === 'paid' || order.status === 'paid' || order.status === 'delivered';
   const isReady = Boolean(
@@ -2623,8 +2623,16 @@ export function serializeOrderForBuyer(order, store) {
   );
 
   const linkSnap = order.paymentLinkSnapshot || null;
+  const paymentLinkBlocked = Boolean(!isPaid && prePaymentReadiness && !prePaymentReadiness.ok);
   const canOpenPayment = Boolean(
-    order.paymentState === 'awaiting_payment' && linkSnap?.url && !linkSnap?.revoked
+    !paymentLinkBlocked &&
+      order.paymentState === 'awaiting_payment' &&
+      linkSnap?.url &&
+      !linkSnap?.revoked
+  );
+  const canSubmitReceipt = Boolean(
+    !isPaid &&
+      (order.paymentState === 'awaiting_payment' || order.paymentState === 'needs_info')
   );
 
   return {
@@ -2650,6 +2658,23 @@ export function serializeOrderForBuyer(order, store) {
     deliveryNeedsAttention: Boolean(
       isPaid && !isReady && (order.deliveryState === 'failed' || job?.status === 'failed')
     ),
+    paymentLinkBlocked,
+    canSubmitReceipt,
+    paymentLinkAvailabilityError: paymentLinkBlocked
+      ? {
+          temporaryError: Boolean(prePaymentReadiness.hasTemporaryError),
+          summaryRu: prePaymentReadiness.summaryRu,
+          summaryEn: prePaymentReadiness.summaryEn,
+          unavailableItems: (prePaymentReadiness.unavailableItems || []).map((u) => ({
+            beatId: u.beatId,
+            beatTitle: u.beatTitle,
+            licenseKey: u.licenseKey,
+            licenseName: u.licenseName,
+            missingFiles: u.missingFiles || [],
+            temporaryError: Boolean(u.temporaryError),
+          })),
+        }
+      : null,
     paymentLink: linkSnap
       ? {
           method: linkSnap.method,

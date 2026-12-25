@@ -440,9 +440,15 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
     );
   }
 
-  const canOpenPayment = order.paymentState === 'awaiting_payment' && Boolean(order.paymentLink?.url && !order.paymentLink?.revoked);
+  const canOpenPayment =
+    !order.paymentLinkBlocked &&
+    order.paymentState === 'awaiting_payment' &&
+    Boolean(order.paymentLink?.url && !order.paymentLink?.revoked);
   const manualPayPal = canOpenPayment && order.paymentMethod === 'paypal' && order.paymentLink?.amountMode === 'manual';
-  const canSubmitProof = order.paymentState === 'awaiting_payment' || order.paymentState === 'needs_info';
+  const canSubmitProof =
+    order.canSubmitReceipt !== undefined
+      ? order.canSubmitReceipt
+      : order.paymentState === 'awaiting_payment' || order.paymentState === 'needs_info';
   const canCancel = ['awaiting_link', 'awaiting_payment', 'needs_info'].includes(order.paymentState);
   const inPostPaymentFlow = ['under_review', 'on_hold', 'needs_info', 'paid'].includes(order.paymentState);
   const milestones = inPostPaymentFlow
@@ -572,6 +578,33 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
                 ? `Резерв Exclusive активен до ${order.exclusiveReserve.expiresAt ? new Date(order.exclusiveReserve.expiresAt).toLocaleTimeString() : '—'}.`
                 : `Exclusive reservation active until ${order.exclusiveReserve.expiresAt ? new Date(order.exclusiveReserve.expiresAt).toLocaleTimeString() : '—'}.`}
             </span>
+          </div>
+        )}
+
+        {order.paymentLinkBlocked && order.paymentLinkAvailabilityError && (
+          <div
+            data-testid="order-payment-link-blocked"
+            className="order-warning space-y-1.5"
+            role="alert"
+          >
+            <p className="font-bold flex items-center gap-1.5">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              {isRu
+                ? 'Оплата временно приостановлена — файлы комплекта недоступны'
+                : 'Payment paused — master files for this order are currently unavailable'}
+            </p>
+            <p className="text-xs">
+              {isRu
+                ? order.paymentLinkAvailabilityError.summaryRu
+                : order.paymentLinkAvailabilityError.summaryEn}
+            </p>
+            {canSubmitProof && (
+              <p className="text-xs opacity-90">
+                {isRu
+                  ? 'Не начинайте новый перевод. Если вы уже успели оплатить ранее, отправьте чек кнопкой ниже или напишите в поддержку.'
+                  : 'Do not start a new transfer. If you already paid earlier, you can still submit your receipt below or contact support.'}
+              </p>
+            )}
           </div>
         )}
 

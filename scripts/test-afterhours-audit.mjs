@@ -819,24 +819,34 @@ async function runTests() {
     assert.ok(titlesAfterRemoveCap.includes('EDGE OVER 30'), 'Removing price limit restores EDGE OVER 30');
     assert.ok(page.url().includes('key=A+Min') && !page.url().includes('maxPrice='), 'URL kept key & cleared only maxPrice');
 
-    // Verify unavailable tier display on NO STEMS BEAT (never $0 or $29.99!)
-    const noStemsPriceText = await page.locator('.miray-track-row', { hasText: 'NO STEMS BEAT' }).locator('.mr-price').innerText();
-    assert.ok(noStemsPriceText.includes('Недоступен'), `Unavailable tier shows Недоступен, got: ${noStemsPriceText}`);
-    assert.ok(!noStemsPriceText.includes('29.99') && !noStemsPriceText.includes('$0'), 'Never substitutes $29.99 or $0');
+    // Verify NO STEMS BEAT is cleanly filtered out when Stems tier is active (never shows dead-end unavailable row!)
+    assert.equal(
+      await page.locator('.miray-track-row', { hasText: 'NO STEMS BEAT' }).count(),
+      0,
+      'Beat without Stems is hidden from eligible Stems catalog list'
+    );
 
-    // Verify reversed price_asc sorting across Stems ($75 EDGE OVER 30 < $99.99 XG < $120 EDGE EXACT 30 < Unavailable)
+    // Verify reversed price_asc sorting across eligible Stems ($75 EDGE OVER 30 < $99.99 XG < $120 EDGE EXACT 30)
     await page.locator('select.mr-sort').selectOption('price_asc');
     await page.waitForTimeout(200);
     const sortedStems = await page.locator('.miray-track-row .mr-title').allTextContents();
     assert.ok(sortedStems.indexOf('EDGE OVER 30') < sortedStems.indexOf('XG'), `Stems sort: EDGE OVER 30 ($75) before XG ($99.99), got ${sortedStems}`);
     assert.ok(sortedStems.indexOf('XG') < sortedStems.indexOf('EDGE EXACT 30'), `Stems sort: XG ($99.99) before EDGE EXACT 30 ($120)`);
-    assert.equal(sortedStems[sortedStems.length - 1], 'NO STEMS BEAT', 'Unavailable tier sorts last');
 
-    // Switch to WAV: EDGE OVER 30 ($25) < EDGE EXACT 30 ($30) < XG ($49.99)
+    // Switch to WAV: NO STEMS BEAT reappears, EDGE OVER 30 ($25) < EDGE EXACT 30 ($30) < XG ($49.99)
     await page.getByTestId('select-license-tier-wav').click();
     await page.waitForTimeout(200);
     const sortedWav = await page.locator('.miray-track-row .mr-title').allTextContents();
+    assert.ok(sortedWav.includes('NO STEMS BEAT'), 'NO STEMS BEAT reappears when WAV tier is selected');
     assert.ok(sortedWav.indexOf('EDGE OVER 30') < sortedWav.indexOf('EDGE EXACT 30') && sortedWav.indexOf('EDGE EXACT 30') < sortedWav.indexOf('XG'), `WAV sort exact order: ${sortedWav}`);
+
+    // Open LicenseModal on NO STEMS BEAT -> Stems shows "Пока недоступно" (not ungrammatical "Недоступен" / $29.99 / $0)
+    await page.locator('.miray-track-row', { hasText: 'NO STEMS BEAT' }).locator('.mr-price').click();
+    const noStemsChoiceText = await page.locator('[data-license-choice="stems"]').innerText();
+    assert.ok(noStemsChoiceText.includes('Пока недоступно'), `Unavailable tier shows Пока недоступно, got: ${noStemsChoiceText}`);
+    assert.ok(!noStemsChoiceText.includes('Недоступен'), 'Ungrammatical Недоступен removed');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(150);
 
     // Switch to MP3: XG ($29.99) < EDGE EXACT 30 ($30.00) < EDGE OVER 30 ($30.01)
     await page.getByTestId('select-license-tier-mp3').click();

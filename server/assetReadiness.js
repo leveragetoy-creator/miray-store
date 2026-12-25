@@ -4,14 +4,18 @@ import { expectedFilesForLicenseKey } from './migrations/exchangePaymentsMigrati
 import {
   DATA_DIR,
   UPLOADS_DIR,
+  getPrivateStorageRevision,
   inspectPrivateObject,
   readPrivateObject,
 } from './storage.js';
 import { MEDIA_BUCKET, getSupabaseCredentials } from './supabase.js';
 
 const ALL_TIER_KEYS = ['mp3', 'wav', 'stems', 'unlimited', 'exclusive'];
+const LEASE_TIER_KEYS = ['mp3', 'wav', 'stems', 'unlimited'];
 const EXTERNAL_CHECK_CACHE_TTL_MS = 60_000;
+const PRIVATE_CHECK_CACHE_TTL_MS = 15_000;
 const externalUrlCheckCache = new Map();
+const privateObjectCheckCache = new Map();
 
 let externalUrlCheckerOverride = null;
 
@@ -22,6 +26,16 @@ export function setExternalUrlChecker(fn) {
 
 export function clearAssetReadinessCache() {
   externalUrlCheckCache.clear();
+  privateObjectCheckCache.clear();
+}
+
+export function isTemporaryCheckStatus(status) {
+  return status === 'temporary_error' || status === 'access_error' || status === 'access_denied';
+}
+
+export function normalizeCheckStatus(status) {
+  if (status === 'access_error') return 'temporary_error';
+  return status || 'missing_object';
 }
 
 export function fileKindLabelRu(kind) {
@@ -48,9 +62,26 @@ export function statusLabelRu(status) {
   const map = {
     ready: 'Готов',
     missing_link: 'Нет привязки файла',
-    missing_object: 'Файл отсутствует в хранилище',
-    access_error: 'Ошибка доступа к хранилищу',
+    missing_object: 'Объект отсутствует в хранилище',
+    access_denied: 'Отказ в доступе к хранилищу',
+    temporary_error: 'Временная ошибка проверки',
+    access_error: 'Временная ошибка проверки',
+    missing_version: 'Нет нужной версии файла',
     unsupported_external: 'Неподдерживаемая внешняя ссылка',
+  };
+  return map[status] || status;
+}
+
+export function statusLabelEn(status) {
+  const map = {
+    ready: 'Ready',
+    missing_link: 'No file linked',
+    missing_object: 'Missing object in storage',
+    access_denied: 'Storage access denied',
+    temporary_error: 'Temporary check error',
+    access_error: 'Temporary check error',
+    missing_version: 'Missing required version',
+    unsupported_external: 'Unsupported external URL',
   };
   return map[status] || status;
 }
@@ -126,6 +157,7 @@ export function snapshotItemFileVersions(beat, licenseKey) {
 
   const dl = beat.deliveryLinks || {};
   const pm = beat.privateMasters || {};
+  const mv = beat.masterVersions || {};
   const assetVer = beat.assetVersion || 'v1';
 
   // Clean MP3: private master -> explicit deliveryLinks.mp3Url -> beat.audioUrl ONLY if not tagged demo
@@ -141,7 +173,9 @@ export function snapshotItemFileVersions(beat, licenseKey) {
     versions.mp3 = {
       beatId: beat.id,
       ref: cleanMp3,
-      version: `${beat.id}-mp3-${assetVer}`,
+      version: `${beat.id}-mp3-${mv.mp3 || assetVer}`,
+      expectedAssetVersion: assetVer,
+      attachedVersion: mv.mp3 || null,
       isPrivateKey: Boolean(pm.mp3),
     };
   }
@@ -149,7 +183,9 @@ export function snapshotItemFileVersions(beat, licenseKey) {
     versions.wav = {
       beatId: beat.id,
       ref: cleanWav,
-      version: `${beat.id}-wav-${assetVer}`,
+      version: `${beat.id}-wav-${mv.wav || assetVer}`,
+      expectedAssetVersion: assetVer,
+      attachedVersion: mv.wav || null,
       isPrivateKey: Boolean(pm.wav),
     };
   }
@@ -157,7 +193,9 @@ export function snapshotItemFileVersions(beat, licenseKey) {
     versions.stems = {
       beatId: beat.id,
       ref: cleanStems,
-      version: `${beat.id}-stems-${assetVer}`,
+      version: `${beat.id}-stems-${mv.stems || assetVer}`,
+      expectedAssetVersion: assetVer,
+      attachedVersion: mv.stems || null,
       isPrivateKey: Boolean(pm.stems),
     };
   }
@@ -166,7 +204,9 @@ export function snapshotItemFileVersions(beat, licenseKey) {
     versions.midi = {
       beatId: beat.id,
       ref: cleanMidi,
-      version: `${beat.id}-midi-${assetVer}`,
+      version: `${beat.id}-midi-${mv.midi || assetVer}`,
+      expectedAssetVersion: assetVer,
+      attachedVersion: mv.midi || null,
       isPrivateKey: Boolean(pm.midi),
     };
   }
@@ -273,19 +313,23 @@ async function checkSupportedExternalUrl(url, { fresh = false } = {}) {
         }
       } else if (res.status === 404 || res.status === 410) {
         result = { ok: false, status: 'missing_object', reason: `Внешний файл не найден (HTTP ${res.status})` };
+      } else if (res.status === 401 || res.status === 403) {
+        result = { ok: false, status: 'access_denied', reason: `Отказ в доступе к внешнему хранилищу (HTTP ${res.status})` };
       } else {
-        result = { ok: false, status: 'access_error', reason: `Внешнее хранилище временно недоступно (HTTP ${res.status})` };
+        result = { ok: false, status: 'temporary_error', reason: `Внешнее хранилище временно недоступно (HTTP ${res.status})` };
       }
     } catch (err) {
       result = {
         ok: false,
-        status: 'access_error',
+        status: 'temporary_error',
         reason: err instanceof Error ? `Ошибка проверки внешнего файла: ${err.message}` : 'Внешнее хранилище недоступно',
       };
     }
   }
 
-  externalUrlCheckCache.set(url, { at: now, result });
+  if (!isTemporaryCheckStatus(result.status)) {
+    externalUrlCheckCache.set(url, { at: now, result });
+  }
   return result;
 }
 
@@ -298,7 +342,18 @@ export async function inspectFileVersion(fileVer, { beatId = null, fresh = false
     return { ok: false, status: 'missing_link', reason: 'Файл не привязан к биту' };
   }
   if (fileVer.beatId && beatId && String(fileVer.beatId) !== String(beatId)) {
-    return { ok: false, status: 'access_error', reason: 'Нарушена принадлежность файла к биту' };
+    return { ok: false, status: 'access_denied', reason: 'Нарушена принадлежность файла к биту' };
+  }
+  if (
+    fileVer.attachedVersion &&
+    fileVer.expectedAssetVersion &&
+    String(fileVer.attachedVersion) !== String(fileVer.expectedAssetVersion)
+  ) {
+    return {
+      ok: false,
+      status: 'missing_version',
+      reason: `Привязана версия ${fileVer.attachedVersion}, требуется ${fileVer.expectedAssetVersion}`,
+    };
   }
   const ref = String(fileVer.ref).trim();
   if (!ref) {
@@ -306,22 +361,36 @@ export async function inspectFileVersion(fileVer, { beatId = null, fresh = false
   }
 
   if (fileVer.isPrivateKey) {
+    const rev = getPrivateStorageRevision();
+    const cacheKey = `${rev}:${ref}`;
+    const now = Date.now();
+    if (!fresh) {
+      const cached = privateObjectCheckCache.get(cacheKey);
+      if (cached && now - cached.at < PRIVATE_CHECK_CACHE_TTL_MS) {
+        return cached.result;
+      }
+    }
     const check = await inspectPrivateObject(ref);
-    return {
+    const normalizedStatus = normalizeCheckStatus(check?.status || (check?.ok ? 'ready' : 'missing_object'));
+    const out = {
       ok: Boolean(check?.ok),
-      status: check?.status || (check?.ok ? 'ready' : 'missing_object'),
+      status: normalizedStatus,
       reason: check?.error || '',
     };
+    if (!isTemporaryCheckStatus(out.status)) {
+      privateObjectCheckCache.set(cacheKey, { at: now, result: out });
+    }
+    return out;
   }
 
   if (ref.startsWith('/uploads/')) {
     const rel = ref.replace('/uploads/', '');
     if (!rel || rel.includes('..')) {
-      return { ok: false, status: 'access_error', reason: 'Некорректный локальный путь файла' };
+      return { ok: false, status: 'access_denied', reason: 'Некорректный локальный путь файла' };
     }
     const full = path.resolve(UPLOADS_DIR, rel);
     if (!full.startsWith(path.resolve(UPLOADS_DIR))) {
-      return { ok: false, status: 'access_error', reason: 'Доступ вне каталога загрузок запрещён' };
+      return { ok: false, status: 'access_denied', reason: 'Доступ вне каталога загрузок запрещён' };
     }
     try {
       const st = fs.statSync(full);
@@ -331,7 +400,12 @@ export async function inspectFileVersion(fileVer, { beatId = null, fresh = false
       return { ok: false, status: 'missing_object', reason: 'Локальный файл пустой' };
     } catch (err) {
       if (err && err.code && err.code !== 'ENOENT') {
-        return { ok: false, status: 'access_error', reason: `Ошибка чтения диска (${err.code})` };
+        const denied = err.code === 'EACCES' || err.code === 'EPERM';
+        return {
+          ok: false,
+          status: denied ? 'access_denied' : 'temporary_error',
+          reason: `Ошибка чтения диска (${err.code})`,
+        };
       }
       return { ok: false, status: 'missing_object', reason: 'Файл отсутствует на диске' };
     }
@@ -378,7 +452,7 @@ export async function inspectExclusiveKitReadiness(beat, { fresh = false } = {})
     if (!check.ok) {
       missingFiles.push(kind);
       issues.push({ fileKind: kind, status: check.status, reason: check.reason });
-      if (check.status === 'access_error') temporaryError = true;
+      if (isTemporaryCheckStatus(check.status)) temporaryError = true;
     }
   }
 
@@ -390,8 +464,10 @@ export async function inspectExclusiveKitReadiness(beat, { fresh = false } = {})
     if (midiCheck.ok) {
       hasMidi = true;
       midiSource = 'separate';
-    } else if (midiCheck.status === 'access_error') {
+    } else if (isTemporaryCheckStatus(midiCheck.status)) {
       temporaryError = true;
+      issues.push({ fileKind: 'midi', status: midiCheck.status, reason: midiCheck.reason });
+    } else if (midiCheck.status === 'missing_object' || midiCheck.status === 'missing_version') {
       issues.push({ fileKind: 'midi', status: midiCheck.status, reason: midiCheck.reason });
     }
   }
@@ -508,7 +584,7 @@ export async function inspectBeatTierReadiness(beat, licenseKey, { fresh = false
     } else {
       missingFiles.push(kind);
       issues.push({ fileKind: kind, status: check.status, reason: check.reason });
-      if (check.status === 'access_error') temporaryError = true;
+      if (isTemporaryCheckStatus(check.status)) temporaryError = true;
     }
   }
 
@@ -567,12 +643,27 @@ export async function inspectBeatCatalogReadiness(beat, { fresh = false } = {}) 
       continue;
     }
 
+    if (
+      LEASE_TIER_KEYS.includes(key) &&
+      beat.prices &&
+      Object.prototype.hasOwnProperty.call(beat.prices, key) &&
+      (beat.prices[key] === null || beat.prices[key] === '' || Number(beat.prices[key]) <= 0)
+    ) {
+      tiers[key] = { ready: false, temporaryError: false, disabledByPrice: true, missingFiles: [], issues: [] };
+      tierAvailability[key] = 'unavailable';
+      continue;
+    }
+
     for (const kind of required) {
       if (kind === 'midi') {
         if (!hasMidi) {
           missing.push('midi');
-          const st = fileChecks.midi.status === 'access_error' ? 'access_error' : 'missing_link';
-          if (st === 'access_error') temporaryError = true;
+          const st = isTemporaryCheckStatus(fileChecks.midi.status)
+            ? fileChecks.midi.status
+            : fileChecks.midi.status === 'missing_object' || fileChecks.midi.status === 'missing_version'
+            ? fileChecks.midi.status
+            : 'missing_link';
+          if (isTemporaryCheckStatus(st)) temporaryError = true;
           issues.push({ fileKind: 'midi', status: st, reason: fileChecks.midi.reason || 'MIDI отсутствует' });
         }
         continue;
@@ -581,7 +672,7 @@ export async function inspectBeatCatalogReadiness(beat, { fresh = false } = {}) 
       if (!fc.ok) {
         missing.push(kind);
         issues.push({ fileKind: kind, status: fc.status, reason: fc.reason });
-        if (fc.status === 'access_error') temporaryError = true;
+        if (isTemporaryCheckStatus(fc.status)) temporaryError = true;
       }
     }
 
@@ -596,12 +687,20 @@ export async function inspectBeatCatalogReadiness(beat, { fresh = false } = {}) 
   }
 
   const hasMissingFiles = ['mp3', 'wav', 'stems'].some((k) => !fileChecks[k].ok);
+  const problemReasons = Array.from(
+    new Set(
+      ['mp3', 'wav', 'stems', 'midi']
+        .map((k) => (k === 'midi' && hasMidi ? 'ready' : fileChecks[k].status))
+        .filter((st) => st && st !== 'ready')
+    )
+  );
 
   return {
     beatId: beat.id,
     beatTitle: beat.title,
     slug: beat.slug,
     status: beat.status,
+    assetVersion: beat.assetVersion || 'v1',
     files: {
       mp3: fileChecks.mp3,
       wav: fileChecks.wav,
@@ -612,6 +711,132 @@ export async function inspectBeatCatalogReadiness(beat, { fresh = false } = {}) 
     availableLicenses,
     tierAvailability,
     hasMissingFiles,
+    problemReasons,
+  };
+}
+
+/**
+ * Computes catalog-wide license availability counts across ALL published (active) beats,
+ * completely independent of client pagination. Never exposes internal paths or keys.
+ */
+export function buildCatalogTierSummary(beats, readinessList) {
+  const tiers = {};
+  for (const key of ALL_TIER_KEYS) {
+    tiers[key] = {
+      eligibleCount: 0,
+      unavailableCount: 0,
+      temporaryErrorCount: 0,
+      status: 'empty', // 'ready' | 'empty' | 'error'
+    };
+  }
+
+  let totalPublished = 0;
+  let hasTemporaryError = false;
+
+  for (let i = 0; i < (beats || []).length; i++) {
+    const beat = beats[i];
+    const rep = readinessList?.[i];
+    if (!beat || beat.status !== 'active') continue;
+    totalPublished += 1;
+    for (const key of ALL_TIER_KEYS) {
+      const state = rep?.tierAvailability?.[key] || 'unavailable';
+      if (state === 'ready') {
+        tiers[key].eligibleCount += 1;
+      } else if (state === 'temp_unavailable') {
+        tiers[key].temporaryErrorCount += 1;
+        hasTemporaryError = true;
+      } else {
+        tiers[key].unavailableCount += 1;
+      }
+    }
+  }
+
+  for (const key of ALL_TIER_KEYS) {
+    if (tiers[key].eligibleCount > 0) {
+      tiers[key].status = 'ready';
+    } else if (tiers[key].temporaryErrorCount > 0) {
+      tiers[key].status = 'error';
+    } else {
+      tiers[key].status = 'empty';
+    }
+  }
+
+  return {
+    totalPublished,
+    checkedAt: new Date().toISOString(),
+    hasTemporaryError,
+    tiers,
+  };
+}
+
+/**
+ * Builds rich Admin diagnostic summary by tier AND by failure reason (without leaking keys/paths).
+ */
+export function buildAdminCatalogReadinessReport(
+  beats,
+  readinessList,
+  { filter = 'all', tier = 'all', storageMode = 'local' } = {}
+) {
+  const tierSummary = {};
+  for (const k of ALL_TIER_KEYS) {
+    tierSummary[k] = { readyCount: 0, unavailableCount: 0, tempErrorCount: 0 };
+  }
+  const reasonSummary = {
+    missing_link: 0,
+    missing_object: 0,
+    access_denied: 0,
+    temporary_error: 0,
+    missing_version: 0,
+    unsupported_external: 0,
+  };
+
+  let publishedBeats = 0;
+  let missingFilesCount = 0;
+
+  for (let i = 0; i < (readinessList || []).length; i++) {
+    const rep = readinessList[i];
+    const beat = beats[i];
+    if (!rep || !beat) continue;
+    if (rep.hasMissingFiles) missingFilesCount += 1;
+    const isPublished = beat.status === 'active';
+    if (isPublished) {
+      publishedBeats += 1;
+      for (const k of ALL_TIER_KEYS) {
+        const st = rep.tierAvailability?.[k] || 'unavailable';
+        if (st === 'ready') tierSummary[k].readyCount += 1;
+        else if (st === 'temp_unavailable') tierSummary[k].tempErrorCount += 1;
+        else tierSummary[k].unavailableCount += 1;
+      }
+    }
+    for (const reason of rep.problemReasons || []) {
+      if (Object.prototype.hasOwnProperty.call(reasonSummary, reason)) {
+        reasonSummary[reason] += 1;
+      }
+    }
+  }
+
+  const filtered = (readinessList || []).filter((rep) => {
+    if (!rep) return false;
+    if (tier !== 'all' && ALL_TIER_KEYS.includes(tier)) {
+      const st = rep.tierAvailability?.[tier];
+      if (st === 'ready') return false;
+    }
+    if (filter === 'all') return true;
+    if (filter === 'missing') return rep.hasMissingFiles;
+    if (filter === 'ready') return !rep.hasMissingFiles;
+    return Array.isArray(rep.problemReasons) && rep.problemReasons.includes(filter);
+  });
+
+  return {
+    totalBeats: (beats || []).length,
+    publishedBeats,
+    readyFullCount: (readinessList || []).length - missingFilesCount,
+    missingFilesCount,
+    storageMode,
+    checkedAt: new Date().toISOString(),
+    tierSummary,
+    reasonSummary,
+    items: filtered,
   };
 }
 

@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUp, ChevronDown, Heart, RotateCcw, SearchX, Sparkles, Tag, X } from 'lucide-react';
+import { ArrowUp, ChevronDown, Heart, RefreshCw, RotateCcw, SearchX, Sparkles, Tag, X } from 'lucide-react';
 import {
   fetchPopularSearches,
   fetchStoreData,
@@ -41,7 +41,12 @@ import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { PlayerProvider, usePlayer } from './context/PlayerContext';
 import { ToastProvider } from './context/ToastContext';
 import type { Beat, LicenseKey, StoreData } from './types/store';
-import { compareBeatsByOfferPriceAsc, offerMatchesMaxPrice } from './utils/beatPricing';
+import {
+  compareBeatsByOfferPriceAsc,
+  getValidTierPrice,
+  isTierAvailableForBeat,
+  offerMatchesMaxPrice,
+} from './utils/beatPricing';
 import { searchBeatsStructured } from './utils/beatSearch';
 import { formatMoney } from './utils/cartDeals';
 import { localizeLicenseTier } from './utils/licenseI18n';
@@ -160,6 +165,7 @@ const BeatStoreApp: React.FC = () => {
 
   const [store, setStore] = useState<StoreData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [retryingReadiness, setRetryingReadiness] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pathname, setPathname] = useState(() => window.location.pathname);
 
@@ -264,10 +270,11 @@ const BeatStoreApp: React.FC = () => {
   const loadInFlightRef = useRef(false);
   const storeLoadedRef = useRef(false);
 
-  const loadStore = useCallback(async () => {
+  const loadStore = useCallback(async (fresh = false) => {
     if (loadInFlightRef.current) return;
     loadInFlightRef.current = true;
     const isInitialLoad = !storeLoadedRef.current;
+    if (fresh && !isInitialLoad) setRetryingReadiness(true);
     let delayTimer: number | null = null;
     if (isInitialLoad) {
       setPlayheadLoading(lang, window.location.pathname);
@@ -277,7 +284,7 @@ const BeatStoreApp: React.FC = () => {
     }
     try {
       setError(null);
-      const data = await fetchStoreData();
+      const data = await fetchStoreData(fresh);
       storeLoadedRef.current = true;
       setStore(data);
       syncCatalogCovers(data.beats);
@@ -290,7 +297,7 @@ const BeatStoreApp: React.FC = () => {
           lang,
           message: msg,
           onRetry: () => {
-            void loadStore();
+            void loadStore(false);
           },
         });
       }
@@ -298,6 +305,7 @@ const BeatStoreApp: React.FC = () => {
       if (delayTimer !== null) window.clearTimeout(delayTimer);
       loadInFlightRef.current = false;
       setLoading(false);
+      setRetryingReadiness(false);
     }
   }, [lang, syncCatalogCovers]);
 
@@ -464,9 +472,23 @@ const BeatStoreApp: React.FC = () => {
     };
   }, [visibleBeats, selectedTypeBeat]);
 
+  const beatMatchesSelectedLicense = useCallback(
+    (beat: Beat) => {
+      if (!globalLicense) return true;
+      if (beat.status !== 'active') return false;
+      if (!isTierAvailableForBeat(beat, globalLicense)) return false;
+      if (globalLicense !== 'exclusive' && getValidTierPrice(beat, globalLicense) === null) {
+        return false;
+      }
+      return true;
+    },
+    [globalLicense]
+  );
+
   const computeDraftFilterCount = useCallback(
     (draft: MobileFilterDraft) => {
       const base = visibleBeats.filter((beat) => {
+        if (!beatMatchesSelectedLicense(beat)) return false;
         if (!beatMatchesGenre(beat, draft.genre)) return false;
         if (draft.key !== 'All' && beat.musicalKey.toLowerCase() !== draft.key.toLowerCase())
           return false;
@@ -487,7 +509,7 @@ const BeatStoreApp: React.FC = () => {
       if (!debouncedQuery.trim()) return base.length;
       return searchBeatsStructured(base, debouncedQuery).exactMatches.length;
     },
-    [visibleBeats, activeTag, favoritesOnly, favoriteBeatIds, debouncedQuery, getDisplayPrice]
+    [visibleBeats, beatMatchesSelectedLicense, activeTag, favoritesOnly, favoriteBeatIds, debouncedQuery, getDisplayPrice]
   );
 
   const handleApplyMobileFilters = useCallback(
@@ -516,6 +538,7 @@ const BeatStoreApp: React.FC = () => {
     };
 
     const baseFiltered = visibleBeats.filter((beat) => {
+      if (!beatMatchesSelectedLicense(beat)) return false;
       if (!beatMatchesGenre(beat, selectedGenre)) return false;
       if (selectedKey !== 'All' && beat.musicalKey.toLowerCase() !== selectedKey.toLowerCase()) {
         return false;
@@ -552,11 +575,12 @@ const BeatStoreApp: React.FC = () => {
     const res = searchBeatsStructured(baseFiltered, debouncedQuery, 8);
     return {
       filteredBeats: [...res.exactMatches].sort(sorter),
-      // Never mask a price-cap empty state with similar matches
-      similarFallbackBeats: maxPrice > 0 ? [] : res.similarMatches,
+      // Never mask a price-cap or store-wide unavailable tier empty state with similar matches
+      similarFallbackBeats: maxPrice > 0 || baseFiltered.length === 0 ? [] : res.similarMatches,
     };
   }, [
     visibleBeats,
+    beatMatchesSelectedLicense,
     selectedGenre,
     selectedKey,
     selectedMood,
@@ -789,7 +813,7 @@ const BeatStoreApp: React.FC = () => {
         <p className="mt-2 max-w-md text-sm text-[#afa79d]">{error || 'Unable to load beats.'}</p>
         <button
           type="button"
-          onClick={loadStore}
+          onClick={() => void loadStore(true)}
           className="btn-accent mt-6 inline-flex items-center gap-2 rounded-[4px] px-5 py-2.5 text-sm font-bold cursor-pointer"
         >
           <RotateCcw className="h-4 w-4" /> {lang === 'ru' ? 'Повторить' : 'Try again'}
@@ -1060,26 +1084,104 @@ const BeatStoreApp: React.FC = () => {
                   {t.catalog.goToCatalog}
                 </button>
               </div>
-            ) : filteredBeats.length === 0 ? (
+            ) : filteredBeats.length === 0 ? (() => {
+              const activeTierStat = globalLicense
+                ? store?.tierCatalogSummary?.tiers?.[globalLicense] ?? null
+                : null;
+              const isTierCheckError = Boolean(
+                activeGlobalLicenseTier && activeTierStat?.status === 'error'
+              );
+              const isTierStoreEmpty = Boolean(
+                activeGlobalLicenseTier && activeTierStat && activeTierStat.status === 'empty'
+              );
+              return (
               <div className="mt-6 space-y-6">
-                <div className="rounded-3xl border border-white/10 bg-[#151111] p-8 sm:p-10 text-center">
+                <div
+                  data-testid={
+                    isTierCheckError
+                      ? 'tier-check-error-empty-state'
+                      : isTierStoreEmpty
+                      ? 'tier-unavailable-empty-state'
+                      : 'search-empty-state'
+                  }
+                  className="rounded-3xl border border-white/10 bg-[#151111] p-8 sm:p-10 text-center"
+                >
                   <SearchX className="mx-auto h-9 w-9 text-zinc-500" />
                   <h3 className="font-display mt-3 text-lg font-bold text-white">
-                    {similarFallbackBeats.length > 0
+                    {isTierCheckError
+                      ? lang === 'ru'
+                        ? `Не удалось проверить доступность тарифа «${activeGlobalLicenseTier?.name}»`
+                        : `Could not verify availability for "${activeGlobalLicenseTier?.name}"`
+                      : isTierStoreEmpty
+                      ? lang === 'ru'
+                        ? `Тариф «${activeGlobalLicenseTier?.name}» пока недоступен`
+                        : `"${activeGlobalLicenseTier?.name}" is currently unavailable`
+                      : similarFallbackBeats.length > 0
                       ? t.v3.noExactMatchesTitle
                       : t.catalog.noResultsTitle}
                   </h3>
-                  <p className="mt-1 text-xs text-zinc-400">
-                    {similarFallbackBeats.length > 0
+                  <p className="mt-1.5 max-w-lg mx-auto text-xs sm:text-sm text-zinc-400">
+                    {isTierCheckError
+                      ? lang === 'ru'
+                        ? 'Возникла временная ошибка проверки хранилища файлов. Повторите проверку или сбросьте выбор тарифа — ваши фильтры сохранятся.'
+                        : 'A temporary file storage check error occurred. Retry the check or clear the license filter — your search and filters will be preserved.'
+                      : isTierStoreEmpty
+                      ? lang === 'ru'
+                        ? 'Файлы для этого тарифа сейчас ещё не загружены в каталоге. Вы можете посмотреть доступные лицензии или сбросить тариф (поиск и фильтры сохранятся).'
+                        : 'Master files for this tier are not ready in the store yet. View available licenses or clear the selected tier while keeping your current filters.'
+                      : similarFallbackBeats.length > 0
                       ? t.v3.noExactMatchesDesc
                       : maxPrice > 0 && activeGlobalLicenseTier
                       ? lang === 'ru'
                         ? `Для тарифа «${activeGlobalLicenseTier.name}» нет битов в пределах лимита ${formatMoney(maxPrice)}.`
                         : `No beats match "${activeGlobalLicenseTier.name}" within the ${formatMoney(maxPrice)} price cap.`
+                      : activeGlobalLicenseTier
+                      ? lang === 'ru'
+                        ? `По текущим фильтрам не найдено битов с доступным тарифом «${activeGlobalLicenseTier.name}». Сбросьте тариф (фильтры сохранятся) или измените условия поиска.`
+                        : `No beats match your current filters with "${activeGlobalLicenseTier.name}" available. Clear the license filter (keeping your search) or adjust filters.`
                       : t.catalog.noResultsDesc}
                   </p>
                   <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-                    {maxPrice > 0 && (
+                    {isTierCheckError && (
+                      <button
+                        type="button"
+                        data-testid="empty-state-retry-readiness-btn"
+                        disabled={retryingReadiness}
+                        onClick={() => loadStore(true)}
+                        className="btn-accent inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-xs font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${retryingReadiness ? 'animate-spin' : ''}`} />
+                        {lang === 'ru' ? 'Повторить проверку' : 'Retry check'}
+                      </button>
+                    )}
+                    {isTierStoreEmpty && (
+                      <button
+                        type="button"
+                        data-testid="empty-state-show-available-licenses-btn"
+                        onClick={() => {
+                          clearGlobalLicense();
+                          document.getElementById('licenses')?.scrollIntoView({ behavior: 'smooth' });
+                        }}
+                        className="btn-accent rounded-xl px-5 py-2.5 text-xs font-bold cursor-pointer"
+                      >
+                        {lang === 'ru' ? 'Показать доступные лицензии' : 'Show available licenses'}
+                      </button>
+                    )}
+                    {activeGlobalLicenseTier && (
+                      <button
+                        type="button"
+                        data-testid="empty-state-clear-tier-btn"
+                        onClick={clearGlobalLicense}
+                        className={
+                          isTierCheckError || isTierStoreEmpty || maxPrice > 0
+                            ? 'btn-night-outline rounded-xl px-5 py-2.5 text-xs font-semibold cursor-pointer'
+                            : 'btn-accent rounded-xl px-5 py-2.5 text-xs font-bold cursor-pointer'
+                        }
+                      >
+                        {t.catalog.resetLicenseTier}
+                      </button>
+                    )}
+                    {maxPrice > 0 && !isTierStoreEmpty && (
                       <button
                         type="button"
                         data-testid="remove-price-limit-btn"
@@ -1089,17 +1191,19 @@ const BeatStoreApp: React.FC = () => {
                         {lang === 'ru' ? 'Убрать лимит цены' : 'Remove price limit'}
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={resetAllFilters}
-                      className={
-                        maxPrice > 0
-                          ? 'btn-night-outline rounded-xl px-5 py-2.5 text-xs font-semibold cursor-pointer'
-                          : 'btn-accent rounded-xl px-5 py-2.5 text-xs font-bold cursor-pointer'
-                      }
-                    >
-                      {t.catalog.resetAll}
-                    </button>
+                    {!isTierStoreEmpty && (
+                      <button
+                        type="button"
+                        onClick={resetAllFilters}
+                        className={
+                          maxPrice > 0 || activeGlobalLicenseTier
+                            ? 'btn-night-outline rounded-xl px-5 py-2.5 text-xs font-semibold cursor-pointer'
+                            : 'btn-accent rounded-xl px-5 py-2.5 text-xs font-bold cursor-pointer'
+                        }
+                      >
+                        {t.catalog.resetAll}
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -1132,7 +1236,8 @@ const BeatStoreApp: React.FC = () => {
                   </section>
                 )}
               </div>
-            ) : (
+              );
+            })() : (
               <>
                 {viewMode === 'cards' ? (
                   <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -1296,6 +1401,9 @@ const BeatStoreApp: React.FC = () => {
           <LicenseSection
             licenses={store.licenses}
             bulkDeal={store.settings.bulkDeal}
+            tierCatalogSummary={store.tierCatalogSummary}
+            onRetryReadiness={() => loadStore(true)}
+            retryingReadiness={retryingReadiness}
             onOpenExclusiveContact={() => {
               const target = currentBeat || heroFeaturedBeat || visibleBeats[0];
               if (target) openLicenseModal(target, 'exclusive');

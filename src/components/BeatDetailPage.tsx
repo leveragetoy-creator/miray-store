@@ -332,8 +332,8 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
                       <p className="font-mono-tech mt-0.5 text-sm font-bold text-[var(--gold)]">
                         {unavailable
                           ? lang === 'ru'
-                            ? 'Недоступен'
-                            : 'Unavailable'
+                            ? 'Пока недоступно'
+                            : 'Currently unavailable'
                           : formatMoney(price)}
                       </p>
                       <p className="mt-0.5 text-[11px] text-zinc-400">{tier.format}</p>
@@ -363,7 +363,12 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
               disabled={isSold || isSelectedUnavailable}
               onClick={() => {
                 if (isSelectedUnavailable) {
-                  showToast(t.catalog.licenseUnavailable, 'error');
+                  showToast(
+                    lang === 'ru'
+                      ? 'Этот тариф пока недоступен для выбранного бита.'
+                      : 'This license tier is currently unavailable for this beat.',
+                    'error'
+                  );
                   return;
                 }
                 addItem(beat, selectedKey);
@@ -378,8 +383,8 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
                   ? t.catalog.sold
                   : isSelectedUnavailable
                   ? lang === 'ru'
-                    ? 'Тариф недоступен'
-                    : 'Tier unavailable'
+                    ? 'Пока недоступно'
+                    : 'Currently unavailable'
                   : isReplacingCartTier
                   ? `${lang === 'ru' ? 'Заменить на' : 'Replace with'} ${shortLicenseTag(selectedKey, lang)} • ${formatMoney(selectedPrice!)}`
                   : cartEntry

@@ -688,7 +688,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                             return (
                               <option key={tier.key} value={tier.key} disabled={!tierReady && !isCurrent}>
                                 {tier.name}
-                                {!tierReady ? (lang === 'ru' ? ' (файлы не готовы)' : ' (files unavailable)') : ''}
+                                {!tierReady ? (lang === 'ru' ? ' (пока недоступно)' : ' (currently unavailable)') : ''}
                               </option>
                             );
                           })}

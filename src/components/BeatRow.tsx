@@ -66,8 +66,8 @@ export const BeatItem = ({
     ? t.catalog.sold
     : isUnavailable
     ? lang === 'ru'
-      ? 'Недоступен'
-      : 'Unavailable'
+      ? 'Пока недоступно'
+      : 'Currently unavailable'
     : displayPrice.isExclusive
     ? t.catalog.makeOfferShort
     : formatMoney(amount!);

@@ -249,7 +249,7 @@ export async function inspectPrivateObjectInSupabase(destPath, dataDir) {
   }
   const cleanPath = String(destPath || '').replace(/^\/+/, '').replace(/\\/g, '/');
   if (!cleanPath || cleanPath.includes('..')) {
-    return { ok: false, status: 'access_error', error: 'Invalid private storage path' };
+    return { ok: false, status: 'access_denied', error: 'Invalid private storage path' };
   }
   try {
     await ensureSupabaseBuckets(dataDir);
@@ -258,14 +258,18 @@ export async function inspectPrivateObjectInSupabase(destPath, dataDir) {
     const name = slashIdx >= 0 ? cleanPath.slice(slashIdx + 1) : cleanPath;
     const { data, error } = await supabase.storage.from(DATA_BUCKET).list(dir, {
       search: name,
-      limit: 20,
+      limit: 100,
     });
     if (error) {
       const msg = String(error.message || '');
-      if (/not found|404/i.test(msg) || error.status === 404 || error.statusCode === '404') {
+      const statusCode = Number(error.status || error.statusCode || 0);
+      if (statusCode === 404 || /not found|404/i.test(msg)) {
         return { ok: false, status: 'missing_object', error: msg };
       }
-      return { ok: false, status: 'access_error', error: msg || 'Storage access error' };
+      if (statusCode === 401 || statusCode === 403 || /forbidden|unauthorized|permission|policy|row-level/i.test(msg)) {
+        return { ok: false, status: 'access_denied', error: msg || 'Storage access denied' };
+      }
+      return { ok: false, status: 'temporary_error', error: msg || 'Storage temporary check error' };
     }
     const exact = (data || []).find((entry) => entry && entry.name === name);
     if (!exact) {
@@ -279,7 +283,7 @@ export async function inspectPrivateObjectInSupabase(destPath, dataDir) {
   } catch (err) {
     return {
       ok: false,
-      status: 'access_error',
+      status: 'temporary_error',
       error: err instanceof Error ? err.message : 'Storage connectivity error',
     };
   }

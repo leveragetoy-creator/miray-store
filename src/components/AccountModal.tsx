@@ -391,8 +391,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                                 >
                                   {offer.isUnavailable
                                     ? language === 'ru'
-                                      ? 'Недоступен'
-                                      : 'Unavailable'
+                                      ? 'Пока недоступно'
+                                      : 'Currently unavailable'
                                     : offer.isExclusive
                                     ? t.catalog.makeOfferShort
                                     : formatMoney(offer.price!)}

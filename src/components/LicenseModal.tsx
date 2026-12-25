@@ -155,9 +155,14 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
     cartEntry && cartEntry.licenseKey !== selectedKey && !isSelectedUnavailable
   );
 
+  const unavailableTierMsg =
+    lang === 'ru'
+      ? 'Этот тариф пока недоступен для выбранного бита.'
+      : 'This license tier is currently unavailable for this beat.';
+
   const handleSelectTier = (key: LeaseLicenseKey) => {
     if (getTierPrice(key) === null) {
-      showToast(t.catalog.licenseUnavailable, 'error');
+      showToast(unavailableTierMsg, 'error');
       return;
     }
     // Keep selection local inside the modal until explicit confirmation (Escape/Close never mutates cart or catalog!)
@@ -165,8 +170,12 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
   };
 
   const handleAddToCart = () => {
-    if (isSold || isSelectedUnavailable) {
+    if (isSold) {
       showToast(t.catalog.licenseUnavailable, 'error');
+      return;
+    }
+    if (isSelectedUnavailable) {
+      showToast(unavailableTierMsg, 'error');
       return;
     }
     addItem(beat, selectedKey);
@@ -389,8 +398,8 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                               <span className="choice-price">
                                 {unavailable
                                   ? lang === 'ru'
-                                    ? 'Недоступен'
-                                    : 'Unavailable'
+                                    ? 'Пока недоступно'
+                                    : 'Currently unavailable'
                                   : formatMoney(price)}
                               </span>
                             </span>
@@ -750,8 +759,8 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                     <span aria-live="polite" aria-atomic="true">
                       {isSelectedUnavailable
                         ? lang === 'ru'
-                          ? 'Тариф недоступен для этого бита'
-                          : 'Tier unavailable for this beat'
+                          ? 'Пока недоступно для этого бита'
+                          : 'Currently unavailable for this beat'
                         : isReplacingCartTier
                         ? `${lang === 'ru' ? 'Заменить на' : 'Replace with'} ${shortLicenseTag(selectedKey, lang)} • ${formatMoney(selectedPrice!)}`
                         : cartEntry

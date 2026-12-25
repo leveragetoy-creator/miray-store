@@ -72,10 +72,14 @@ export const BeatFormModal: React.FC<BeatFormModalProps> = ({
     String(beat?.prices.unlimited ?? licenses.find((l) => l.key === 'unlimited')?.price ?? 199.99)
   );
 
-  // Private post-purchase delivery URLs
+  // Private post-purchase delivery URLs & Private Master File Uploads
   const [mp3DeliveryUrl, setMp3DeliveryUrl] = useState(beat?.deliveryLinks?.mp3Url || '');
   const [wavDeliveryUrl, setWavDeliveryUrl] = useState(beat?.deliveryLinks?.wavUrl || '');
   const [stemsDeliveryUrl, setStemsDeliveryUrl] = useState(beat?.deliveryLinks?.stemsUrl || '');
+  const [masterMp3File, setMasterMp3File] = useState<File | null>(null);
+  const [masterWavFile, setMasterWavFile] = useState<File | null>(null);
+  const [masterStemsFile, setMasterStemsFile] = useState<File | null>(null);
+  const [masterMidiFile, setMasterMidiFile] = useState<File | null>(null);
 
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [demoAudioFile, setDemoAudioFile] = useState<File | null>(null);
@@ -217,6 +221,10 @@ export const BeatFormModal: React.FC<BeatFormModalProps> = ({
       if (audioFile) fd.append('audio', audioFile);
       if (demoAudioFile) fd.append('demoAudio', demoAudioFile);
       if (coverFile) fd.append('cover', coverFile);
+      if (masterMp3File) fd.append('masterMp3', masterMp3File);
+      if (masterWavFile) fd.append('masterWav', masterWavFile);
+      if (masterStemsFile) fd.append('masterStems', masterStemsFile);
+      if (masterMidiFile) fd.append('masterMidi', masterMidiFile);
       fd.append('title', title.trim());
       fd.append('producer', producer.trim());
       fd.append('description', description.trim());
@@ -788,14 +796,52 @@ export const BeatFormModal: React.FC<BeatFormModalProps> = ({
               </label>
             </div>
 
-            {/* Private Post-Purchase Delivery Links */}
+            {/* Private Master Files (Stored Privately, Unlock Tiers Automatically) */}
+            <div className="space-y-3 rounded-2xl border border-[var(--gold)]/25 bg-black/35 p-4">
+              <div>
+                <p className="font-mono-tech text-[11px] font-semibold text-[var(--gold)] uppercase">
+                  Private Master Files (WAV / Stems ZIP / MIDI / Clean MP3)
+                </p>
+                <p className="text-[11px] text-zinc-400">
+                  Files upload straight to private storage (never public). Attaching WAV unlocks WAV Lease; WAV + Stems ZIP unlocks Trackout &amp; Unlimited; adding MIDI (separate or inside ZIP) unlocks Exclusive.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {(
+                  [
+                    ['masterMp3', 'Clean MP3 (320kbps)', '.mp3,audio/mpeg', masterMp3File, setMasterMp3File],
+                    ['masterWav', '24-bit Master WAV', '.wav,audio/wav', masterWavFile, setMasterWavFile],
+                    ['masterStems', 'Trackout Stems (.zip)', '.zip,application/zip', masterStemsFile, setMasterStemsFile],
+                    ['masterMidi', 'Original MIDI (.mid)', '.mid,.midi,audio/midi', masterMidiFile, setMasterMidiFile],
+                  ] as const
+                ).map(([fieldKey, label, accept, fileVal, setter]) => (
+                  <label
+                    key={fieldKey}
+                    className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-dashed border-white/15 bg-black/30 px-3 py-2 text-xs text-zinc-300 hover:border-[var(--gold)]/50"
+                  >
+                    <span className="truncate">
+                      {fileVal ? `✓ ${fileVal.name}` : label}
+                    </span>
+                    <input
+                      type="file"
+                      accept={accept}
+                      data-testid={`beat-form-${fieldKey}`}
+                      className="hidden"
+                      onChange={(e) => setter(e.target.files?.[0] || null)}
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            {/* Optional Supported Storage Links */}
             <div className="space-y-2.5 rounded-2xl border border-white/10 bg-black/30 p-4">
               <div>
                 <p className="font-mono-tech text-[11px] font-semibold text-zinc-200 uppercase">
-                  Private Delivery Links (Hidden Until Paid)
+                  Supported Storage Links (Optional Fallback)
                 </p>
                 <p className="text-[11px] text-zinc-500">
-                  Google Drive / Dropbox / Mega links to clean untagged files.
+                  Direct HTTPS links only from configured Supabase/allowed storage hosts. Prefer uploading private masters above.
                 </p>
               </div>
               <div className="grid grid-cols-1 gap-2.5">

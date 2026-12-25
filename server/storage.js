@@ -66,26 +66,33 @@ export async function savePrivateObject(relKey, buffer, contentType = 'applicati
   if (isSupabaseEnabled()) {
     await uploadPrivateBufferToSupabase(buffer, `private/${cleanKey}`, contentType, DATA_DIR);
   }
+  privateStorageRevision += 1;
   return cleanKey;
 }
 
 let privateStorageInspectorOverride = null;
+let privateStorageRevision = 1;
+
+export function getPrivateStorageRevision() {
+  return privateStorageRevision;
+}
 
 export function setPrivateStorageInspector(fn) {
   privateStorageInspectorOverride = typeof fn === 'function' ? fn : null;
+  privateStorageRevision += 1;
 }
 
 export async function inspectPrivateObject(relKey) {
   const cleanKey = String(relKey || '').replace(/^\/+/, '').replace(/\\/g, '/');
   if (!cleanKey || cleanKey.includes('..')) {
-    return { ok: false, status: 'access_error', error: 'Invalid private storage key' };
+    return { ok: false, status: 'access_denied', error: 'Invalid private storage key' };
   }
   if (privateStorageInspectorOverride) {
     return privateStorageInspectorOverride(cleanKey);
   }
   const fullPath = path.resolve(PRIVATE_DIR, cleanKey);
   if (!fullPath.startsWith(path.resolve(PRIVATE_DIR))) {
-    return { ok: false, status: 'access_error', error: 'Path traversal blocked' };
+    return { ok: false, status: 'access_denied', error: 'Path traversal blocked' };
   }
   try {
     const st = fs.statSync(fullPath);
@@ -95,7 +102,12 @@ export async function inspectPrivateObject(relKey) {
     return { ok: false, status: 'missing_object', error: 'Private file is empty' };
   } catch (err) {
     if (err && err.code && err.code !== 'ENOENT') {
-      return { ok: false, status: 'access_error', error: `Disk read error (${err.code})` };
+      const denied = err.code === 'EACCES' || err.code === 'EPERM';
+      return {
+        ok: false,
+        status: denied ? 'access_denied' : 'temporary_error',
+        error: `Disk read error (${err.code})`,
+      };
     }
   }
   if (isSupabaseEnabled()) {
@@ -137,6 +149,7 @@ export async function deletePrivateObject(relKey) {
   if (isSupabaseEnabled()) {
     await deletePrivateFromSupabase(`private/${cleanKey}`, DATA_DIR);
   }
+  privateStorageRevision += 1;
 }
 
 export function createDefaultStore() {

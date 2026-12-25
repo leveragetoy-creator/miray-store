@@ -214,8 +214,8 @@ export const MobileFullPlayer: React.FC<MobileFullPlayerProps> = ({
                     ? t.catalog.sold
                     : targetIsUnavailable
                     ? lang === 'ru'
-                      ? 'Тариф недоступен'
-                      : 'Tier unavailable'
+                      ? 'Пока недоступно'
+                      : 'Currently unavailable'
                     : targetIsExclusive
                     ? t.licensing.makeOffer
                     : useCartOffer
