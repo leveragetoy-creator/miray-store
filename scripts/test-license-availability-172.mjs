@@ -686,7 +686,7 @@ try {
         const page = await ctx.newPage();
         await blockExternalRequests(page, baseUrl);
         await page.addInitScript((l) => localStorage.setItem('miray_lang_v1', l), lang);
-        await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
+        await page.goto(`${baseUrl}/?sort=newest`, { waitUntil: 'networkidle' });
 
         // Licensing counts reflect ALL 25 published beats (even though only 20 cards are paginated!)
         assert.equal(await page.locator('.miray-track-row').count(), 20, 'Catalog paginated to 20');

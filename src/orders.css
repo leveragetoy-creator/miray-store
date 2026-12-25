@@ -112,12 +112,20 @@
   margin-right: .55rem;
   background: var(--order-line);
 }
+.order-code-vhs {
+  font-family: var(--font-vhs);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .04em;
+  line-height: 1.15;
+}
 .order-milestones span {
   display: grid;
   place-items: center;
   width: 30px;
   height: 30px;
-  font: 600 .75rem var(--font-mono);
+  font: 400 14px/1 var(--font-vhs);
+  font-variant-numeric: tabular-nums;
   border: 1px solid var(--order-line);
   border-radius: 50%;
 }

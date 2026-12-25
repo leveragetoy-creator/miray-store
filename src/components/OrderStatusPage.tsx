@@ -497,7 +497,7 @@ export const OrderStatusPage: React.FC<OrderStatusPageProps> = ({ orderCode, onN
             <p className="order-eyebrow">
               MIRAY STORE // {isRu ? 'ЗАКАЗ' : 'ORDER'}
             </p>
-            <h1 className="font-poster mt-1 text-4xl sm:text-5xl" data-testid="order-code-heading">
+            <h1 className="order-code-vhs mt-1 text-3xl sm:text-4xl text-[var(--fg)]" data-testid="order-code-heading">
               {order.orderCode}
             </h1>
             <p className="mt-1 text-xs text-[var(--low)]">

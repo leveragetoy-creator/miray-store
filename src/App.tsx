@@ -48,6 +48,13 @@ import {
   offerMatchesMaxPrice,
 } from './utils/beatPricing';
 import { searchBeatsStructured } from './utils/beatSearch';
+import {
+  MIX_VIEW_STATE_KEY,
+  applyOrderById,
+  buildCatalogMix,
+  resolveSessionCatalogMix,
+  touchMixSessionActivity,
+} from './utils/catalogMix';
 import { formatMoney } from './utils/cartDeals';
 import { localizeLicenseTier } from './utils/licenseI18n';
 import {
@@ -139,8 +146,12 @@ function parseRoute(pathname: string): AppRoute {
   return { type: 'not_found' };
 }
 
+const VALID_SORT_BY: ReadonlySet<SortBy> = new Set(['mix', 'newest', 'popular', 'bpm_asc', 'price_asc']);
+
 function readInitialFilters() {
   const params = new URLSearchParams(window.location.search);
+  const rawSort = params.get('sort') as SortBy | null;
+  const sort: SortBy = rawSort && VALID_SORT_BY.has(rawSort) ? rawSort : 'mix';
   return {
     q: params.get('q') || '',
     genre: params.get('genre') || 'All',
@@ -148,7 +159,7 @@ function readInitialFilters() {
     mood: params.get('mood') || 'All',
     typeBeat: params.get('typeBeat') || 'All',
     tag: params.get('tag') || null,
-    sort: (params.get('sort') as SortBy) || 'newest',
+    sort,
     maxPrice: Number(params.get('maxPrice')) || 0,
     minBpm: params.get('minBpm') ? Number(params.get('minBpm')) : null,
     maxBpm: params.get('maxBpm') ? Number(params.get('maxBpm')) : null,
@@ -187,13 +198,61 @@ const BeatStoreApp: React.FC = () => {
   const [favoritesOnly, setFavoritesOnly] = useState(initial.saved);
   const [viewMode, setViewMode] = useState<ViewMode>('hybrid');
 
-  // Pagination state (initial 20 beats, +20 per Load More; restored when returning from /beats/:slug)
-  const [visibleCount, setVisibleCount] = useState(CATALOG_PAGE_SIZE);
+  // Stable catalog Mix order (persisted in sessionStorage, top-5 history in localStorage, in-memory fallback)
+  const [generalMixOrder, setGeneralMixOrder] = useState<string[]>([]);
+  const [filteredMixOverride, setFilteredMixOverride] = useState<{ key: string; order: string[] } | null>(null);
+  const [mixEpoch, setMixEpoch] = useState(0);
+
+  // Pagination state (initial 20 beats, +20 per Load More; restored when returning from /beats/:slug or Back)
+  const [visibleCount, setVisibleCount] = useState<number>(() => {
+    try {
+      const raw = sessionStorage.getItem(MIX_VIEW_STATE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Number.isInteger(parsed?.visibleCount) && parsed.visibleCount >= CATALOG_PAGE_SIZE) {
+          return parsed.visibleCount;
+        }
+      }
+    } catch {
+      // ignore unavailable storage
+    }
+    return CATALOG_PAGE_SIZE;
+  });
   const [loadingMore, setLoadingMore] = useState(false);
 
   // Preserve catalog scroll position & loaded pages when opening/returning from detail pages
   const savedHomeScrollRef = useRef<number>(0);
-  const savedVisibleCountRef = useRef<number>(CATALOG_PAGE_SIZE);
+  const savedVisibleCountRef = useRef<number>(visibleCount);
+  const pendingHomeScrollRef = useRef<number | null>(null);
+
+  const persistCatalogViewState = useCallback((scrollY: number, count: number) => {
+    savedHomeScrollRef.current = scrollY;
+    savedVisibleCountRef.current = count;
+    try {
+      sessionStorage.setItem(MIX_VIEW_STATE_KEY, JSON.stringify({ scrollY, visibleCount: count }));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const readSavedCatalogViewState = useCallback(() => {
+    try {
+      const raw = sessionStorage.getItem(MIX_VIEW_STATE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          scrollY: Number(parsed?.scrollY) || savedHomeScrollRef.current,
+          visibleCount:
+            Number.isInteger(parsed?.visibleCount) && parsed.visibleCount >= CATALOG_PAGE_SIZE
+              ? parsed.visibleCount
+              : savedVisibleCountRef.current,
+        };
+      }
+    } catch {
+      // ignore
+    }
+    return { scrollY: savedHomeScrollRef.current, visibleCount: savedVisibleCountRef.current };
+  }, []);
 
   // Modals
   const [licenseModalBeat, setLicenseModalBeat] = useState<Beat | null>(null);
@@ -205,52 +264,83 @@ const BeatStoreApp: React.FC = () => {
 
   const route = useMemo(() => parseRoute(pathname), [pathname]);
 
+  const visibleBeatIdsRef = useRef<string[]>([]);
+
   const navigate = useCallback(
     (to: string, { restoreScroll = false } = {}) => {
       const cleanPath = to.split('?')[0] || '/';
-      if (window.location.pathname === '/' && cleanPath !== '/') {
-        savedHomeScrollRef.current = window.scrollY;
-        savedVisibleCountRef.current = visibleCount;
+      const leavingHome = window.location.pathname === '/' && cleanPath !== '/';
+      if (leavingHome) {
+        persistCatalogViewState(window.scrollY, visibleCount);
       }
       if (`${window.location.pathname}${window.location.search}` !== to) {
         window.history.pushState({}, '', to);
       }
       setPathname(cleanPath);
       if (restoreScroll && cleanPath === '/') {
-        if (savedVisibleCountRef.current > CATALOG_PAGE_SIZE) {
-          setVisibleCount(savedVisibleCountRef.current);
+        const saved = readSavedCatalogViewState();
+        if (saved.visibleCount > CATALOG_PAGE_SIZE) {
+          setVisibleCount(saved.visibleCount);
         }
-        const targetY = savedHomeScrollRef.current;
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            window.scrollTo({ top: targetY, behavior: 'auto' });
-          });
-        });
+        pendingHomeScrollRef.current = saved.scrollY;
       } else {
+        pendingHomeScrollRef.current = null;
+        // Independent re-entry to catalog (not Back/return): check 30-min idle refresh without timer/focus
+        if (cleanPath === '/' && window.location.pathname === '/' && visibleBeatIdsRef.current.length > 0) {
+          const { order, refreshed } = resolveSessionCatalogMix(visibleBeatIdsRef.current);
+          if (refreshed) {
+            setGeneralMixOrder(order);
+            setFilteredMixOverride(null);
+            setVisibleCount(CATALOG_PAGE_SIZE);
+            persistCatalogViewState(0, CATALOG_PAGE_SIZE);
+          }
+        }
         window.scrollTo({ top: 0 });
       }
     },
-    [visibleCount]
+    [visibleCount, persistCatalogViewState, readSavedCatalogViewState]
   );
 
   useEffect(() => {
     const onPopState = () => {
       const nextPath = window.location.pathname;
+      const nextFilters = readInitialFilters();
       setPathname(nextPath);
       if (nextPath === '/') {
-        if (savedVisibleCountRef.current > CATALOG_PAGE_SIZE) {
-          setVisibleCount(savedVisibleCountRef.current);
+        setSortBy(nextFilters.sort);
+        const saved = readSavedCatalogViewState();
+        if (saved.visibleCount > CATALOG_PAGE_SIZE) {
+          setVisibleCount(saved.visibleCount);
         }
-        if (savedHomeScrollRef.current > 0) {
-          const y = savedHomeScrollRef.current;
-          requestAnimationFrame(() => {
-            requestAnimationFrame(() => window.scrollTo({ top: y, behavior: 'auto' }));
-          });
+        if (saved.scrollY > 0) {
+          pendingHomeScrollRef.current = saved.scrollY;
         }
       }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
+  }, [readSavedCatalogViewState]);
+
+  // Apply deferred scroll restoration AFTER React commits the home catalog DOM & restored row count
+  useEffect(() => {
+    if (pathname !== '/' || pendingHomeScrollRef.current === null) return;
+    const targetY = pendingHomeScrollRef.current;
+    pendingHomeScrollRef.current = null;
+    const id = requestAnimationFrame(() => {
+      window.scrollTo({ top: targetY, behavior: 'auto' });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [pathname, visibleCount]);
+
+  // Passive activity timestamp updates (never reshuffles on timer or focus!)
+  useEffect(() => {
+    const onUserActivity = () => touchMixSessionActivity();
+    window.addEventListener('pointerdown', onUserActivity, { passive: true });
+    window.addEventListener('keydown', onUserActivity, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', onUserActivity);
+      window.removeEventListener('keydown', onUserActivity);
+    };
   }, []);
 
   // Privacy-safe visit ping + real popular search terms
@@ -329,6 +419,21 @@ const BeatStoreApp: React.FC = () => {
     [store]
   );
 
+  const visibleBeatIdsKey = useMemo(
+    () => visibleBeats.map((b) => b.id).join(','),
+    [visibleBeats]
+  );
+
+  // Initialize / reconcile stable general catalog mix ONLY once beats arrive (StrictMode & empty-load safe)
+  useEffect(() => {
+    const ids = visibleBeats.map((b) => b.id);
+    visibleBeatIdsRef.current = ids;
+    if (ids.length === 0) return;
+    const { order } = resolveSessionCatalogMix(ids);
+    setGeneralMixOrder((prev) => (prev.join(',') === order.join(',') ? prev : order));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visibleBeatIdsKey]);
+
   const publishedPacks = useMemo(
     () => (store?.packs || []).filter((p) => p.published),
     [store]
@@ -368,7 +473,7 @@ const BeatStoreApp: React.FC = () => {
     if (selectedMood !== 'All') params.set('mood', selectedMood);
     if (selectedTypeBeat !== 'All') params.set('typeBeat', selectedTypeBeat);
     if (activeTag) params.set('tag', activeTag);
-    if (sortBy !== 'newest') params.set('sort', sortBy);
+    if (sortBy !== 'mix') params.set('sort', sortBy);
     if (maxPrice > 0) params.set('maxPrice', String(maxPrice));
     if (bpmMinOverride !== null && bpmMinOverride > bpmBounds.min)
       params.set('minBpm', String(bpmMinOverride));
@@ -525,7 +630,35 @@ const BeatStoreApp: React.FC = () => {
     [bpmBounds.min, bpmBounds.max]
   );
 
-  // Structured filtering & exact vs separate similar results
+  const activeFilterSignature = useMemo(
+    () =>
+      JSON.stringify({
+        g: selectedGenre,
+        k: selectedKey,
+        m: selectedMood,
+        tb: selectedTypeBeat,
+        p: maxPrice,
+        bMin: effectiveBpmMin,
+        bMax: effectiveBpmMax,
+        tag: activeTag,
+        fav: favoritesOnly,
+        lic: globalLicense,
+      }),
+    [
+      selectedGenre,
+      selectedKey,
+      selectedMood,
+      selectedTypeBeat,
+      maxPrice,
+      effectiveBpmMin,
+      effectiveBpmMax,
+      activeTag,
+      favoritesOnly,
+      globalLicense,
+    ]
+  );
+
+  // Structured filtering & exact vs separate similar results (Mix default + relevance search + manual sorts)
   const { filteredBeats, similarFallbackBeats } = useMemo(() => {
     const offerById = new Map<string, ReturnType<typeof getDisplayPrice>>();
     const getOffer = (beat: Beat) => {
@@ -566,6 +699,16 @@ const BeatStoreApp: React.FC = () => {
     };
 
     if (!debouncedQuery.trim()) {
+      if (sortBy === 'mix') {
+        const activeOrder =
+          filteredMixOverride && filteredMixOverride.key === activeFilterSignature
+            ? filteredMixOverride.order
+            : generalMixOrder;
+        return {
+          filteredBeats: applyOrderById(baseFiltered, activeOrder),
+          similarFallbackBeats: [] as Beat[],
+        };
+      }
       return {
         filteredBeats: [...baseFiltered].sort(sorter),
         similarFallbackBeats: [] as Beat[],
@@ -574,7 +717,8 @@ const BeatStoreApp: React.FC = () => {
 
     const res = searchBeatsStructured(baseFiltered, debouncedQuery, 8);
     return {
-      filteredBeats: [...res.exactMatches].sort(sorter),
+      // Preserve search relevance order in Mix mode; apply explicit manual sort otherwise
+      filteredBeats: sortBy === 'mix' ? res.exactMatches : [...res.exactMatches].sort(sorter),
       // Never mask a price-cap or store-wide unavailable tier empty state with similar matches
       similarFallbackBeats: maxPrice > 0 || baseFiltered.length === 0 ? [] : res.similarMatches,
     };
@@ -593,6 +737,9 @@ const BeatStoreApp: React.FC = () => {
     favoriteBeatIds,
     debouncedQuery,
     sortBy,
+    generalMixOrder,
+    filteredMixOverride,
+    activeFilterSignature,
     getDisplayPrice,
   ]);
 
@@ -661,7 +808,7 @@ const BeatStoreApp: React.FC = () => {
     window.setTimeout(() => {
       setVisibleCount((prev) => {
         const next = prev + CATALOG_PAGE_SIZE;
-        savedVisibleCountRef.current = next;
+        persistCatalogViewState(window.scrollY, next);
         return next;
       });
       setLoadingMore(false);
@@ -699,6 +846,34 @@ const BeatStoreApp: React.FC = () => {
   const isEmptyFavoritesView =
     favoritesOnly && !hasNonFavoriteFilters && filteredBeats.length === 0;
 
+  const hasScopedSubset = hasActiveFilters || Boolean(globalLicense);
+
+  const handleRemixCatalog = useCallback(() => {
+    if (sortBy !== 'mix' || debouncedQuery.trim() || filteredBeats.length < 2) return;
+    if (hasScopedSubset) {
+      // Filtered REMIX: reshuffle ONLY current subset avoiding its current top 5; NEVER touch global prevTop5!
+      const ids = filteredBeats.map((b) => b.id);
+      const nextSubsetOrder = buildCatalogMix(ids, ids.slice(0, 5));
+      setFilteredMixOverride({ key: activeFilterSignature, order: nextSubsetOrder });
+    } else {
+      const allIds = visibleBeats.map((b) => b.id);
+      const { order } = resolveSessionCatalogMix(allIds, { forceFresh: true });
+      setGeneralMixOrder(order);
+      setFilteredMixOverride(null);
+    }
+    setVisibleCount(CATALOG_PAGE_SIZE);
+    persistCatalogViewState(window.scrollY, CATALOG_PAGE_SIZE);
+    setMixEpoch((n) => n + 1);
+  }, [
+    sortBy,
+    debouncedQuery,
+    filteredBeats,
+    hasScopedSubset,
+    activeFilterSignature,
+    visibleBeats,
+    persistCatalogViewState,
+  ]);
+
   const resetAllFilters = () => {
     setSearchInput('');
     setDebouncedQuery('');
@@ -711,8 +886,10 @@ const BeatStoreApp: React.FC = () => {
     setBpmMaxOverride(null);
     setActiveTag(null);
     setFavoritesOnly(false);
-    setSortBy('newest');
+    setFilteredMixOverride(null);
+    setSortBy('mix');
     setVisibleCount(CATALOG_PAGE_SIZE);
+    persistCatalogViewState(window.scrollY, CATALOG_PAGE_SIZE);
   };
 
   const openLicenseModal = (beat: Beat, initialLicenseKey?: LicenseKey | null) => {
@@ -1045,6 +1222,7 @@ const BeatStoreApp: React.FC = () => {
                 }}
                 sortBy={sortBy}
                 onSortChange={setSortBy}
+                onRemix={handleRemixCatalog}
                 activeTag={activeTag}
                 onClearTag={() => setActiveTag(null)}
                 favoritesOnly={favoritesOnly}
@@ -1240,7 +1418,10 @@ const BeatStoreApp: React.FC = () => {
             })() : (
               <>
                 {viewMode === 'cards' ? (
-                  <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <div
+                    className={`mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4${mixEpoch > 0 ? ' mr-remix-reveal' : ''}`}
+                    key={mixEpoch > 0 ? `cards-mix-${mixEpoch}` : 'cards-mix-0'}
+                  >
                     {paginatedBeats.map((beat) => (
                       <BeatCard
                         key={beat.id}
@@ -1255,7 +1436,10 @@ const BeatStoreApp: React.FC = () => {
                     ))}
                   </div>
                 ) : (
-                  <div className="mt-3">
+                  <div
+                    className={`mt-3${mixEpoch > 0 ? ' mr-remix-reveal' : ''}`}
+                    key={mixEpoch > 0 ? `list-mix-${mixEpoch}` : 'list-mix-0'}
+                  >
                     {paginatedBeats.map((beat, index) => (
                       <BeatRow
                         key={beat.id}

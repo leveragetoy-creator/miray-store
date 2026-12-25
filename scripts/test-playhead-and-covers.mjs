@@ -586,7 +586,7 @@ try {
         );
       }, xortRaw);
 
-      await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
+      await page.goto(`${baseUrl}/?sort=newest`, { waitUntil: 'networkidle' });
       await page.waitForSelector('.miray-track-row', { timeout: 8000 });
 
       // Check list row uses clean silhouette thumb (no .mr-ah-overlay inside .miray-track-row)
@@ -693,7 +693,7 @@ try {
       const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
       const page = await ctx.newPage();
       await page.route('**/covers-ah/v1/thumbs/flagship-xort.webp*', (route) => route.fulfill({ status: 404 }));
-      await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
+      await page.goto(`${baseUrl}/?sort=newest`, { waitUntil: 'networkidle' });
       await page.waitForSelector('.miray-track-row .mr-cover img', { timeout: 8000 });
       await page.waitForFunction(() => {
         const img = document.querySelector('.miray-track-row .mr-cover img');
@@ -724,7 +724,7 @@ try {
         await page.screenshot({ path: path.join(SHOTS_DIR, `after_playhead_${vw}_${langCode}.png`) });
         await page.waitForSelector('.miray-track-row', { timeout: 8000 });
       } else {
-        await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
+        await page.goto(`${baseUrl}/?sort=newest`, { waitUntil: 'networkidle' });
         await page.waitForSelector('.miray-track-row', { timeout: 8000 });
       }
 

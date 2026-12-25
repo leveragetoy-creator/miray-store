@@ -159,8 +159,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
 
+function getSafeLocalStorage(): Storage | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
   const [volState, setVolState] = useState<StoredVolumeState>(() =>
-    readStoredVolumeState(typeof window !== 'undefined' ? window.localStorage : null)
+    readStoredVolumeState(getSafeLocalStorage())
   );
   const volume = volState.volume;
   const isMuted = volState.muted;
@@ -251,7 +259,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Persist & apply volume/mute cleanly without ever resetting to 0 accidentally
   useEffect(() => {
     volStateRef.current = volState;
-    writeStoredVolumeState(typeof window !== 'undefined' ? window.localStorage : null, volState);
+    writeStoredVolumeState(getSafeLocalStorage(), volState);
     if (audioRef.current) {
       const targetVol = Math.max(
         0,

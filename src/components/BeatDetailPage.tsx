@@ -184,18 +184,18 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
             {/* Metadata grid */}
             <div className="grid grid-cols-3 divide-x divide-white/10 border-t border-[var(--border-warm)] bg-black/35 text-center">
               <div className="py-2.5">
-                <p className="font-mono-tech text-sm font-bold text-white">{beat.bpm}</p>
-                <p className="font-mono-tech text-[10px] text-zinc-500 uppercase">BPM</p>
+                <p className="font-vhs text-[15px] text-white">{beat.bpm}</p>
+                <p className="font-vhs text-[11px] text-zinc-500 uppercase">BPM</p>
               </div>
               <div className="py-2.5">
-                <p className="font-mono-tech text-sm font-bold text-white">{beat.musicalKey}</p>
-                <p className="font-mono-tech text-[10px] text-zinc-500 uppercase">{t.catalog.colKey}</p>
+                <p className="font-vhs text-[15px] text-white">{beat.musicalKey}</p>
+                <p className="font-vhs text-[11px] text-zinc-500 uppercase">{t.catalog.colKey}</p>
               </div>
               <div className="py-2.5">
-                <p className="font-mono-tech text-sm font-bold text-white">
+                <p className="font-vhs text-[15px] text-white">
                   {formatDuration(beat.duration)}
                 </p>
-                <p className="font-mono-tech text-[10px] text-zinc-500 uppercase">{t.catalog.colTime}</p>
+                <p className="font-vhs text-[11px] text-zinc-500 uppercase">{t.catalog.colTime}</p>
               </div>
             </div>
           </div>
@@ -274,8 +274,8 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
                 />
               </div>
             </div>
-            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 font-mono-tech text-[11px] text-zinc-400">
-              <span>{formatDuration(isCurrent ? currentTime : 0)}</span>
+            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 font-vhs text-[13px] text-zinc-400">
+              <span className="inline-block min-w-[4.5ch]">{formatDuration(isCurrent ? currentTime : 0)}</span>
               <div className="flex flex-wrap items-center gap-1.5">
                 {dropTime !== null && (
                   <button
@@ -303,7 +303,7 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
                     </button>
                   ))}
               </div>
-              <span>{formatDuration(isCurrent && duration > 0 ? duration : beat.duration)}</span>
+              <span className="inline-block min-w-[4.5ch] text-right">{formatDuration(isCurrent && duration > 0 ? duration : beat.duration)}</span>
             </div>
           </div>
 

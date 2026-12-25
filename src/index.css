@@ -24,6 +24,13 @@
   --font-display: "Manrope Variable", Arial, "Helvetica Neue", ui-sans-serif, system-ui, sans-serif;
   --font-poster: "Oswald Variable", Impact, sans-serif;
   --font-mono: "Courier New", "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  /*
+   * VHS technical display stack (--font-vhs).
+   * To enable local WOFF2 once commercial webfont licensing for VCR OSD Mono RUS+VHS Icons is verified:
+   * 1) Place the licensed file at public/fonts/vcr-osd-mono-rus-vhs.woff2 (with its license file)
+   * 2) Add @font-face { font-family: 'VCR OSD Mono'; src: url('/fonts/vcr-osd-mono-rus-vhs.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+   */
+  --font-vhs: "VCR OSD Mono", var(--font-mono), monospace;
 }
 
 :root {
@@ -112,6 +119,12 @@
 
 .font-mono-tech {
   font-family: var(--font-mono);
+}
+
+.font-vhs {
+  font-family: var(--font-vhs);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Safe-area support for iPhone notch / home indicator */

@@ -6,6 +6,7 @@ import {
   List,
   Play,
   Search,
+  Shuffle,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
@@ -16,7 +17,7 @@ import { ModalPortal } from './ModalPortal';
 import '../catalog.css';
 
 export type ViewMode = 'hybrid' | 'list' | 'cards';
-export type SortBy = 'newest' | 'popular' | 'bpm_asc' | 'price_asc';
+export type SortBy = 'mix' | 'newest' | 'popular' | 'bpm_asc' | 'price_asc';
 
 export interface MobileFilterDraft {
   genre: string;
@@ -55,6 +56,7 @@ interface FilterBarProps {
   onBpmChange: (min: number, max: number) => void;
   sortBy: SortBy;
   onSortChange: (s: SortBy) => void;
+  onRemix?: () => void;
   activeTag: string | null;
   onClearTag: () => void;
   favoritesOnly: boolean;
@@ -97,6 +99,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   onBpmChange,
   sortBy,
   onSortChange,
+  onRemix,
   activeTag,
   onClearTag,
   favoritesOnly,
@@ -284,12 +287,29 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             <button type="button" className="mr-play-all" title={t.v3.playAllResults} aria-label={t.v3.playAllResults}
               onClick={onPlayAll}><Play size={14} fill="currentColor" /><span>{t.v3.playAllResults}</span></button>
           )}
-          <select aria-label={t.catalog.sortLabel} className="mr-sort" value={sortBy} onChange={(e) => onSortChange(e.target.value as SortBy)}>
-            <option value="newest">{t.catalog.sortNewest}</option>
-            <option value="popular">{t.catalog.sortPopular}</option>
-            <option value="bpm_asc">{t.catalog.sortBpmAsc}</option>
-            <option value="price_asc">{t.catalog.sortPriceAsc}</option>
-          </select>
+          <div className="mr-sort-group">
+            <select aria-label={t.catalog.sortLabel} data-testid="catalog-sort-select" className="mr-sort" value={sortBy} onChange={(e) => onSortChange(e.target.value as SortBy)}>
+              <option value="mix">{t.catalog.sortMix}</option>
+              <option value="newest">{t.catalog.sortNewest}</option>
+              <option value="popular">{t.catalog.sortPopular}</option>
+              <option value="bpm_asc">{t.catalog.sortBpmAsc}</option>
+              <option value="price_asc">{t.catalog.sortPriceAsc}</option>
+            </select>
+            {sortBy === 'mix' && !searchQuery.trim() && onRemix && (
+              <button
+                type="button"
+                className="mr-remix font-vhs"
+                data-testid="catalog-remix-btn"
+                aria-label={t.catalog.remixAria}
+                title={t.catalog.remixAria}
+                disabled={resultCount < 2}
+                onClick={onRemix}
+              >
+                <Shuffle size={14} aria-hidden="true" />
+                <span>REMIX</span>
+              </button>
+            )}
+          </div>
           <button type="button" className="mr-saved" onClick={onToggleFavoritesOnly}
             aria-label={t.catalog.saved} title={t.catalog.saved} aria-pressed={favoritesOnly}>
             <Heart size={16} fill={favoritesOnly ? 'currentColor' : 'none'} />

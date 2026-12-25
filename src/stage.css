@@ -78,7 +78,8 @@
 }
 .booth-frame span {
   position: absolute; bottom: 10px; right: 16px; display: flex; align-items: center;
-  font: bold 12px var(--font-mono); color: #ebdcc6; letter-spacing: .1em; text-shadow: 0 1px 4px #000;
+  font: 400 14px/1.2 var(--font-vhs); font-variant-numeric: tabular-nums;
+  color: #ebdcc6; letter-spacing: .08em; text-shadow: 0 1px 4px #000;
 }
 .booth-frame i { display: block; margin-right: 8px; width: 7px; height: 7px; border-radius: 50%; background: #f64133; box-shadow: 0 0 9px #f93529; }
 .booth-tools {
@@ -87,7 +88,8 @@
 }
 .booth-tools button, .booth-cue button {
   display: flex; justify-content: center; align-items: center; gap: 9px;
-  padding: 0 12px; min-height: 40px; color: #e3d3bd; font: bold 12px var(--font-mono);
+  padding: 0 12px; min-height: 40px; color: #e3d3bd; font: 400 14px/1.2 var(--font-vhs);
+  font-variant-numeric: tabular-nums;
   transition: color .2s, background-color .2s;
 }
 .miray-stage button { cursor: pointer; }

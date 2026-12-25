@@ -334,7 +334,7 @@ export const GuestOrdersPage: React.FC<GuestOrdersPageProps> = ({ onNavigate }) 
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-poster text-2xl">
+                        <span className="order-code-vhs text-xl sm:text-2xl text-[var(--fg)]">
                           {order.orderCode}
                         </span>
                         <span className="order-stamp">

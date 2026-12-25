@@ -2585,6 +2585,7 @@ export async function dispatchDeliveryEmail(
   }
 
   const resolvedOrigin = resolveSiteUrl(siteUrl);
+  const en = order.locale === 'en';
   // Build fresh short-lived signed download URLs (48h) — never raw private storage paths!
   const downloads = [];
 
@@ -2606,13 +2607,13 @@ export async function dispatchDeliveryEmail(
       const absUrl = `${resolvedOrigin}${signedPath}`;
       const label =
         fileKind === 'mp3'
-          ? 'MP3'
+          ? en ? 'Download MP3' : 'Скачать MP3'
           : fileKind === 'wav'
-          ? 'WAV'
+          ? en ? 'Download WAV' : 'Скачать WAV'
           : fileKind === 'midi'
-          ? 'Original MIDI'
-          : 'Trackout Stems';
-      links.push({ label, url: absUrl });
+          ? en ? 'Download Original MIDI' : 'Скачать Original MIDI'
+          : en ? 'Download Stems (ZIP)' : 'Скачать дорожки (ZIP)';
+      links.push({ label, url: absUrl, role: 'primary', fileType: fileKind });
     }
     const pdfSignedPath = createSignedOrderDownloadUrl({
       orderId: order.id,
@@ -2621,7 +2622,12 @@ export async function dispatchDeliveryEmail(
       secret: store.authSecret,
       ttlMs: 48 * 3600 * 1000,
     });
-    links.push({ label: order.locale === 'en' ? 'PDF license' : 'PDF-лицензия', url: resolvedOrigin + pdfSignedPath });
+    links.push({
+      label: en ? 'Download PDF License' : 'Скачать PDF-лицензию',
+      url: resolvedOrigin + pdfSignedPath,
+      role: 'secondary',
+      fileType: 'pdf',
+    });
     downloads.push({ title: item.beatTitle, detail: item.licenseName, links });
   }
 
