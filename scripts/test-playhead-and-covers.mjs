@@ -285,14 +285,17 @@ try {
   assert.equal(sampleCoverRes.status, 200);
   assert.match(sampleCoverRes.headers.get('cache-control') || '', /immutable/i);
 
-  // Verify SSR OG meta preview on /beats/xort
+  // Verify SSR OG meta preview on /beats/xort (1200x630 raster JPEG card!)
   const ogRes = await fetch(`${baseUrl}/beats/xort`);
   assert.equal(ogRes.status, 200);
   const ogHtml = await ogRes.text();
   assert.ok(
-    ogHtml.includes(`/covers-ah/v1/flagship-xort.webp?v=${COVER_ART_VERSION}`),
-    'SSR OG meta on /beats/xort must reference versioned After Hours flagship WebP'
+    ogHtml.includes('/api/beats/xort/og.jpg'),
+    'SSR OG meta on /beats/xort must reference 1200x630 raster Beat OG JPEG'
   );
+  const ogImgRes = await fetch(`${baseUrl}/api/beats/xort/og.jpg`);
+  assert.equal(ogImgRes.status, 200);
+  assert.equal(ogImgRes.headers.get('content-type'), 'image/jpeg');
 
   // Admin login -> test new beat without cover gets After Hours cover + manual cover upload wins #1 priority
   const adminLoginRes = await fetch(`${baseUrl}/api/admin/login`, {

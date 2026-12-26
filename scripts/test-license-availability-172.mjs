@@ -210,6 +210,7 @@ function makeBeat(overrides) {
     waveform: Array.from({ length: 48 }, (_, i) => 0.25 + ((i * 5) % 8) * 0.08),
     prices: overrides.prices || { mp3: 29.99, wav: 49.99, stems: 99.99, unlimited: 199.99, exclusive: null },
     privateMasters: overrides.privateMasters || {},
+    availableLicenses: overrides.availableLicenses,
     deliveryLinks: overrides.deliveryLinks || {},
     assetVersion: overrides.assetVersion || 'v1',
     masterVersions: overrides.masterVersions || {},
@@ -269,15 +270,17 @@ try {
     });
 
     const rMp3 = await inspectBeatCatalogReadiness(bMp3, { fresh: true });
-    assert.deepEqual(rMp3.availableLicenses, ['mp3', 'wav', 'stems'], 'Clean MP3 only -> MP3 (auto) + WAV & Trackout (manual_extra); Unlimited & Exclusive remain strictly blocked');
+    assert.deepEqual(rMp3.availableLicenses, ['mp3', 'wav', 'stems', 'unlimited'], 'Clean MP3 only -> MP3 (auto) + WAV/Trackout/Unlimited (manual_extra); Exclusive remains strictly blocked');
     assert.equal(rMp3.tierFulfillment.mp3, 'auto');
     assert.equal(rMp3.tierFulfillment.wav, 'manual_extra');
     assert.equal(rMp3.tierFulfillment.stems, 'manual_extra');
+    assert.equal(rMp3.tierFulfillment.unlimited, 'manual_extra');
 
     const rWav = await inspectBeatCatalogReadiness(bWav, { fresh: true });
-    assert.deepEqual(rWav.availableLicenses, ['mp3', 'wav', 'stems'], 'MP3 + WAV -> MP3 & WAV auto, Trackout manual_extra');
+    assert.deepEqual(rWav.availableLicenses, ['mp3', 'wav', 'stems', 'unlimited'], 'MP3 + WAV -> MP3 & WAV auto, Trackout & Unlimited manual_extra');
     assert.equal(rWav.tierFulfillment.wav, 'auto');
     assert.equal(rWav.tierFulfillment.stems, 'manual_extra');
+    assert.equal(rWav.tierFulfillment.unlimited, 'manual_extra');
 
     const rStems = await inspectBeatCatalogReadiness(bStems, { fresh: true });
     assert.deepEqual(rStems.availableLicenses, ['mp3', 'wav', 'stems', 'unlimited'], 'MP3 + WAV + Stems ZIP opens Trackout & Unlimited (not Exclusive without MIDI)');
@@ -344,7 +347,9 @@ try {
       assert.equal(diag.tierSummary.mp3.readyCount, 6);
       assert.equal(diag.tierSummary.wav.readyCount, 1, 'Unlinked WAV on MP3-ready beat opens in manual_extra mode while 5 broken WAV links stay blocked');
       assert.equal(diag.tierSummary.wav.manualExtraCount, 1);
-      assert.equal(diag.tierSummary.unlimited.readyCount, 0);
+      assert.equal(diag.tierSummary.unlimited.readyCount, 1, 'Unlimited mirrors Trackout manual_extra on clean MP3 beat');
+      assert.equal(diag.tierSummary.unlimited.manualExtraCount, 1);
+      assert.equal(diag.tierSummary.exclusive.readyCount, 0, 'Exclusive stays strictly full-kit gated');
       assert.ok(diag.reasonSummary.missing_link >= 1, 'Detects missing_link');
       assert.ok(diag.reasonSummary.missing_object >= 1, 'Detects missing_object');
       assert.ok(diag.reasonSummary.access_denied >= 1, 'Detects access_denied');
@@ -362,7 +367,9 @@ try {
       const pubJson = await pubRes.json();
       assert.equal(pubJson.tierCatalogSummary.totalPublished, 6);
       assert.equal(pubJson.tierCatalogSummary.tiers.mp3.eligibleCount, 6);
-      assert.equal(pubJson.tierCatalogSummary.tiers.unlimited.status, 'error', 'Unlimited shows error status when temp/access errors exist & 0 eligible');
+      assert.equal(pubJson.tierCatalogSummary.tiers.unlimited.status, 'ready', 'Unlimited mirrors Trackout manual_extra when clean MP3 is ready');
+      assert.equal(pubJson.tierCatalogSummary.tiers.unlimited.eligibleCount, 1);
+      assert.equal(pubJson.tierCatalogSummary.tiers.exclusive.status, 'error', 'Exclusive shows error status when temp/access errors exist & 0 eligible');
       for (const b of pubJson.beats) {
         assert.equal(b.privateMasters, undefined, 'Public beat must not leak privateMasters');
         assert.equal(b.deliveryLinks, undefined, 'Public beat must not leak deliveryLinks');
@@ -672,6 +679,7 @@ try {
           musicalKey: i % 2 === 0 ? 'C Min' : 'F Min',
           createdAt: new Date(now - i * 1000).toISOString(),
           privateMasters: { mp3: 'masters/kit-mp3.mp3' },
+          availableLicenses: ['mp3', 'wav', 'stems'], // Unlimited disabled by owner for 5A 0-beat empty-tier UI check
         })
       );
       return s;
@@ -741,7 +749,15 @@ try {
         await ctx.close();
       }
 
-      // 5B: Partial catalog (attach WAV + Stems to XORT & XG via Admin API!) -> Unlimited shows 2 of 25, filters catalog, preserves search/filters on reset, persists across reload & detail return
+      // 5B: Partial catalog (enable Unlimited + attach WAV & Stems to XORT & XG!) -> Unlimited shows 2 of 25, filters catalog, preserves search/filters on reset, persists across reload & detail return
+      await mutateStore((s) => {
+        for (const id of ['ui-b-1', 'ui-b-2']) {
+          const b = s.beats.find((x) => x.id === id);
+          if (b) b.availableLicenses = ['mp3', 'wav', 'stems', 'unlimited'];
+        }
+        return s;
+      });
+      clearAssetReadinessCache();
       const fd1 = new FormData();
       fd1.append('masterWav', new Blob([Buffer.from('RIFF\x24\x00\x00\x00WAVEfmt XORT')], { type: 'audio/wav' }), 'xort.wav');
       fd1.append('masterStems', new Blob([zipNoMidi], { type: 'application/zip' }), 'xort-stems.zip');

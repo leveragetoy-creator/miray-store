@@ -636,13 +636,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                                   : item.licenseKey === 'wav'
                                   ? item.beat.tierFulfillment?.wav === 'manual_extra'
                                     ? lang === 'ru'
-                                      ? 'MP3 + PDF сразу · WAV отдельно на почту'
-                                      : 'MP3 + PDF auto · WAV emailed separately'
+                                      ? 'MP3 + PDF после подтверждения · WAV отдельно на почту'
+                                      : 'MP3 + PDF after confirm · WAV emailed separately'
                                     : 'WAV + MP3 + PDF'
-                                  : item.licenseKey === 'stems' && item.beat.tierFulfillment?.stems === 'manual_extra'
+                                  : (item.licenseKey === 'stems' || item.licenseKey === 'unlimited') &&
+                                    item.beat.tierFulfillment?.[item.licenseKey] === 'manual_extra'
                                   ? lang === 'ru'
-                                    ? 'MP3 + PDF сразу · WAV + ZIP отдельно на почту'
-                                    : 'MP3 + PDF auto · WAV + ZIP emailed separately'
+                                    ? 'MP3 + PDF после подтверждения · WAV + ZIP отдельно на почту'
+                                    : 'MP3 + PDF after confirm · WAV + ZIP emailed separately'
                                   : 'Stems + WAV + MP3 + PDF'}
                               </p>
                             </div>
@@ -931,7 +932,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       (it) => it.licenseKey === 'wav' && it.beat.tierFulfillment?.wav === 'manual_extra'
                     );
                     const hasManualStems = items.some(
-                      (it) => it.licenseKey === 'stems' && it.beat.tierFulfillment?.stems === 'manual_extra'
+                      (it) =>
+                        (it.licenseKey === 'stems' || it.licenseKey === 'unlimited') &&
+                        it.beat.tierFulfillment?.[it.licenseKey] === 'manual_extra'
                     );
                     const hasManualExtra = hasManualWav || hasManualStems;
                     const emailTarget = email.trim();

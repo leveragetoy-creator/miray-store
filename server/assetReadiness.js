@@ -12,9 +12,9 @@ import { MEDIA_BUCKET, getSupabaseCredentials } from './supabase.js';
 
 const ALL_TIER_KEYS = ['mp3', 'wav', 'stems', 'unlimited', 'exclusive'];
 const LEASE_TIER_KEYS = ['mp3', 'wav', 'stems', 'unlimited'];
-// WAV Lease & Trackout Stems allow manual producer delivery of unattached WAV / Stems ZIP
-// as long as a valid clean MP3 master is ready on the server (Unlimited & Exclusive stay strictly full-kit).
-export const MANUAL_EXTRA_SUPPORTED_TIERS = new Set(['wav', 'stems']);
+// WAV Lease, Trackout Stems & Unlimited License allow manual producer delivery of unattached WAV / Stems ZIP
+// as long as a valid clean MP3 master is ready on the server (Exclusive stays strictly full-kit with MIDI).
+export const MANUAL_EXTRA_SUPPORTED_TIERS = new Set(['wav', 'stems', 'unlimited']);
 const EXTERNAL_CHECK_CACHE_TTL_MS = 60_000;
 const PRIVATE_CHECK_CACHE_TTL_MS = 15_000;
 const externalUrlCheckCache = new Map();
@@ -152,22 +152,45 @@ export async function readLocalOrPrivateFileBuffer(fileVer) {
  * Resolves immutable private/clean deliverable file references for a beat + license tier.
  * Never returns a public tagged demoAudioUrl as a paid master!
  */
-export function snapshotItemFileVersions(beat, licenseKey) {
+export function snapshotItemFileVersions(beat, licenseKey, { strictPrivateMp3 = process.env.MIRAY_STRICT_PRIVATE_MP3 === '1' } = {}) {
   const baseExpected = expectedFilesForLicenseKey(licenseKey);
   const expectedFiles = [...baseExpected];
   const versions = {};
-  if (!beat) return { expectedFiles, fileVersions: versions, missingFiles: expectedFiles };
+  if (!beat) return { expectedFiles, fileVersions: versions, missingFiles: expectedFiles, mp3Source: 'missing' };
 
   const dl = beat.deliveryLinks || {};
   const pm = beat.privateMasters || {};
   const mv = beat.masterVersions || {};
   const assetVer = beat.assetVersion || 'v1';
 
-  // Clean MP3: private master -> explicit deliveryLinks.mp3Url -> beat.audioUrl ONLY if not tagged demo
-  const cleanMp3 =
-    pm.mp3 ||
-    dl.mp3Url ||
-    (beat.audioUrl && beat.audioUrl !== beat.demoAudioUrl && !beat.audioIsTaggedPreview ? beat.audioUrl : '');
+  // Clean MP3 resolution:
+  // 1) privateMasters.mp3 (preferred private storage master)
+  // 2) explicit deliveryLinks.mp3Url (only if distinct from tagged demoAudioUrl & not a tagged audioUrl)
+  // 3) legacy beat.audioUrl fallback ONLY when not strictPrivateMp3, not marked audioIsTaggedPreview, and distinct from demoAudioUrl
+  const deliveryMp3Distinct =
+    dl.mp3Url &&
+    dl.mp3Url !== beat.demoAudioUrl &&
+    !(beat.audioIsTaggedPreview && dl.mp3Url === beat.audioUrl)
+      ? dl.mp3Url
+      : '';
+  const legacyAudioAllowed =
+    !strictPrivateMp3 &&
+    beat.audioUrl &&
+    beat.audioUrl !== beat.demoAudioUrl &&
+    !beat.audioIsTaggedPreview;
+
+  let cleanMp3 = '';
+  let mp3Source = 'missing';
+  if (pm.mp3) {
+    cleanMp3 = pm.mp3;
+    mp3Source = 'private_master';
+  } else if (deliveryMp3Distinct) {
+    cleanMp3 = deliveryMp3Distinct;
+    mp3Source = 'delivery_link';
+  } else if (legacyAudioAllowed) {
+    cleanMp3 = beat.audioUrl;
+    mp3Source = 'legacy_public_audio';
+  }
   const cleanWav = pm.wav || dl.wavUrl || '';
   const cleanStems = pm.stems || dl.stemsUrl || '';
   const cleanMidi = pm.midi || dl.midiUrl || '';
@@ -176,6 +199,7 @@ export function snapshotItemFileVersions(beat, licenseKey) {
     versions.mp3 = {
       beatId: beat.id,
       ref: cleanMp3,
+      source: mp3Source,
       version: `${beat.id}-mp3-${mv.mp3 || assetVer}`,
       expectedAssetVersion: assetVer,
       attachedVersion: mv.mp3 || null,
@@ -215,7 +239,7 @@ export function snapshotItemFileVersions(beat, licenseKey) {
   }
 
   const missingFiles = expectedFiles.filter((f) => !versions[f]?.ref);
-  return { expectedFiles, fileVersions: versions, missingFiles };
+  return { expectedFiles, fileVersions: versions, missingFiles, mp3Source };
 }
 
 function isPrivateOrLocalHostname(hostname) {

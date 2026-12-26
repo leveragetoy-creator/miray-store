@@ -801,7 +801,14 @@ export function sanitizeUser(user) {
 
 export function sanitizePublicBeat(beat, readiness = null) {
   if (!beat) return null;
-  const { deliveryLinks: _privateLinks, privateMasters: _privateMasters, ...pub } = beat;
+  const {
+    deliveryLinks: _privateLinks,
+    privateMasters: _privateMasters,
+    masterVersions: _masterVersions,
+    stemsMetadata: _stemsMetadata,
+    assetVersion: _assetVersion,
+    ...pub
+  } = beat;
   // Resolve versioned After Hours presentation cover without mutating or deleting original stored files.
   // Manual uploaded covers always take #1 priority; rolled-back beats preserve their original coverUrl.
   const cover = resolveBeatCoverPresentation(pub);
@@ -814,9 +821,13 @@ export function sanitizePublicBeat(beat, readiness = null) {
       }
     : {};
 
+  // Public player always prefers an explicitly assigned preview/demo audio when present.
+  const previewAudioUrl = pub.demoAudioUrl || pub.audioUrl || '';
+
   return {
     ...pub,
     ...safeAvailability,
+    audioUrl: previewAudioUrl,
     coverUrl: cover.coverUrl,
     coverThumbUrl: cover.coverThumbUrl,
     coverBakedTypography: cover.coverBakedTypography,

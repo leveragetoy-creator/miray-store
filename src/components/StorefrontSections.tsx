@@ -40,7 +40,7 @@ const FAQ_EN = [
   },
   {
     q: 'How are files delivered after payment?',
-    a: 'Every payment is manually verified by the owner first (if you request a payment link, it arrives on your order status page and by email). Once payment is confirmed, your clean untagged MP3 and personalized PDF license agreement unlock automatically and are emailed to you (and remain available in Downloads or Guest “My Orders” /my-orders). For WAV Lease and Trackout Stems, Master WAV (and Stems ZIP for Trackout) is either ready immediately when hosted on the server or sent separately by the producer to your order email.',
+    a: 'Every payment is confirmed manually by the store owner first. Once confirmed, your clean untagged MP3 and personalized PDF license unlock automatically on the order page and by email (and remain available in Downloads or My Orders /my-orders). For WAV Lease, Trackout Stems, and Unlimited License, Master WAV and Stems ZIP are sent separately by the producer to your order email.',
   },
   {
     q: 'What happens when I buy an Exclusive License?',
@@ -63,7 +63,7 @@ const FAQ_RU = [
   },
   {
     q: 'Как происходит доставка файлов после оплаты?',
-    a: 'Владелец вручную проверяет каждую оплату до выдачи (при ручном запросе платёжная ссылка приходит на страницу заказа и на ваш email). После подтверждения оплаты чистый MP3 без тегов и именной PDF-договор открываются автоматически, приходят на почту и доступны в разделе «Загрузки» личного кабинета или в разделе «Мои заказы» (/my-orders). Для WAV Lease и Trackout Stems мастер WAV (и архив дорожек для Trackout) либо сразу доступен с сервера, либо отправляется продюсером отдельно на email, указанный в заказе.',
+    a: 'Владелец вручную проверяет каждую оплату до выдачи. После подтверждения оплаты владельцем чистый MP3 без тегов и именная PDF-лицензия открываются автоматически на странице заказа и приходят на почту (доступны в разделе «Загрузки» личного кабинета или в «Моих заказах» /my-orders). Для WAV Lease, Trackout Stems и Unlimited мастер WAV и архив дорожек (ZIP) продюсер отправляет отдельно на email, указанный в заказе.',
   },
   {
     q: 'Что происходит при покупке Exclusive-лицензии?',

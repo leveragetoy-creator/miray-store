@@ -100,13 +100,17 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
     const hasManualExtra = (stat?.manualExtraCount ?? 0) > 0;
     if (key === 'wav' && hasManualExtra) {
       return lang === 'ru'
-        ? 'MP3 и PDF откроются автоматически после подтверждения оплаты · мастер WAV продюсер отправит отдельно на почту из заказа.'
-        : 'MP3 & PDF unlock automatically after payment confirmation · the producer separately sends the Master WAV to your order email.';
+        ? 'После подтверждения оплаты владельцем чистый MP3 и именной PDF откроются автоматически · мастер WAV продюсер отправит отдельно на почту из заказа.'
+        : 'After the owner confirms payment, clean MP3 & personalized PDF unlock automatically · the producer separately emails the Master WAV to your order email.';
     }
-    if (key === 'stems' && hasManualExtra) {
+    if ((key === 'stems' || key === 'unlimited') && hasManualExtra) {
       return lang === 'ru'
-        ? 'MP3 и PDF откроются автоматически после подтверждения оплаты · WAV и архив дорожек продюсер отправит отдельно на почту из заказа.'
-        : 'MP3 & PDF unlock automatically after payment confirmation · the producer separately sends Master WAV & Stems ZIP to your order email.';
+        ? key === 'unlimited'
+          ? 'После подтверждения оплаты владельцем чистый MP3 и PDF Unlimited откроются автоматически · WAV и ZIP со всеми дорожками продюсер отправит отдельно на почту.'
+          : 'После подтверждения оплаты владельцем чистый MP3 и именной PDF откроются автоматически · WAV и ZIP с дорожками продюсер отправит отдельно на почту.'
+        : key === 'unlimited'
+        ? 'After the owner confirms payment, clean MP3 & Unlimited PDF unlock automatically · the producer separately emails Master WAV & Stems ZIP to your order email.'
+        : 'After the owner confirms payment, clean MP3 & personalized PDF unlock automatically · the producer separately emails Master WAV & Stems ZIP to your order email.';
     }
     return null;
   };
@@ -413,27 +417,29 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
                     const hasManual = (st?.manualExtraCount ?? 0) > 0;
                     let text: string;
                     if (tier.key === 'mp3') {
-                      text = lang === 'ru' ? 'MP3 + PDF автоматически' : 'MP3 + PDF automatic';
+                      text = lang === 'ru'
+                        ? 'MP3 + PDF после подтверждения оплаты владельцем'
+                        : 'MP3 + PDF after owner payment confirmation';
                     } else if (tier.key === 'wav') {
                       text = hasManual
                         ? lang === 'ru'
-                          ? 'MP3 + PDF сразу · WAV отдельно на почту'
-                          : 'MP3 + PDF auto · WAV emailed separately'
+                          ? 'MP3 + PDF после подтверждения оплаты владельцем · WAV отдельно на почту'
+                          : 'MP3 + PDF after owner confirmation · WAV emailed separately'
                         : lang === 'ru'
-                        ? 'WAV + MP3 + PDF автоматически'
-                        : 'WAV + MP3 + PDF automatic';
-                    } else if (tier.key === 'stems') {
+                        ? 'WAV + MP3 + PDF после подтверждения оплаты владельцем'
+                        : 'WAV + MP3 + PDF after owner confirmation';
+                    } else if (tier.key === 'stems' || tier.key === 'unlimited') {
                       text = hasManual
                         ? lang === 'ru'
-                          ? 'MP3 + PDF сразу · WAV + ZIP отдельно на почту'
-                          : 'MP3 + PDF auto · WAV + ZIP emailed separately'
+                          ? 'MP3 + PDF после подтверждения оплаты владельцем · WAV + ZIP отдельно на почту'
+                          : 'MP3 + PDF after owner confirmation · WAV + ZIP emailed separately'
                         : lang === 'ru'
-                        ? 'Стемы + WAV + MP3 + PDF автоматически'
-                        : 'Stems + WAV + MP3 + PDF automatic';
+                        ? 'Стемы + WAV + MP3 + PDF после подтверждения оплаты владельцем'
+                        : 'Stems + WAV + MP3 + PDF after owner confirmation';
                     } else {
                       text = lang === 'ru'
-                        ? 'Полный комплект с сервера'
-                        : 'Full server kit';
+                        ? 'Полный комплект после подтверждения оплаты владельцем'
+                        : 'Full kit after owner payment confirmation';
                     }
                     return (
                       <td key={tier.key} className="px-4 py-3 text-[11px] leading-snug">

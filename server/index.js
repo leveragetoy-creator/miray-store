@@ -60,6 +60,7 @@ import { flushTelegramOutbox, notifyOwnerTelegram } from './telegramBot.js';
 import { buildContractData, generateLicensePdfBuffer } from './contracts.js';
 import { buildBespokeCoverSvg, slugifyBeatTitle } from './covers.js';
 import { buildNewBeatAutoCoverFields, resolveBeatCoverPresentation } from './afterHoursCovers.js';
+import { getFallbackOgBuffer, renderBeatOgJpeg } from './beatOgImage.js';
 import {
   createProviderCheckoutSession,
   getConfiguredPaymentProviders,
@@ -1805,6 +1806,21 @@ app.get('/api/packs/:slugOrId', async (req, res) => {
   const rList = await inspectBeatsReadinessBatched(rawBeats, { fresh: false });
   const beats = rawBeats.map((b, i) => sanitizePublicBeat(b, rList[i]));
   return res.json({ pack, beats });
+});
+
+app.get('/api/beats/:slugOrId/og.jpg', async (req, res) => {
+  const { slugOrId } = req.params;
+  const store = readStore();
+  const beat = store.beats.find(
+    (b) => (b.slug === slugOrId || b.id === slugOrId) && b.status !== 'draft' && b.status !== 'archived'
+  );
+  const jpgBuf = beat ? await renderBeatOgJpeg(beat) : getFallbackOgBuffer();
+  if (!jpgBuf) {
+    return res.status(404).end();
+  }
+  res.setHeader('Content-Type', 'image/jpeg');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  return res.send(jpgBuf);
 });
 
 app.get('/api/beats/:slugOrId/cover.svg', (req, res) => {

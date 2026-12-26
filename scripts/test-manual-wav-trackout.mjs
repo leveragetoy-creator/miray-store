@@ -313,11 +313,12 @@ try {
     });
 
     const rep1 = await inspectBeatCatalogReadiness(cleanMp3Beat, { fresh: true });
-    assert.deepEqual(rep1.availableLicenses, ['mp3', 'wav', 'stems']);
+    assert.deepEqual(rep1.availableLicenses, ['mp3', 'wav', 'stems', 'unlimited']);
     assert.equal(rep1.tierFulfillment.mp3, 'auto');
     assert.equal(rep1.tierFulfillment.wav, 'manual_extra');
     assert.equal(rep1.tierFulfillment.stems, 'manual_extra');
-    assert.equal(rep1.tierAvailability.unlimited, 'unavailable');
+    assert.equal(rep1.tierFulfillment.unlimited, 'manual_extra');
+    assert.equal(rep1.tierAvailability.unlimited, 'ready');
     assert.equal(rep1.tierAvailability.exclusive, 'unavailable');
 
     const rep2 = await inspectBeatCatalogReadiness(disabledWavBeat, { fresh: true });
@@ -622,17 +623,16 @@ try {
         await page.addInitScript((l) => localStorage.setItem('miray_lang_v1', l), lang);
         await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' });
 
-        // 6A. No duplicate "Пока недоступно" / "Currently unavailable" on Unlimited card!
+        // 6A. Unlimited is enabled on the Trackout hybrid scheme (3 of 3) with delivery note!
         await page.locator('#licenses').scrollIntoViewIfNeeded();
         const unlCardText = await page.locator('[data-license-card="unlimited"]').innerText();
-        const unavailToken = lang === 'ru' ? 'Пока недоступно' : 'Currently unavailable';
-        const unavailMatches = unlCardText.match(new RegExp(unavailToken, 'gi')) || [];
-        assert.equal(unavailMatches.length, 1, `${lang} Unlimited card shows "${unavailToken}" EXACTLY once (found ${unavailMatches.length})`);
+        assert.ok(unlCardText.includes('3'), `${lang} Unlimited card shows 3 of 3: ${unlCardText}`);
 
-        // 6B. Delivery note on WAV & Trackout, NONE on MP3
+        // 6B. Delivery note on WAV, Trackout & Unlimited, NONE on MP3
         assert.equal(await page.getByTestId('license-delivery-note-mp3').count(), 0, 'MP3 has NO manual-wait note');
         await page.getByTestId('license-delivery-note-wav').waitFor({ state: 'visible' });
         await page.getByTestId('license-delivery-note-stems').waitFor({ state: 'visible' });
+        await page.getByTestId('license-delivery-note-unlimited').waitFor({ state: 'visible' });
 
         // 6C. Compare All Licenses table has "Доступно битов" / "Available beats" row matching cards
         await page.getByTestId('toggle-compare-licenses').click();
@@ -641,17 +641,7 @@ try {
         const cmpWav = await page.getByTestId('compare-tier-count-wav').innerText();
         const cmpUnl = await page.getByTestId('compare-tier-count-unlimited').innerText();
         assert.ok(cmpMp3.includes('3') && cmpWav.includes('3'), `${lang} Compare row shows 3 of 3 for MP3 & WAV`);
-        assert.ok(cmpUnl.includes('0') && cmpUnl.includes('3'), `${lang} Compare row shows 0 of 3 for Unlimited`);
-
-        // 6D. Show available licenses names available tiers, highlights them & NEVER mutates globalLicense/cart!
-        const showAvailBtn = page.getByTestId('show-available-licenses-unlimited');
-        const showAvailLabel = await showAvailBtn.innerText();
-        assert.ok(showAvailLabel.includes('MP3') && showAvailLabel.includes('WAV'), `Button names available tiers: ${showAvailLabel}`);
-        await showAvailBtn.click();
-        await page.waitForTimeout(200);
-        const mp3Highlighted = await page.locator('[data-license-card="mp3"]').getAttribute('data-available-highlight');
-        assert.equal(mp3Highlighted, 'true', 'Available MP3 card gets visible highlight');
-        assert.equal(await page.evaluate(() => localStorage.getItem('miray_global_license_v1')), null, 'Show available did NOT mutate globalLicense');
+        assert.ok(cmpUnl.includes('3'), `${lang} Compare row shows 3 of 3 for Unlimited (manual extra): ${cmpUnl}`);
 
         // 6E. Exclusive banner shows "По запросу" / "By request" and opens modal with editable empty amount -> creates real OFF-... offer
         const exclBadge = await page.getByTestId('license-tier-count-exclusive').innerText();

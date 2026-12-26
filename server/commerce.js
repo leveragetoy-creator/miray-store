@@ -1075,7 +1075,7 @@ export function injectSeoIntoHtml(
   let title = `${storeName} — Beat Store`;
   let description =
     store.settings?.bio ||
-    'Original Dark Trap & Rage beats by MIRAY. Stream the full catalog, license MP3, WAV & Trackout Stems, or request custom production.';
+    'Original Rage & Dark Trap beats by MIRAY. Stream the full catalog, license MP3, WAV, Trackout Stems & Unlimited rights, or order a custom beat.';
   let canonicalUrl = `${siteUrl}/`;
   let ogImage = `${siteUrl}/brand/og-cover.jpg`;
   let ogImageWidth = 1200;
@@ -1092,11 +1092,6 @@ export function injectSeoIntoHtml(
   };
 
   if (beat) {
-    const cleanCover = beat.coverUrl?.startsWith('http')
-      ? beat.coverUrl
-      : beat.coverUrl && !beat.coverUrl.endsWith('.svg')
-      ? `${siteUrl}${beat.coverUrl}`
-      : `${siteUrl}/brand/og-cover.jpg`;
     const keyExpanded = expandKeyForSeo(beat.musicalKey);
     const typeLabel = beat.typeBeat
       ? `${beat.typeBeat} Type Beat`
@@ -1104,13 +1099,11 @@ export function injectSeoIntoHtml(
     title = `${beat.title} — ${beat.bpm} BPM ${keyExpanded} ${typeLabel} | ${brandShort}`;
     description =
       beat.description ||
-      `Listen and license "${beat.title}" — ${beat.bpm} BPM ${keyExpanded} ${typeLabel} produced by ${beat.producer || brandShort}. Untagged MP3, WAV, Trackout Stems & Exclusive Rights.`;
+      `Listen and license "${beat.title}" — ${beat.bpm} BPM ${keyExpanded} ${typeLabel} produced by ${beat.producer || brandShort}. Untagged MP3, WAV, Trackout Stems & Unlimited licenses.`;
     canonicalUrl = `${siteUrl}/beats/${encodeURIComponent(beat.slug)}`;
-    ogImage = cleanCover;
-    if (cleanCover !== `${siteUrl}/brand/og-cover.jpg`) {
-      ogImageWidth = 0;
-      ogImageHeight = 0;
-    }
+    ogImage = `${siteUrl}/api/beats/${encodeURIComponent(beat.slug)}/og.jpg`;
+    ogImageWidth = 1200;
+    ogImageHeight = 630;
     ogType = 'music.song';
     jsonLd = {
       '@context': 'https://schema.org',

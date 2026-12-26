@@ -269,10 +269,13 @@ const tgClick = (callbackData, messageId = 701) =>
 try {
   console.log('\n=== MIRAY STORE — ExchangerBotAli Manual Payout & Asset Readiness Acceptance ===\n');
 
-  // 1. XORT MP3 ready, XG broken missing_object WAV, VET Unlimited missing -> returns ALL 3 missing files even when requireCompleteAssets is false or omitted!
+  // 1. XORT MP3 ready, XG broken missing_object WAV, VET broken missing_object Unlimited (WAV + Stems) -> returns ALL 3 missing files even when requireCompleteAssets is false or omitted!
   {
     await mutateStore((s) => {
       s.beats.find((x) => x.id === 'beat-xg').privateMasters.wav = 'masters/xg-missing-object.wav';
+      const vet = s.beats.find((x) => x.id === 'beat-vet');
+      vet.privateMasters.wav = 'masters/vet-missing-object.wav';
+      vet.privateMasters.stems = 'masters/vet-missing-object.zip';
       return s;
     });
     const ordersBefore = readStore().orders.length;
@@ -300,6 +303,9 @@ try {
     }
     await mutateStore((s) => {
       delete s.beats.find((x) => x.id === 'beat-xg').privateMasters.wav;
+      const vet = s.beats.find((x) => x.id === 'beat-vet');
+      delete vet.privateMasters.wav;
+      delete vet.privateMasters.stems;
       return s;
     });
     assert.equal(readStore().orders.length, ordersBefore, 'Zero orders created');

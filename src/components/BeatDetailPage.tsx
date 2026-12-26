@@ -341,18 +341,23 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
                   );
                 })}
               </div>
-              {beat.tierFulfillment?.[selectedKey] === 'manual_extra' && (selectedKey === 'wav' || selectedKey === 'stems') && (
+              {beat.tierFulfillment?.[selectedKey] === 'manual_extra' &&
+                (selectedKey === 'wav' || selectedKey === 'stems' || selectedKey === 'unlimited') && (
                 <p
                   data-testid="beat-detail-manual-delivery-note"
                   className="mt-2 rounded-lg border border-[var(--gold)]/30 bg-[var(--bg-surface)] px-3 py-2 text-[11px] leading-snug text-zinc-200"
                 >
                   {selectedKey === 'wav'
                     ? lang === 'ru'
-                      ? 'MP3 без тегов и именной PDF откроются автоматически после подтверждения оплаты. Мастер WAV продюсер отправит отдельно на почту из заказа.'
-                      : 'Clean MP3 and your personalized PDF unlock automatically after payment confirmation. The producer will separately email the Master WAV to your order email.'
+                      ? 'MP3 без тегов и именной PDF откроются автоматически после подтверждения оплаты владельцем. Мастер WAV продюсер отправит отдельно на почту из заказа.'
+                      : 'Clean MP3 and your personalized PDF unlock automatically after owner payment confirmation. The producer will separately email the Master WAV to your order email.'
+                    : selectedKey === 'unlimited'
+                    ? lang === 'ru'
+                      ? 'MP3 без тегов и PDF Unlimited откроются автоматически после подтверждения оплаты владельцем. Мастер WAV и архив дорожек (ZIP) продюсер отправит отдельно на почту из заказа.'
+                      : 'Clean MP3 and your Unlimited PDF unlock automatically after owner payment confirmation. The producer will separately email the Master WAV and Stems ZIP to your order email.'
                     : lang === 'ru'
-                    ? 'MP3 без тегов и именной PDF откроются автоматически после подтверждения оплаты. Мастер WAV и архив дорожек (stems) продюсер отправит отдельно на почту из заказа.'
-                    : 'Clean MP3 and your personalized PDF unlock automatically after payment confirmation. The producer will separately email the Master WAV and Stems ZIP to your order email.'}
+                    ? 'MP3 без тегов и именной PDF откроются автоматически после подтверждения оплаты владельцем. Мастер WAV и архив дорожек (ZIP) продюсер отправит отдельно на почту из заказа.'
+                    : 'Clean MP3 and your personalized PDF unlock automatically after owner payment confirmation. The producer will separately email the Master WAV and Stems ZIP to your order email.'}
                 </p>
               )}
             </div>
@@ -369,7 +374,7 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
                 : `In cart: ${shortLicenseTag(cartEntry.licenseKey, lang)} (${formatMoney(cartTierPrice)}) → replaces with ${shortLicenseTag(selectedKey, lang)} (${formatMoney(selectedPrice!)})`}
             </p>
           )}
-          <div className="mr-purchase flex flex-wrap items-center gap-2 pt-1">
+          <div className="mr-purchase flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 pt-1">
             <button
               type="button"
               data-testid="beat-detail-add-to-cart"
@@ -389,10 +394,10 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
                 showToast(`${t.catalog.addedToCart}: ${beat.title} (${selectedKey.toUpperCase()})`, 'success');
                 setIsOpen(true);
               }}
-              className="btn-accent inline-flex h-11 flex-1 min-w-[180px] items-center justify-center gap-2 rounded-xl px-5 text-sm font-bold disabled:opacity-40 cursor-pointer"
+              className="btn-accent inline-flex h-11 w-full sm:w-auto sm:flex-1 sm:min-w-[200px] items-center justify-center gap-2 rounded-xl px-5 text-sm font-bold disabled:opacity-40 cursor-pointer"
             >
-              <ShoppingBag className="h-4 w-4" />
-              <span>
+              <ShoppingBag className="h-4 w-4 shrink-0" />
+              <span className="truncate">
                 {isSold
                   ? t.catalog.sold
                   : isSelectedUnavailable
@@ -407,69 +412,78 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
               </span>
             </button>
 
-            {!isSold && (
+            <div
+              data-testid="beat-detail-secondary-actions"
+              className="flex w-full sm:w-auto items-center gap-1.5 sm:gap-2"
+            >
+              {!isSold && (
+                <button
+                  type="button"
+                  data-testid="beat-detail-compare-btn"
+                  onClick={() => onOpenLicenseModal(beat, selectedKey)}
+                  className="inline-flex h-11 flex-1 sm:flex-none min-w-0 items-center justify-center rounded-xl border border-white/15 bg-[var(--bg-surface)] px-2.5 sm:px-3.5 text-xs font-semibold text-zinc-200 hover:border-white/30 hover:text-white cursor-pointer"
+                >
+                  <span className="truncate">{t.beatPage.detailsLink}</span>
+                </button>
+              )}
+
+              {beat.hasFreeDemo && !isSold && (
+                <button
+                  type="button"
+                  onClick={() => onOpenFreeDemo(beat)}
+                  className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#84352b] bg-[#2c1614] px-3 text-xs font-semibold text-[var(--gold)] hover:bg-[#2c1614] cursor-pointer"
+                >
+                  <Download className="h-4 w-4 shrink-0" />
+                  <span className="hidden sm:inline">{t.beatPage.freeDemoBtn}</span>
+                </button>
+              )}
+
               <button
                 type="button"
-                onClick={() => onOpenLicenseModal(beat, selectedKey)}
-                className="inline-flex h-11 items-center justify-center rounded-xl border border-white/15 bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-zinc-200 hover:border-white/30 hover:text-white cursor-pointer"
+                data-testid="beat-detail-queue-btn"
+                onClick={() => {
+                  addToQueue(beat);
+                  showToast(`${t.v3.addedToQueueToast}: ${beat.title}`, 'info');
+                }}
+                title={t.v3.addToQueue}
+                aria-label={t.v3.addToQueue}
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[var(--border-warm)] bg-[var(--bg-surface)] text-zinc-300 hover:border-white/25 hover:text-white cursor-pointer"
               >
-                {t.beatPage.detailsLink}
+                <ListPlus className="h-4 w-4" />
               </button>
-            )}
 
-            {beat.hasFreeDemo && !isSold && (
               <button
                 type="button"
-                onClick={() => onOpenFreeDemo(beat)}
-                className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl border border-[#84352b] bg-[#2c1614] px-3.5 text-xs font-semibold text-[var(--gold)] hover:bg-[#2c1614] cursor-pointer"
+                data-testid="beat-detail-favorite-btn"
+                onClick={async () => {
+                  const wasLiked = liked;
+                  await toggleFavorite(beat.id, (cnt) => onLikesChanged?.(beat.id, cnt));
+                  showToast(
+                    wasLiked ? t.catalog.removedFromFavorites : t.catalog.addedToFavorites,
+                    wasLiked ? 'info' : 'success'
+                  );
+                }}
+                aria-label={liked ? t.catalog.removeFromFavorites : t.catalog.addToFavorites}
+                aria-pressed={liked}
+                className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-colors cursor-pointer ${
+                  liked
+                    ? 'border-rose-500/40 bg-rose-500/15 text-[var(--red)]'
+                    : 'border-[var(--border-warm)] bg-[var(--bg-surface)] text-zinc-300 hover:border-white/25'
+                }`}
               >
-                <Download className="h-4 w-4" />
-                <span>{t.beatPage.freeDemoBtn}</span>
+                <Heart className={`h-4 w-4 ${liked ? 'fill-[var(--red)]' : ''}`} />
               </button>
-            )}
 
-            <button
-              type="button"
-              onClick={() => {
-                addToQueue(beat);
-                showToast(`${t.v3.addedToQueueToast}: ${beat.title}`, 'info');
-              }}
-              title={t.v3.addToQueue}
-              aria-label={t.v3.addToQueue}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--border-warm)] bg-[var(--bg-surface)] text-zinc-300 hover:border-white/25 hover:text-white cursor-pointer"
-            >
-              <ListPlus className="h-4 w-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={async () => {
-                const wasLiked = liked;
-                await toggleFavorite(beat.id, (cnt) => onLikesChanged?.(beat.id, cnt));
-                showToast(
-                  wasLiked ? t.catalog.removedFromFavorites : t.catalog.addedToFavorites,
-                  wasLiked ? 'info' : 'success'
-                );
-              }}
-              aria-label={liked ? t.catalog.removeFromFavorites : t.catalog.addToFavorites}
-              aria-pressed={liked}
-              className={`inline-flex h-11 w-11 items-center justify-center rounded-xl border transition-colors cursor-pointer ${
-                liked
-                  ? 'border-rose-500/40 bg-rose-500/15 text-[var(--red)]'
-                  : 'border-[var(--border-warm)] bg-[var(--bg-surface)] text-zinc-300 hover:border-white/25'
-              }`}
-            >
-              <Heart className={`h-4 w-4 ${liked ? 'fill-[var(--red)]' : ''}`} />
-            </button>
-
-            <button
-              type="button"
-              onClick={handleShare}
-              aria-label={t.beatPage.share}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--border-warm)] bg-[var(--bg-surface)] text-zinc-300 hover:border-white/25 hover:text-white cursor-pointer"
-            >
-              {copied ? <Check className="h-4 w-4 text-[var(--gold)]" /> : <Share2 className="h-4 w-4" />}
-            </button>
+              <button
+                type="button"
+                data-testid="beat-detail-share-btn"
+                onClick={handleShare}
+                aria-label={t.beatPage.share}
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[var(--border-warm)] bg-[var(--bg-surface)] text-zinc-300 hover:border-white/25 hover:text-white cursor-pointer"
+              >
+                {copied ? <Check className="h-4 w-4 text-[var(--gold)]" /> : <Share2 className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
 
           {beat.description && (
