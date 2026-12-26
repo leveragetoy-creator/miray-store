@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { CURRENT_LICENSE_REVISION } from './contracts.js';
 import { makeHistoryMail } from './mirayOrderMail.js';
 import { resolveSiteUrl } from './commerce.js';
 import { formatMoneyCents, resolveMethodForOrder } from './exchange.js';
@@ -700,7 +701,7 @@ export async function acceptPriceOfferToOrder({
           priceCents: liveOffer.agreedCents,
           isFreeBogo: false,
           agreedOfferPrice: true,
-          licenseRevision: 'v1',
+          licenseRevision: CURRENT_LICENSE_REVISION,
           expectedFiles: snap.expectedFiles,
           fileVersions: snap.fileVersions,
           termsSnapshot: lic

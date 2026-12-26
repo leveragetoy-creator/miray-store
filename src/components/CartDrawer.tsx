@@ -41,6 +41,7 @@ import {
 } from '../utils/cartDeals';
 import { isTierAvailableForBeat, isTierTemporarilyUnavailable } from '../utils/beatPricing';
 import { localizeLicenseTier } from '../utils/licenseI18n';
+import { getCartManualExtraLabel } from '../utils/tierDeliverables';
 import { ModalPortal } from './ModalPortal';
 
 interface CartDrawerProps {
@@ -938,12 +939,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     );
                     const hasManualExtra = hasManualWav || hasManualStems;
                     const emailTarget = email.trim();
-                    const manualDescRu = hasManualStems
-                      ? 'Мастер WAV и архив дорожек (ZIP)'
-                      : 'Мастер WAV';
-                    const manualDescEn = hasManualStems
-                      ? 'Master WAV and Stems ZIP'
-                      : 'Master WAV';
+                    const manualDescRu = getCartManualExtraLabel(hasManualStems, 'ru');
+                    const manualDescEn = getCartManualExtraLabel(hasManualStems, 'en');
                     return (
                       <div data-testid="cart-manual-verification-notice" aria-live="polite" className="cart-delivery space-y-1.5">
                         <p>

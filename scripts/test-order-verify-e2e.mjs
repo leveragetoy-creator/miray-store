@@ -869,7 +869,7 @@ try {
     assert.ok(xortPdfText.includes('XORT'), 'PDF 1 contains beat title XORT');
     assert.ok(xortPdfText.includes('WAV Lease'), 'PDF 1 contains tier WAV Lease');
     assert.ok(xortPdfText.includes(tracedOrderCode), 'PDF 1 contains order code');
-    assert.ok(xortPdfText.includes('Terms: v1'), 'PDF 1 contains terms revision v1');
+    assert.ok(xortPdfText.includes('Terms: v2'), 'PDF 1 contains terms revision v2');
     assert.ok(xortPdfText.includes('Traced Artist'), 'PDF 1 contains licensee name');
 
     // COUCH Trackout Stems: has mp3, wav, stems ZIP, pdf

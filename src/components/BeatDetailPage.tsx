@@ -22,6 +22,7 @@ import { BASE_LEASE_ORDER, getValidTierPrice, shortLicenseTag } from '../utils/b
 import { findSimilarBeatsClient } from '../utils/beatSearch';
 import { formatMoney } from '../utils/cartDeals';
 import { localizeLicenseTier, localizeMood } from '../utils/licenseI18n';
+import { getTierBeatDetailManualNote } from '../utils/tierDeliverables';
 import { getDisplayBeatTags } from '../utils/taxonomy';
 import { BeatCard } from './BeatCard';
 import { WaveformCanvas } from './WaveformCanvas';
@@ -342,22 +343,12 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
                 })}
               </div>
               {beat.tierFulfillment?.[selectedKey] === 'manual_extra' &&
-                (selectedKey === 'wav' || selectedKey === 'stems' || selectedKey === 'unlimited') && (
+                getTierBeatDetailManualNote(selectedKey, lang) && (
                 <p
                   data-testid="beat-detail-manual-delivery-note"
                   className="mt-2 rounded-lg border border-[var(--gold)]/30 bg-[var(--bg-surface)] px-3 py-2 text-[11px] leading-snug text-zinc-200"
                 >
-                  {selectedKey === 'wav'
-                    ? lang === 'ru'
-                      ? 'MP3 без тегов и именной PDF откроются автоматически после подтверждения оплаты владельцем. Мастер WAV продюсер отправит отдельно на почту из заказа.'
-                      : 'Clean MP3 and your personalized PDF unlock automatically after owner payment confirmation. The producer will separately email the Master WAV to your order email.'
-                    : selectedKey === 'unlimited'
-                    ? lang === 'ru'
-                      ? 'MP3 без тегов и PDF Unlimited откроются автоматически после подтверждения оплаты владельцем. Мастер WAV и архив дорожек (ZIP) продюсер отправит отдельно на почту из заказа.'
-                      : 'Clean MP3 and your Unlimited PDF unlock automatically after owner payment confirmation. The producer will separately email the Master WAV and Stems ZIP to your order email.'
-                    : lang === 'ru'
-                    ? 'MP3 без тегов и именной PDF откроются автоматически после подтверждения оплаты владельцем. Мастер WAV и архив дорожек (ZIP) продюсер отправит отдельно на почту из заказа.'
-                    : 'Clean MP3 and your personalized PDF unlock automatically after owner payment confirmation. The producer will separately email the Master WAV and Stems ZIP to your order email.'}
+                  {getTierBeatDetailManualNote(selectedKey, lang)}
                 </p>
               )}
             </div>

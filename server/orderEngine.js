@@ -7,7 +7,7 @@ import {
   recordDailyMetric,
   resolveSiteUrl,
 } from './commerce.js';
-import { generateLicensePdfBuffer } from './contracts.js';
+import { CURRENT_LICENSE_REVISION, generateLicensePdfBuffer } from './contracts.js';
 import {
   formatExchangerCopyText,
   formatMoneyCents,
@@ -345,7 +345,7 @@ export async function createExchangeOrder({
         price: offerCents / 100,
         priceCents: offerCents,
         isFreeBogo: false,
-        licenseRevision: 'v1',
+        licenseRevision: CURRENT_LICENSE_REVISION,
         expectedFiles: snap.expectedFiles,
         deliveryPlan: {
           autoFiles: [...snap.expectedFiles],
@@ -399,7 +399,7 @@ export async function createExchangeOrder({
         ...pi,
         lineId: `line-${i + 1}`,
         priceCents: Math.round(Number(pi.price || 0) * 100),
-        licenseRevision: 'v1',
+        licenseRevision: CURRENT_LICENSE_REVISION,
         expectedFiles: snap.expectedFiles,
         deliveryPlan: {
           autoFiles: [...snap.expectedFiles],

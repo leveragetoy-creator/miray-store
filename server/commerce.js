@@ -63,17 +63,100 @@ const KNOWN_MOODS = [
 ];
 
 const KNOWN_TYPE_BEATS = [
-  { alias: 'destroy lonely', artist: 'Destroy Lonely' },
-  { alias: 'playboi carti', artist: 'Playboi Carti' },
-  { alias: 'ken carson', artist: 'Ken Carson' },
-  { alias: 'kencarson', artist: 'Ken Carson' },
-  { alias: 'osama son', artist: 'OsamaSon' },
-  { alias: 'osamason', artist: 'OsamaSon' },
-  { alias: 'lonely', artist: 'Destroy Lonely' },
-  { alias: 'carti', artist: 'Playboi Carti' },
-  { alias: 'yeat', artist: 'Yeat' },
-  { alias: 'che', artist: 'Che' },
+  { alias: 'destroy lonely', artist: 'Destroy Lonely', slug: 'destroy-lonely' },
+  { alias: 'playboi carti', artist: 'Playboi Carti', slug: 'playboi-carti' },
+  { alias: 'ken carson', artist: 'Ken Carson', slug: 'ken-carson' },
+  { alias: 'kencarson', artist: 'Ken Carson', slug: 'ken-carson' },
+  { alias: 'osama son', artist: 'OsamaSon', slug: 'osamason' },
+  { alias: 'osamason', artist: 'OsamaSon', slug: 'osamason' },
+  { alias: 'lonely', artist: 'Destroy Lonely', slug: 'destroy-lonely' },
+  { alias: 'carti', artist: 'Playboi Carti', slug: 'playboi-carti' },
+  { alias: 'yeat', artist: 'Yeat', slug: 'yeat' },
+  { alias: 'che', artist: 'Che', slug: 'che' },
 ];
+
+function slugifyTypeBeatTerm(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+/**
+ * Extracts canonical Type Beat artist entries for a beat strictly from:
+ * 1) explicit beat.typeBeat field
+ * 2) explicit matching artist alias tags in beat.tags (never generic genres/moods).
+ * Mirrors src/utils/taxonomy.ts getBeatTypeBeatArtists so SSR, sitemap, and SPA agree 100%.
+ */
+export function extractBeatTypeBeatArtists(beat) {
+  const out = [];
+  const seen = new Set();
+
+  const add = (rawName) => {
+    const clean = String(rawName || '')
+      .replace(/^#+/, '')
+      .replace(/\s+type\s+beats?$/i, '')
+      .trim();
+    if (!clean) return;
+    const low = clean.toLowerCase();
+    const preset = KNOWN_TYPE_BEATS.find((p) => p.alias === low || p.artist.toLowerCase() === low);
+    const artistName = preset ? preset.artist : clean;
+    const slug = preset ? preset.slug : slugifyTypeBeatTerm(artistName);
+    if (!slug || seen.has(slug)) return;
+    seen.add(slug);
+    out.push({ slug, artistName });
+  };
+
+  if (beat?.typeBeat && String(beat.typeBeat).trim()) {
+    for (const part of String(beat.typeBeat).split(',')) {
+      add(part);
+    }
+  }
+
+  for (const tag of Array.isArray(beat?.tags) ? beat.tags : []) {
+    const low = String(tag || '').replace(/^#+/, '').trim().toLowerCase();
+    if (!low) continue;
+    const preset = KNOWN_TYPE_BEATS.find((p) => p.alias === low || p.artist.toLowerCase() === low);
+    if (preset) {
+      add(preset.artist);
+    }
+  }
+
+  return out;
+}
+
+const LEGACY_GENERIC_BIOS = new Set([
+  'instrumentals, trackouts, and exclusive rights.',
+  'instrumentals, trackouts, and exclusive rights',
+]);
+
+export function getCatalogRealGenres(beats = []) {
+  const counts = new Map();
+  for (const b of Array.isArray(beats) ? beats : []) {
+    if (!b || b.status === 'draft' || b.status === 'archived') continue;
+    const g = String(b.genre || '').trim();
+    if (!g) continue;
+    counts.set(g, (counts.get(g) || 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([genre]) => genre);
+}
+
+export function buildHomepageSeoDescription(store) {
+  const rawBio = String(store?.settings?.bio || '').trim();
+  if (rawBio && !LEGACY_GENERIC_BIOS.has(rawBio.toLowerCase())) {
+    return rawBio;
+  }
+  const brand = store?.settings?.producerLegalName || 'MIRAY';
+  const genres = getCatalogRealGenres(store?.beats || []).slice(0, 3);
+  const genrePhrase =
+    genres.length >= 2
+      ? `${genres.slice(0, -1).join(', ')} & ${genres[genres.length - 1]}`
+      : genres[0] || 'Original';
+  const prefix = genres.length > 0 ? `Original ${genrePhrase} beats by ${brand}.` : `Original beats by ${brand}.`;
+  return `${prefix} License MP3, WAV, Trackout Stems & Unlimited rights — clean MP3 and personalized PDF unlock after owner payment confirmation; Master WAV and Stems ZIP are emailed separately.`;
+}
 
 export function normalizeMusicalKeyServer(raw) {
   const s = String(raw || '').trim().toLowerCase();
@@ -1072,10 +1155,9 @@ export function injectSeoIntoHtml(
   const storeName = store.settings?.storeName || 'MIRAY STORE';
   const brandShort = store.settings?.producerLegalName || 'MIRAY';
 
+  const realGenres = getCatalogRealGenres(store.beats || []);
   let title = `${storeName} — Beat Store`;
-  let description =
-    store.settings?.bio ||
-    'Original Rage & Dark Trap beats by MIRAY. Stream the full catalog, license MP3, WAV, Trackout Stems & Unlimited rights, or order a custom beat.';
+  let description = buildHomepageSeoDescription(store);
   let canonicalUrl = `${siteUrl}/`;
   let ogImage = `${siteUrl}/brand/og-cover.jpg`;
   let ogImageWidth = 1200;
@@ -1088,7 +1170,7 @@ export function injectSeoIntoHtml(
     name: storeName,
     url: canonicalUrl,
     description,
-    genre: ['Dark Trap', 'Rage', 'Hip-Hop'],
+    genre: realGenres.length > 0 ? realGenres : ['Hip-Hop'],
   };
 
   if (beat) {
@@ -1166,7 +1248,7 @@ export function injectSeoIntoHtml(
     title = `${collection.title} (${collection.beatCount} Beats) | ${brandShort}`;
     description =
       collection.description ||
-      `Browse ${collection.beatCount} original ${collection.title} produced by ${brandShort}. Instant leasing & exclusive rights.`;
+      `Browse ${collection.beatCount} original ${collection.title} produced by ${brandShort}. License MP3, WAV, Trackout Stems & Unlimited rights with verified delivery.`;
     canonicalUrl = `${siteUrl}/type-beats/${encodeURIComponent(collection.slug)}`;
     ogType = 'website';
     jsonLd = {

@@ -32,6 +32,7 @@ const {
   setTelegramTransport,
 } = await import('../server/telegramBot.js');
 const { validateAndSanitizeReceiptImage } = await import('../server/exchange.js');
+const { signGuestOrderAccessToken } = await import('../server/commerce.js');
 const { app } = await import('../server/index.js');
 
 function crc32(buf) {
@@ -521,7 +522,7 @@ try {
     await page.locator('.mr-tiers button', { hasText: /Unlimited|Безлимит/i }).click();
     await page.waitForTimeout(150);
     const detailNote = await page.getByTestId('beat-detail-manual-delivery-note').innerText();
-    assert.ok(detailNote.includes('PDF Unlimited') && detailNote.includes('после подтверждения оплаты владельцем'), `Unlimited detail note: ${detailNote}`);
+    assert.ok(detailNote.includes('Unlimited') && detailNote.toLowerCase().includes('после подтверждения оплаты владельцем'), `Unlimited detail note: ${detailNote}`);
     await page.getByTestId('beat-detail-add-to-cart').click();
     await page.waitForSelector('[data-testid="cart-manual-files-notice"]');
 
@@ -572,6 +573,301 @@ try {
     }
 
     await ctx.close();
+  });
+
+  await runTest('6. Contract v2 Section 3 deliverables across all tiers, immutable v1 preservation & single PDF source', async () => {
+    const unlV2 = await (await fetch(`${baseUrl}/api/contracts/preview?licenseKey=unlimited&beatId=b-looks`)).json();
+    assert.equal(unlV2.contract.licenseRevision, 'v2', 'Preview uses v2 revision');
+    const sec3V2 = unlV2.contract.clauses.find((c) => c.title.includes('3. FILES & DELIVERABLES'));
+    assert.ok(sec3V2, 'Unlimited v2 has Section 3 FILES & DELIVERABLES');
+    assert.ok(sec3V2.body.includes('Clean Untagged MP3 Master Audio File'), 'Unlimited v2 lists Clean Untagged MP3');
+    assert.ok(sec3V2.body.includes('24-bit Studio Quality WAV Master Audio File'), 'Unlimited v2 lists Master WAV');
+    assert.ok(sec3V2.body.includes('ZIP Archive'), 'Unlimited v2 lists Stems ZIP Archive');
+    assert.ok(sec3V2.body.includes('order page') && sec3V2.body.includes('emailed separately'), 'Unlimited v2 preserves separate delivery methods');
+
+    const unlV1 = await (await fetch(`${baseUrl}/api/contracts/preview?licenseKey=unlimited&beatId=b-looks&revision=v1`)).json();
+    assert.equal(unlV1.contract.licenseRevision, 'v1', 'v1 preview remains intact');
+    const sec3V1 = unlV1.contract.clauses.find((c) => c.title.includes('3. FILES & DELIVERABLES'));
+    assert.ok(sec3V1 && !sec3V1.body.includes('Clean Untagged MP3'), 'Historical v1 edition was NOT mutated');
+
+    // Check WAV, MP3, Trackout & Exclusive v2 consistency
+    const wavV2 = await (await fetch(`${baseUrl}/api/contracts/preview?licenseKey=wav&beatId=b-looks`)).json();
+    const wavDeliv = wavV2.contract.clauses.find((c) => c.title.includes('8. DELIVERY'));
+    assert.ok(wavDeliv.body.includes('Clean Untagged MP3') && wavDeliv.body.includes('WAV Master') && !wavDeliv.body.includes('ZIP Archive'), 'WAV v2 lists MP3 + WAV without ZIP');
+
+    const stemsV2 = await (await fetch(`${baseUrl}/api/contracts/preview?licenseKey=stems&beatId=b-looks`)).json();
+    const stemsDeliv = stemsV2.contract.clauses.find((c) => c.title.includes('8. DELIVERY'));
+    assert.ok(stemsDeliv.body.includes('Clean Untagged MP3') && stemsDeliv.body.includes('WAV Master') && stemsDeliv.body.includes('ZIP Archive'), 'Trackout v2 lists MP3 + WAV + ZIP');
+
+    const mp3V2 = await (await fetch(`${baseUrl}/api/contracts/preview?licenseKey=mp3&beatId=b-looks`)).json();
+    const mp3Deliv = mp3V2.contract.clauses.find((c) => c.title.includes('8. DELIVERY'));
+    assert.ok(mp3Deliv.body.includes('Clean Untagged MP3') && !mp3Deliv.body.includes('WAV Master') && !mp3Deliv.body.includes('ZIP Archive'), 'MP3 v2 lists Clean MP3 only');
+
+    const exclV2 = await (await fetch(`${baseUrl}/api/contracts/preview?licenseKey=exclusive&beatId=b-looks`)).json();
+    const exclDeliv = exclV2.contract.clauses.find((c) => c.title.includes('4. DELIVERABLES'));
+    assert.ok(exclDeliv.body.includes('Clean Untagged MP3') && exclDeliv.body.includes('WAV') && exclDeliv.body.includes('ZIP Archive') && exclDeliv.body.includes('MIDI'), 'Exclusive v2 lists full kit');
+
+    // Sample PDF compiles cleanly from same buildContractData source
+    const pdfRes = await fetch(`${baseUrl}/api/contracts/preview.pdf?licenseKey=unlimited&beatId=b-looks`);
+    assert.equal(pdfRes.status, 200);
+    assert.equal(pdfRes.headers.get('content-type'), 'application/pdf');
+    const pdfBuf = Buffer.from(await pdfRes.arrayBuffer());
+    assert.ok(pdfBuf.subarray(0, 5).toString('ascii') === '%PDF-', 'Valid sample PDF header');
+
+    // Existing historical v1 order retains v1 revision on PDF re-generation
+    const legacyOrd = readStore().orders.find((o) => o.orderCode === 'MR-1001');
+    assert.ok(legacyOrd, 'Legacy MR-1001 exists');
+    const legacyData = buildContractData({
+      settings: readStore().settings,
+      license: readStore().licenses.find((l) => l.key === 'unlimited'),
+      beat: readStore().beats.find((b) => b.id === 'b-looks'),
+      order: legacyOrd,
+      licenseRevision: legacyOrd.items[0].licenseRevision || 'v1',
+    });
+    assert.equal(legacyData.licenseRevision, 'v1', 'Legacy order preserves v1 contract revision');
+  });
+
+  await runTest('7. Standalone WAV ($49.99) & 3-beat Mixed (MP3 + WAV + Unlimited) delivery, hold lock, exact TG/email lists & dedup', async () => {
+    // 7A. Standalone WAV Lease order ($49.99)
+    const wavOrderRes = await createExchangeOrder({
+      items: [{ beatId: 'b-siren', licenseKey: 'wav' }],
+      artistName: 'WAV Artist',
+      email: 'wav-only@example.test',
+      contactChannel: 'email',
+      paymentMethod: 'paypal',
+      locale: 'ru',
+      siteUrl: baseUrl,
+    });
+    assert.equal(wavOrderRes.ok, true);
+    const wavOrder = wavOrderRes.order;
+    const wavToken = wavOrderRes.guestAccessToken;
+    assert.equal(wavOrder.totalCents, 4999);
+    assert.equal(wavOrder.items[0].licenseRevision, 'v2', 'New WAV order records v2 revision');
+
+    const receiptRes = validateAndSanitizeReceiptImage(createTinyPng('wav-proof'));
+    assert.equal(receiptRes.ok, true);
+    const proofRes = await submitBuyerPaymentProof({
+      orderId: wavOrder.id,
+      payerEmail: 'wav-payer@example.test',
+      paidAt: '2026-12-26 13:15',
+      sanitizedReceipts: [receiptRes],
+    });
+    assert.equal(proofRes.ok, true);
+
+    // Put order on_hold before confirm & verify MP3 + PDF remain 403 locked!
+    mutateStore((s) => {
+      const o = s.orders.find((x) => x.id === wavOrder.id);
+      o.paymentState = 'on_hold';
+      o.status = 'on_hold';
+    });
+    const wavPdfToken = signGuestOrderAccessToken(wavOrder.id, wavOrder.email, readStore().authSecret);
+    const holdPdfRes = await fetch(`${baseUrl}/api/orders/${wavOrder.id}/contract/0.pdf?guestToken=${encodeURIComponent(wavPdfToken)}`);
+    assert.equal(holdPdfRes.status, 403, 'Personal PDF locked during on_hold');
+    const holdBuyer = serializeOrderForBuyer(readStore().orders.find((x) => x.id === wavOrder.id), readStore());
+    assert.equal(holdBuyer.filesReady, false, 'Files remain locked during on_hold');
+
+    // Resume from on_hold -> under_review (still locked until explicit owner confirmation!)
+    mutateStore((s) => {
+      const o = s.orders.find((x) => x.id === wavOrder.id);
+      o.paymentState = 'under_review';
+      o.status = 'under_review';
+    });
+    assert.equal(
+      (await fetch(`${baseUrl}/api/orders/${wavOrder.id}/contract/0.pdf?guestToken=${encodeURIComponent(wavPdfToken)}`)).status,
+      403,
+      'Personal PDF still locked in under_review before confirmation'
+    );
+
+    // Confirm WAV payment via 2-click TG flow
+    const emailsBeforeWav = sentEmails.length;
+    const tgBeforeWav = tgCalls.length;
+    const wavBtn1 = await waitForCallback('Выплату получил', wavOrder.orderCode);
+    assert.ok(wavBtn1, 'WAV TG card has Выплату получил button');
+    const wavStep1 = await tgClick(wavBtn1.callbackData, wavBtn1.messageId);
+    assert.ok(wavStep1.confirmCallbackData, 'WAV TG step 1 returns confirm callback');
+    const wavStep2 = await tgClick(wavStep1.confirmCallbackData, wavBtn1.messageId);
+    assert.equal(wavStep2.ok, true);
+    await flushTelegramOutbox(baseUrl);
+
+    const wavDone = readStore().orders.find((x) => x.id === wavOrder.id);
+    assert.equal(wavDone.paymentState, 'paid');
+    const wavBuyer = serializeOrderForBuyer(wavDone, readStore());
+    assert.equal(wavBuyer.filesReady, true, 'WAV order auto MP3 + PDF unlocked despite missing server WAV');
+    assert.ok(wavBuyer.items[0].downloads?.mp3 && wavBuyer.items[0].downloads?.pdf, 'WAV order provides MP3 + PDF links');
+    assert.equal(wavBuyer.items[0].downloads?.wav, undefined, 'No broken WAV download link');
+
+    const wavPdfRes = await fetch(`${baseUrl}${wavBuyer.items[0].downloads.pdf}`);
+    assert.equal(wavPdfRes.status, 200);
+    assert.equal(Buffer.from(await wavPdfRes.arrayBuffer()).subarray(0, 4).toString('utf8'), '%PDF');
+    const wavMp3Res = await fetch(`${baseUrl}${wavBuyer.items[0].downloads.mp3}`);
+    assert.equal(wavMp3Res.status, 200);
+    assert.equal(await wavMp3Res.text(), 'CLEAN-PRIVATE-MP3-SIREN', 'WAV order MP3 comes from clean private master');
+
+    const wavTgAlerts = tgCalls.slice(tgBeforeWav).filter((c) => c.method === 'sendMessage' && String(c.body.text || '').includes(wavOrder.orderCode));
+    const wavManualAlert = wavTgAlerts.find((c) => String(c.body.text || '').includes('Нужно отправить файлы'));
+    assert.ok(wavManualAlert, 'Owner received TG manual-send alert for WAV');
+    assert.ok(wavManualAlert.body.text.includes('wav-only@example.test'), 'WAV TG alert includes delivery email');
+    assert.ok(wavManualAlert.body.text.includes('WAV (мастер)'), 'WAV TG alert asks for WAV master');
+    assert.ok(!wavManualAlert.body.text.includes('ZIP') && !wavManualAlert.body.text.includes('дорожек'), 'WAV TG alert NEVER asks for ZIP stems');
+
+    const wavMails = sentEmails.slice(emailsBeforeWav).filter((e) => e.kind === 'delivery');
+    assert.equal(wavMails.length, 1, 'Exactly 1 delivery email sent for WAV order');
+    assert.ok(wavMails[0].text.includes('мастер WAV') && !wavMails[0].text.includes('ZIP'), 'WAV delivery email mentions WAV only, no ZIP');
+
+    // Repeat confirmation must produce ZERO duplicate emails or TG alerts
+    const emailsAfterWav = sentEmails.length;
+    const tgAfterWav = tgCalls.length;
+    await tgClick(wavStep1.confirmCallbackData, wavBtn1.messageId);
+    await flushTelegramOutbox(baseUrl);
+    assert.equal(sentEmails.length, emailsAfterWav, 'Repeat WAV confirm sends 0 duplicate emails');
+    const dupManualAlerts = tgCalls.slice(tgAfterWav).filter((c) => c.method === 'sendMessage' && String(c.body.text || '').includes('Нужно отправить файлы'));
+    assert.equal(dupManualAlerts.length, 0, 'Repeat WAV confirm sends 0 duplicate TG alerts');
+
+    // 7B. Mixed 3-beat order: MP3 + WAV + Unlimited ($29.99 + $49.99 + $199.99 = $279.97)
+    const mixRes = await createExchangeOrder({
+      items: [
+        { beatId: 'b-looks', licenseKey: 'mp3' },
+        { beatId: 'b-siren', licenseKey: 'wav' },
+        { beatId: 'b-long-ru', licenseKey: 'unlimited' },
+      ],
+      artistName: 'Tri-Beat Artist',
+      email: 'tri-mixed@example.test',
+      contactChannel: 'telegram',
+      socialHandle: '@tri_artist',
+      paymentMethod: 'paypal',
+      locale: 'ru',
+      siteUrl: baseUrl,
+    });
+    assert.equal(mixRes.ok, true);
+    const mixOrd = mixRes.order;
+    assert.equal(mixOrd.totalCents, 27997);
+
+    const mixReceipt = validateAndSanitizeReceiptImage(createTinyPng('tri-proof'));
+    assert.equal(mixReceipt.ok, true);
+    await submitBuyerPaymentProof({
+      orderId: mixOrd.id,
+      payerEmail: 'tri-payer@example.test',
+      paidAt: '2026-12-26 13:20',
+      sanitizedReceipts: [mixReceipt],
+    });
+    const mixPdfToken = signGuestOrderAccessToken(mixOrd.id, mixOrd.email, readStore().authSecret);
+    assert.equal(
+      (await fetch(`${baseUrl}/api/orders/${mixOrd.id}/contract/2.pdf?guestToken=${encodeURIComponent(mixPdfToken)}`)).status,
+      403,
+      'Mixed order Unlimited PDF locked before confirmation'
+    );
+
+    const emailsBeforeMix = sentEmails.length;
+    const tgBeforeMix = tgCalls.length;
+    const mixBtn1 = await waitForCallback('Выплату получил', mixOrd.orderCode);
+    assert.ok(mixBtn1, 'Mixed TG card has Выплату получил button');
+    const mixStep1 = await tgClick(mixBtn1.callbackData, mixBtn1.messageId);
+    assert.ok(mixStep1.confirmCallbackData, 'Mixed TG step 1 returns confirm callback');
+    const mixStep2 = await tgClick(mixStep1.confirmCallbackData, mixBtn1.messageId);
+    assert.equal(mixStep2.ok, true);
+    await flushTelegramOutbox(baseUrl);
+
+    const mixDone = readStore().orders.find((x) => x.id === mixOrd.id);
+    const mixBuyer = serializeOrderForBuyer(mixDone, readStore());
+    assert.equal(mixBuyer.filesReady, true);
+    const expectedCleanBodies = ['CLEAN-PRIVATE-MP3-LOOKS', 'CLEAN-PRIVATE-MP3-SIREN', 'CLEAN-PRIVATE-MP3-LONG-RU'];
+    for (let i = 0; i < 3; i++) {
+      assert.ok(mixBuyer.items[i].downloads?.mp3, `Mixed item ${i} MP3 ready`);
+      assert.ok(mixBuyer.items[i].downloads?.pdf, `Mixed item ${i} PDF ready`);
+      const mRes = await fetch(`${baseUrl}${mixBuyer.items[i].downloads.mp3}`);
+      assert.equal(mRes.status, 200, `Mixed item ${i} MP3 downloads 200`);
+      assert.equal(await mRes.text(), expectedCleanBodies[i], `Mixed item ${i} MP3 matches exact beat master`);
+      const pRes = await fetch(`${baseUrl}${mixBuyer.items[i].downloads.pdf}`);
+      assert.equal(pRes.status, 200, `Mixed item ${i} PDF downloads 200`);
+      assert.equal(Buffer.from(await pRes.arrayBuffer()).subarray(0, 4).toString('utf8'), '%PDF');
+    }
+
+    const mixAlert = tgCalls
+      .slice(tgBeforeMix)
+      .find((c) => c.method === 'sendMessage' && String(c.body.text || '').includes('Нужно отправить файлы') && String(c.body.text || '').includes(mixOrd.orderCode));
+    assert.ok(mixAlert, 'Mixed 3-beat order sent owner TG manual-send alert');
+    assert.ok(mixAlert.body.text.includes('tri-mixed@example.test'), 'Mixed TG alert includes buyer email');
+    assert.ok(mixAlert.body.text.includes('SIREN') && mixAlert.body.text.includes('WAV Lease'), 'Mixed TG alert includes SIREN WAV');
+    assert.ok(mixAlert.body.text.includes('НОЧНОЙ ПРИЗРАК') && mixAlert.body.text.includes('Unlimited License'), 'Mixed TG alert includes Unlimited beat');
+    assert.ok(mixAlert.body.text.includes('LOOKS'), 'Mixed TG alert notes MP3-only LOOKS needs no manual send');
+    assert.equal(sentEmails.slice(emailsBeforeMix).filter((e) => e.kind === 'delivery').length, 1, 'Exactly 1 delivery email for 3-beat mixed order');
+
+    // Repeat confirm produces zero duplicates
+    const emailsAfterMix = sentEmails.length;
+    await tgClick(mixStep1.confirmCallbackData, mixBtn1.messageId);
+    await flushTelegramOutbox(baseUrl);
+    assert.equal(sentEmails.length, emailsAfterMix, 'Repeat mixed confirm sends 0 duplicate emails');
+  });
+
+  await runTest('8. Homepage real-genre SEO, unified typeBeat SSR/sitemap parity & RU/EN FAQ screenshots (360 & 1280px)', async () => {
+    // 8A. Homepage SEO uses real genres & delivery terms even when settings.bio has legacy generic string
+    mutateStore((s) => {
+      s.settings.bio = 'Instrumentals, trackouts, and exclusive rights.';
+    });
+    const homeHtml = await (await fetch(`${baseUrl}/`)).text();
+    const homeDesc = (homeHtml.match(/<meta name="description" content="([^"]+)"/) || [])[1] || '';
+    assert.ok(!homeDesc.includes('Instrumentals, trackouts, and exclusive rights.'), `Homepage description replaced legacy generic bio: ${homeDesc}`);
+    assert.ok(homeDesc.includes('Rage') && homeDesc.includes('Dark Trap'), `Homepage description uses real catalog genres: ${homeDesc}`);
+    assert.ok(homeDesc.includes('owner payment confirmation') && homeDesc.includes('Master WAV'), `Homepage description states real delivery terms: ${homeDesc}`);
+
+    // 8B. Unified typeBeat SSR & sitemap parity
+    const cheRes = await fetch(`${baseUrl}/type-beats/che`);
+    assert.equal(cheRes.status, 200, '/type-beats/che returns 200 from existing #Che tag');
+    const cheHtml = await cheRes.text();
+    assert.ok(!cheHtml.includes('Instant leasing'), 'Type-beat SSR description avoids Instant leasing');
+
+    const rageTypeRes = await fetch(`${baseUrl}/type-beats/rage`);
+    assert.equal(rageTypeRes.status, 404, '/type-beats/rage returns 404 (genre tag is NOT a Type Beat artist collection)');
+
+    const sitemapXml = await (await fetch(`${baseUrl}/sitemap.xml`)).text();
+    assert.ok(sitemapXml.includes('/type-beats/che'), 'sitemap includes /type-beats/che');
+    assert.ok(!sitemapXml.includes('/type-beats/rage'), 'sitemap excludes non-artist /type-beats/rage');
+
+    // 8C. Playwright FAQ RU & EN at 360px and 1280px (with screenshots + overflow check)
+    const viewports = [
+      { lang: 'ru', width: 360, height: 800, shot: 'faq-ru-360.png' },
+      { lang: 'en', width: 360, height: 800, shot: 'faq-en-360.png' },
+      { lang: 'ru', width: 1280, height: 800, shot: 'faq-ru-1280.png' },
+      { lang: 'en', width: 1280, height: 800, shot: 'faq-en-1280.png' },
+    ];
+    for (const vp of viewports) {
+      const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
+      await blockExternalRequests(ctx, baseUrl);
+      await ctx.addInitScript((l) => localStorage.setItem('miray_lang_v1', l), vp.lang);
+      const page = await ctx.newPage();
+      await page.goto(baseUrl, { waitUntil: 'networkidle' });
+      await page.waitForSelector('#faq');
+
+      const faqBtn = page.locator('#faq button', {
+        hasText: vp.lang === 'ru' ? /Как происходит доставка файлов/i : /How are files delivered after payment/i,
+      });
+      await faqBtn.scrollIntoViewIfNeeded();
+      await faqBtn.click();
+      await page.waitForTimeout(150);
+
+      const faqText = await page.locator('#faq').innerText();
+      if (vp.lang === 'ru') {
+        assert.ok(
+          faqText.includes('После подтверждения оплаты владельцем чистый MP3 и именная PDF-лицензия откроются на странице заказа. Для WAV Lease продюсер отдельно отправит на почту мастер WAV. Для Trackout Stems и Unlimited — мастер WAV и ZIP с дорожками.'),
+          `RU FAQ exact delivery wording missing on ${vp.width}px`
+        );
+      } else {
+        assert.ok(
+          faqText.includes('For WAV Lease, the producer separately emails the Master WAV. For Trackout Stems and Unlimited License, the producer separately emails the Master WAV and Stems ZIP.'),
+          `EN FAQ exact delivery wording missing on ${vp.width}px`
+        );
+      }
+
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      assert.ok(overflow <= 1, `${vp.lang.toUpperCase()} ${vp.width}px horizontal overflow=${overflow}px`);
+
+      if (SHOT_DIR) {
+        await page.locator('#faq').scrollIntoViewIfNeeded();
+        await page.waitForTimeout(150);
+        await page.screenshot({ path: path.join(SHOT_DIR, vp.shot) });
+      }
+      await ctx.close();
+    }
   });
 } finally {
   await browser.close().catch(() => {});

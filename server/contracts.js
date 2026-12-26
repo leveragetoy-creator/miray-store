@@ -65,6 +65,8 @@ function toPdfSafeText(input, supportsUnicode = false) {
     .trim();
 }
 
+export const CURRENT_LICENSE_REVISION = 'v2';
+
 export function buildContractData({
   settings,
   license,
@@ -74,6 +76,8 @@ export function buildContractData({
   licenseRevision = 'v1',
   isSample = false,
 }) {
+  const rev = String(licenseRevision || 'v1').trim().toLowerCase();
+  const isV2 = rev !== 'v1';
   const tierKey = license.key || 'mp3';
   const isExclusive = tierKey === 'exclusive';
   const isUnlimited = tierKey === 'unlimited';
@@ -134,7 +138,9 @@ export function buildContractData({
       },
       {
         title: '4. DELIVERABLES',
-        body: `Licensor shall deliver to Licensee:\n1. 24-bit Uncompressed Master Stereo WAV (Untagged);\n2. Full Multi-track Audio Stems / Trackouts in 24-bit WAV;\n3. Original MIDI Files and Project BPM / Key Information (${beatMeta}).`,
+        body: isV2
+          ? `Licensor shall deliver to Licensee:\n1. Clean Untagged MP3 Master Audio File and 24-bit Uncompressed Master Stereo WAV (Untagged);\n2. Full Multi-track Audio Stems / Trackouts packaged as a ZIP Archive in 24-bit WAV;\n3. Original MIDI Files (when available) and Project BPM / Key Information (${beatMeta}), together with this personalized Exclusive Rights Agreement PDF upon owner payment confirmation.`
+          : `Licensor shall deliver to Licensee:\n1. 24-bit Uncompressed Master Stereo WAV (Untagged);\n2. Full Multi-track Audio Stems / Trackouts in 24-bit WAV;\n3. Original MIDI Files and Project BPM / Key Information (${beatMeta}).`,
       },
       {
         title: "5. PUBLISHING & SONGWRITING SPLITS (50/50 WRITER'S SHARE)",
@@ -165,7 +171,9 @@ export function buildContractData({
       },
       {
         title: '3. FILES & DELIVERABLES',
-        body: `Licensor shall deliver to Licensee:\n1. 24-bit Studio Quality WAV Master Audio File (Untagged);\n2. Full Individual Audio Stems / Trackouts (Separated tracks for professional mixing and mastering).`,
+        body: isV2
+          ? `Licensor shall deliver to Licensee:\n1. Clean Untagged MP3 Master Audio File (unlocked on the order page and by email after owner payment confirmation, together with this personalized PDF License Agreement);\n2. 24-bit Studio Quality WAV Master Audio File (Untagged) (delivered on the order page if pre-uploaded, or emailed separately by Licensor to Licensee's order email);\n3. Full Individual Audio Stems / Trackouts packaged as a ZIP Archive (separated tracks for professional mixing and mastering; delivered on the order page if pre-uploaded, or emailed separately by Licensor to Licensee's order email).`
+          : `Licensor shall deliver to Licensee:\n1. 24-bit Studio Quality WAV Master Audio File (Untagged);\n2. Full Individual Audio Stems / Trackouts (Separated tracks for professional mixing and mastering).`,
       },
       {
         title: '4. NON-EXCLUSIVITY',
@@ -227,7 +235,13 @@ export function buildContractData({
       },
       {
         title: '8. DELIVERY & WARRANTIES',
-        body: `The Composition shall be delivered electronically via secure download link or email attachment in ${license.format} format upon receipt of the agreed License Fee. Licensee agrees to indemnify and hold Licensor harmless from any claims arising from the vocal content added by Licensee.`,
+        body: isV2
+          ? tierKey === 'wav'
+            ? `Licensor shall deliver to Licensee:\n1. Clean Untagged MP3 Master Audio File (unlocked on the order page and by email after owner payment confirmation, together with this personalized PDF License Agreement);\n2. 24-bit Studio Quality WAV Master Audio File (Untagged) (delivered on the order page if pre-uploaded, or emailed separately by Licensor to Licensee's order email).\nLicensee agrees to indemnify and hold Licensor harmless from any claims arising from the vocal content added by Licensee.`
+            : tierKey === 'stems'
+            ? `Licensor shall deliver to Licensee:\n1. Clean Untagged MP3 Master Audio File (unlocked on the order page and by email after owner payment confirmation, together with this personalized PDF License Agreement);\n2. 24-bit Studio Quality WAV Master Audio File (Untagged) (delivered on the order page if pre-uploaded, or emailed separately by Licensor to Licensee's order email);\n3. Full Individual Audio Stems / Trackouts packaged as a ZIP Archive (delivered on the order page if pre-uploaded, or emailed separately by Licensor to Licensee's order email).\nLicensee agrees to indemnify and hold Licensor harmless from any claims arising from the vocal content added by Licensee.`
+            : `Licensor shall deliver to Licensee a Clean Untagged MP3 Master Audio File electronically on the order page and by email, together with this personalized PDF License Agreement, after owner confirmation of the agreed License Fee. Licensee agrees to indemnify and hold Licensor harmless from any claims arising from the vocal content added by Licensee.`
+          : `The Composition shall be delivered electronically via secure download link or email attachment in ${license.format} format upon receipt of the agreed License Fee. Licensee agrees to indemnify and hold Licensor harmless from any claims arising from the vocal content added by Licensee.`,
       },
     ];
   }

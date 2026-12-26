@@ -25,6 +25,7 @@ import type {
 import { BASE_LEASE_ORDER, getValidTierPrice, shortLicenseTag } from '../utils/beatPricing';
 import { formatMoney } from '../utils/cartDeals';
 import { localizeLicenseTier } from '../utils/licenseI18n';
+import { getTierCompactManualNote } from '../utils/tierDeliverables';
 import { ContractPreviewModal } from './ContractPreviewModal';
 import { BeatCover } from './BeatCover';
 import { ModalPortal } from './ModalPortal';
@@ -415,22 +416,12 @@ export const LicenseModal: React.FC<LicenseModalProps> = ({
                             </span>
                             <span className="font-poster mt-1 block text-xl">{tier.name}</span>
                             <span className="ticket-format font-mono-tech">{tier.format}</span>
-                            {!unavailable && beat.tierFulfillment?.[key] === 'manual_extra' && (key === 'wav' || key === 'stems' || key === 'unlimited') && (
+                            {!unavailable && beat.tierFulfillment?.[key] === 'manual_extra' && getTierCompactManualNote(key, lang) && (
                               <span
                                 data-testid={`modal-manual-delivery-note-${key}`}
                                 className="mt-1.5 block rounded border border-[var(--gold)]/30 bg-[var(--bg)]/70 px-2 py-1 text-[10px] leading-snug text-[var(--fg)]"
                               >
-                                {key === 'wav'
-                                  ? lang === 'ru'
-                                    ? 'MP3 + PDF после подтверждения оплаты владельцем · мастер WAV продюсер отправит отдельно на почту'
-                                    : 'MP3 + PDF after owner payment confirmation · producer emails Master WAV separately'
-                                  : lang === 'ru'
-                                  ? key === 'unlimited'
-                                    ? 'MP3 + PDF Unlimited после подтверждения оплаты владельцем · WAV и ZIP с дорожками продюсер отправит отдельно на почту'
-                                    : 'MP3 + PDF после подтверждения оплаты владельцем · WAV и ZIP с дорожками продюсер отправит отдельно на почту'
-                                  : key === 'unlimited'
-                                  ? 'MP3 + Unlimited PDF after owner payment confirmation · producer emails WAV & Stems ZIP separately'
-                                  : 'MP3 + PDF after owner payment confirmation · producer emails WAV & Stems ZIP separately'}
+                                {getTierCompactManualNote(key, lang)}
                               </span>
                             )}
                             <span className="choice-features">

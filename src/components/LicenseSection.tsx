@@ -6,6 +6,7 @@ import { useToast } from '../context/ToastContext';
 import type { BulkDealType, LicenseKey, LicenseTier, TierCatalogSummary } from '../types/store';
 import { formatMoney } from '../utils/cartDeals';
 import { localizeLicenseTier } from '../utils/licenseI18n';
+import { getTierCardDeliveryNote, getTierCompareDeliveryCell } from '../utils/tierDeliverables';
 import { ContractPreviewModal } from './ContractPreviewModal';
 
 interface LicenseSectionProps {
@@ -98,21 +99,7 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
   const getDeliveryNoteForTier = (key: LicenseKey): string | null => {
     const stat = getTierStat(key);
     const hasManualExtra = (stat?.manualExtraCount ?? 0) > 0;
-    if (key === 'wav' && hasManualExtra) {
-      return lang === 'ru'
-        ? 'После подтверждения оплаты владельцем чистый MP3 и именной PDF откроются автоматически · мастер WAV продюсер отправит отдельно на почту из заказа.'
-        : 'After the owner confirms payment, clean MP3 & personalized PDF unlock automatically · the producer separately emails the Master WAV to your order email.';
-    }
-    if ((key === 'stems' || key === 'unlimited') && hasManualExtra) {
-      return lang === 'ru'
-        ? key === 'unlimited'
-          ? 'После подтверждения оплаты владельцем чистый MP3 и PDF Unlimited откроются автоматически · WAV и ZIP со всеми дорожками продюсер отправит отдельно на почту.'
-          : 'После подтверждения оплаты владельцем чистый MP3 и именной PDF откроются автоматически · WAV и ZIP с дорожками продюсер отправит отдельно на почту.'
-        : key === 'unlimited'
-        ? 'After the owner confirms payment, clean MP3 & Unlimited PDF unlock automatically · the producer separately emails Master WAV & Stems ZIP to your order email.'
-        : 'After the owner confirms payment, clean MP3 & personalized PDF unlock automatically · the producer separately emails Master WAV & Stems ZIP to your order email.';
-    }
-    return null;
+    return getTierCardDeliveryNote(key, hasManualExtra, lang);
   };
 
   const shortTierLabel = (tier: LicenseTier) => {
@@ -415,32 +402,7 @@ export const LicenseSection: React.FC<LicenseSectionProps> = ({
                   {leaseTiers.map((tier) => {
                     const st = getTierStat(tier.key);
                     const hasManual = (st?.manualExtraCount ?? 0) > 0;
-                    let text: string;
-                    if (tier.key === 'mp3') {
-                      text = lang === 'ru'
-                        ? 'MP3 + PDF после подтверждения оплаты владельцем'
-                        : 'MP3 + PDF after owner payment confirmation';
-                    } else if (tier.key === 'wav') {
-                      text = hasManual
-                        ? lang === 'ru'
-                          ? 'MP3 + PDF после подтверждения оплаты владельцем · WAV отдельно на почту'
-                          : 'MP3 + PDF after owner confirmation · WAV emailed separately'
-                        : lang === 'ru'
-                        ? 'WAV + MP3 + PDF после подтверждения оплаты владельцем'
-                        : 'WAV + MP3 + PDF after owner confirmation';
-                    } else if (tier.key === 'stems' || tier.key === 'unlimited') {
-                      text = hasManual
-                        ? lang === 'ru'
-                          ? 'MP3 + PDF после подтверждения оплаты владельцем · WAV + ZIP отдельно на почту'
-                          : 'MP3 + PDF after owner confirmation · WAV + ZIP emailed separately'
-                        : lang === 'ru'
-                        ? 'Стемы + WAV + MP3 + PDF после подтверждения оплаты владельцем'
-                        : 'Stems + WAV + MP3 + PDF after owner confirmation';
-                    } else {
-                      text = lang === 'ru'
-                        ? 'Полный комплект после подтверждения оплаты владельцем'
-                        : 'Full kit after owner payment confirmation';
-                    }
+                    const text = getTierCompareDeliveryCell(tier.key, hasManual, lang);
                     return (
                       <td key={tier.key} className="px-4 py-3 text-[11px] leading-snug">
                         {text}

@@ -14,6 +14,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { usePlayer } from '../context/PlayerContext';
 import type { Beat, LicenseKey, StoreSettings } from '../types/store';
 import { buildRecommendationRails } from '../utils/beatSearch';
+import { getFaqDeliveryAnswer, getFaqFilesAnswer } from '../utils/tierDeliverables';
 import { BeatCard } from './BeatCard';
 import { ContractPreviewModal } from './ContractPreviewModal';
 import { MirayLogo } from './MirayLogo';
@@ -32,7 +33,7 @@ interface StorefrontSectionsProps {
 const FAQ_EN = [
   {
     q: 'What files do I receive after purchasing a lease?',
-    a: 'MP3 Lease includes a clean untagged MP3. WAV Lease adds a 24-bit studio WAV. Trackout Stems and Unlimited Licenses include untagged MP3, 24-bit WAV, and separated trackout stems. Every order includes an official MIRAY PRODUCTION signed PDF license agreement.',
+    a: getFaqFilesAnswer('en'),
   },
   {
     q: 'Do I need to create an account to buy a beat?',
@@ -40,11 +41,11 @@ const FAQ_EN = [
   },
   {
     q: 'How are files delivered after payment?',
-    a: 'Every payment is confirmed manually by the store owner first. Once confirmed, your clean untagged MP3 and personalized PDF license unlock automatically on the order page and by email (and remain available in Downloads or My Orders /my-orders). For WAV Lease, Trackout Stems, and Unlimited License, Master WAV and Stems ZIP are sent separately by the producer to your order email.',
+    a: getFaqDeliveryAnswer('en'),
   },
   {
     q: 'What happens when I buy an Exclusive License?',
-    a: 'Upon confirmed Exclusive buyout, the beat is permanently retired from MIRAY STORE and can no longer be licensed by anyone else. You receive 24-bit WAV master, full stems, MIDI files (when available), and the signed Exclusive Rights Agreement.',
+    a: 'Upon confirmed Exclusive buyout, the beat is permanently retired from MIRAY STORE and can no longer be licensed by anyone else. You receive clean MP3, 24-bit WAV master, full stems ZIP, MIDI files (when available), and the signed Exclusive Rights Agreement.',
   },
   {
     q: 'Can I monetize my song on Spotify, Apple Music, and YouTube?',
@@ -55,7 +56,7 @@ const FAQ_EN = [
 const FAQ_RU = [
   {
     q: 'Какие файлы я получу после покупки лицензии?',
-    a: 'MP3 Lease включает чистый MP3 без тега. WAV Lease добавляет 24-bit студийный WAV. Trackout Stems и Unlimited включают MP3, WAV и раскладку по дорожкам (stems). К каждому заказу прилагается официальный PDF-контракт MIRAY PRODUCTION.',
+    a: getFaqFilesAnswer('ru'),
   },
   {
     q: 'Нужно ли регистрироваться, чтобы купить бит?',
@@ -63,11 +64,11 @@ const FAQ_RU = [
   },
   {
     q: 'Как происходит доставка файлов после оплаты?',
-    a: 'Владелец вручную проверяет каждую оплату до выдачи. После подтверждения оплаты владельцем чистый MP3 без тегов и именная PDF-лицензия открываются автоматически на странице заказа и приходят на почту (доступны в разделе «Загрузки» личного кабинета или в «Моих заказах» /my-orders). Для WAV Lease, Trackout Stems и Unlimited мастер WAV и архив дорожек (ZIP) продюсер отправляет отдельно на email, указанный в заказе.',
+    a: getFaqDeliveryAnswer('ru'),
   },
   {
     q: 'Что происходит при покупке Exclusive-лицензии?',
-    a: 'После подтверждённой оплаты эксклюзива бит навсегда снимается с продажи в MIRAY STORE. Вы получаете WAV-мастер, полные stems, MIDI-файлы и подписанный Exclusive Rights Agreement.',
+    a: 'После подтверждённой оплаты эксклюзива бит навсегда снимается с продажи в MIRAY STORE. Вы получаете чистый MP3, WAV-мастер, ZIP с полными stems, MIDI-файлы (при наличии) и подписанный Exclusive Rights Agreement.',
   },
   {
     q: 'Можно ли выложить трек на Spotify, Apple Music и Яндекс Музыку?',

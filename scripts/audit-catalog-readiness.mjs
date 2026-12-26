@@ -7,6 +7,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { extractBeatTypeBeatArtists } from '../server/commerce.js';
 
 const args = process.argv.slice(2);
 const useLocal = args.includes('--local');
@@ -56,12 +57,23 @@ function classifyPublicSource(url) {
   return 'other';
 }
 
+function redactCoverKey(rawUrl) {
+  const clean = String(rawUrl || '').split('?')[0].trim();
+  if (!clean) return '(none)';
+  const base = clean.split('/').pop() || 'cover';
+  const hash = crypto.createHash('sha256').update(clean).digest('hex').slice(0, 8);
+  return `${base.slice(0, 40)}#${hash}`;
+}
+
 function buildReport({ mode, hasPrivateAccess, beats, settings }) {
   const coverMap = new Map();
   const untaggedBeats = [];
+  const missingDescriptionSlugs = [];
+  const typeBeatCollectionCounts = new Map();
   const rows = [];
   const genreCounts = {};
   const draftSuggestions = [];
+  const masterAuditCounts = { verified: 0, problematic: 0, unverified: 0 };
 
   for (const beat of beats) {
     if (beat.status === 'draft' || beat.status === 'archived') continue;
@@ -84,15 +96,44 @@ function buildReport({ mode, hasPrivateAccess, beats, settings }) {
       });
     }
 
-    const hasCheTag = tags.some((t) => String(t).trim().toLowerCase() === 'che');
-    if (!beat.typeBeat && hasCheTag) {
+    if (!String(beat.description || '').trim()) {
+      missingDescriptionSlugs.push(beat.slug);
+    }
+
+    const derivedArtists = extractBeatTypeBeatArtists(beat);
+    for (const a of derivedArtists) {
+      typeBeatCollectionCounts.set(a.slug, {
+        artistName: a.artistName,
+        count: (typeBeatCollectionCounts.get(a.slug)?.count || 0) + 1,
+      });
+    }
+
+    if (!String(beat.typeBeat || '').trim() && derivedArtists.length > 0) {
       draftSuggestions.push({
         slug: beat.slug,
         title: beat.title,
-        suggestedTypeBeat: 'Che',
-        basis: 'Existing owner-assigned #Che tag (no invented artist)',
+        suggestedTypeBeat: derivedArtists.map((a) => a.artistName).join(', '),
+        basis: 'Existing owner-assigned artist tag (no invented artist)',
       });
     }
+
+    let auditBucket = 'unverified';
+    if (hasPrivateAccess) {
+      const st = beat._audit?.verificationStatus || 'unverified';
+      const cmp = beat._audit?.checksumComparison || '';
+      if (st === 'private_master_verified' && !cmp.startsWith('identical_sha256')) {
+        auditBucket = 'verified';
+      } else if (
+        cmp.startsWith('identical_sha256') ||
+        cmp === 'private_master_missing_object' ||
+        (beat.audioIsTaggedPreview && !beat._audit?.hasPrivateMasterMp3)
+      ) {
+        auditBucket = 'problematic';
+      } else {
+        auditBucket = 'unverified';
+      }
+    }
+    masterAuditCounts[auditBucket] += 1;
 
     const row = {
       title: beat.title,
@@ -115,6 +156,7 @@ function buildReport({ mode, hasPrivateAccess, beats, settings }) {
         : beat.audioBitrate || null,
       availableLicenses: Array.isArray(beat.availableLicenses) ? beat.availableLicenses : [],
       tierFulfillment: beat.tierFulfillment || {},
+      auditBucket,
       verificationStatus: hasPrivateAccess ? beat._audit?.verificationStatus || 'checked' : 'unverified_no_private_access',
     };
     rows.push(row);
@@ -124,7 +166,7 @@ function buildReport({ mode, hasPrivateAccess, beats, settings }) {
   for (const [coverPath, list] of coverMap.entries()) {
     if (list.length > 1) {
       duplicateCovers.push({
-        coverPath,
+        coverRef: redactCoverKey(coverPath),
         count: list.length,
         beats: list,
       });
@@ -132,23 +174,30 @@ function buildReport({ mode, hasPrivateAccess, beats, settings }) {
   }
   duplicateCovers.sort((a, b) => b.count - a.count);
 
+  const typeBeatCollections = [...typeBeatCollectionCounts.entries()]
+    .map(([slug, info]) => ({ slug, artistName: info.artistName, beatCount: info.count }))
+    .sort((a, b) => b.beatCount - a.beatCount);
+
   return {
     generatedAt: new Date().toISOString(),
     mode,
     hasPrivateAccess,
     notice: hasPrivateAccess
-      ? 'Private storage inspected read-only. Note: distinct checksums between demo and master do NOT by themselves prove an audible voice tag.'
-      : 'Read-only public API audit only (no Supabase service-role key or private bucket access in this environment). Private masters, checksums, and paid file contents remain UNVERIFIED.',
+      ? 'Private storage inspected read-only. Note: distinct checksums between demo and master do NOT by themselves prove an audible voice tag; URL type alone is never used to infer audio equality.'
+      : 'Read-only public API audit only (no Supabase service-role key or private bucket access in this environment). Private masters, checksums, and paid file contents remain UNVERIFIED; URL type alone is never used to infer whether preview matches paid audio.',
     summary: {
       publishedBeats: rows.length,
       genres: genreCounts,
+      masterAuditCounts,
       uniqueCovers: coverMap.size,
       duplicateCoverGroups: duplicateCovers.length,
       untaggedCount: untaggedBeats.length,
-      withDescription: beats.filter((b) => String(b.description || '').trim()).length,
-      withTypeBeat: beats.filter((b) => String(b.typeBeat || '').trim()).length,
-      withFeaturedFlag: beats.filter((b) => Boolean(b.featured)).length,
+      withDescription: rows.length - missingDescriptionSlugs.length,
+      withoutDescription: missingDescriptionSlugs.length,
+      withTypeBeat: beats.filter((b) => b.status !== 'draft' && b.status !== 'archived' && String(b.typeBeat || '').trim()).length,
+      withFeaturedFlag: beats.filter((b) => b.status !== 'draft' && b.status !== 'archived' && Boolean(b.featured)).length,
       featuredBeatId: settings?.featuredBeatId || null,
+      typeBeatCollections,
       draftTypeBeatFromExistingTagsCount: draftSuggestions.length,
     },
     untaggedBeats,
@@ -236,7 +285,7 @@ async function run() {
   }
   console.log(`\nDuplicate cover groups (${report.duplicateCovers.length} groups sharing art across ${report.summary.publishedBeats} beats):`);
   for (const g of report.duplicateCovers.slice(0, 15)) {
-    console.log(`  - ${g.coverPath} (${g.count} beats): ${g.beats.map((x) => x.title).join(', ')}`);
+    console.log(`  - ${g.coverRef} (${g.count} beats): ${g.beats.map((x) => x.title).join(', ')}`);
   }
   if (report.duplicateCovers.length > 15) {
     console.log(`  ... and ${report.duplicateCovers.length - 15} more shared cover groups`);

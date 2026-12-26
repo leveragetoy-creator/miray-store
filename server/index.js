@@ -57,7 +57,11 @@ import {
   setOrderEngineAdapters,
 } from './orderEngine.js';
 import { flushTelegramOutbox, notifyOwnerTelegram } from './telegramBot.js';
-import { buildContractData, generateLicensePdfBuffer } from './contracts.js';
+import {
+  CURRENT_LICENSE_REVISION,
+  buildContractData,
+  generateLicensePdfBuffer,
+} from './contracts.js';
 import { buildBespokeCoverSvg, slugifyBeatTitle } from './covers.js';
 import { buildNewBeatAutoCoverFields, resolveBeatCoverPresentation } from './afterHoursCovers.js';
 import { getFallbackOgBuffer, renderBeatOgJpeg } from './beatOgImage.js';
@@ -75,6 +79,7 @@ import {
   createSignedDemoDownloadUrl,
   createSignedOrderDownloadUrl,
   evaluatePromoCodeV2,
+  extractBeatTypeBeatArtists,
   filterBeatsServer,
   findSimilarBeats,
   injectSeoIntoHtml,
@@ -1459,6 +1464,7 @@ app.get('/api/downloads/signed', async (req, res) => {
       beat,
       order,
       priceOverride: item.price,
+      licenseRevision: item.licenseRevision || 'v1',
       isSample: false,
     });
     res.setHeader('Content-Type', 'application/pdf');
@@ -1541,11 +1547,17 @@ app.get('/api/contracts/preview', (req, res) => {
   const priceOverride =
     beat && license.key !== 'exclusive' ? beat.prices?.[license.key] : license.price;
 
+  const requestedRevision =
+    String(req.query.revision || '').trim().toLowerCase() === 'v1'
+      ? 'v1'
+      : CURRENT_LICENSE_REVISION;
+
   const contract = buildContractData({
     settings: sanitizePublicSettings(store.settings),
     license,
     beat,
     priceOverride,
+    licenseRevision: requestedRevision,
     isSample: true,
   });
   return res.json({ contract });
@@ -1559,6 +1571,10 @@ app.get('/api/contracts/preview.pdf', pdfLimiter, async (req, res) => {
   const beat = beatId ? store.beats.find((b) => b.id === beatId) : null;
   const priceOverride =
     beat && license.key !== 'exclusive' ? beat.prices?.[license.key] : license.price;
+  const requestedRevision =
+    String(req.query.revision || '').trim().toLowerCase() === 'v1'
+      ? 'v1'
+      : CURRENT_LICENSE_REVISION;
 
   try {
     const pdfBuffer = await generateLicensePdfBuffer({
@@ -1566,6 +1582,7 @@ app.get('/api/contracts/preview.pdf', pdfLimiter, async (req, res) => {
       license,
       beat,
       priceOverride,
+      licenseRevision: requestedRevision,
       isSample: true,
     });
     const safeName = `${license.key}-sample-license.pdf`.replace(/[^a-z0-9._-]/gi, '_');
@@ -4398,18 +4415,11 @@ app.get('/sitemap.xml', (req, res) => {
   const activeBeats = store.beats.filter((b) => b.status === 'active' || b.status === 'sold');
   const publishedPacks = (store.packs || []).filter((p) => p.published);
 
-  // Real non-empty Type Beat collection slugs
+  // Real non-empty Type Beat collection slugs (unified with SPA taxonomy)
   const typeBeatSlugs = new Set();
   for (const b of activeBeats) {
-    const candidates = [
-      ...(String(b.typeBeat || '').split(',')),
-      ...(Array.isArray(b.tags) ? b.tags : []),
-    ];
-    for (const c of candidates) {
-      const low = String(c || '').trim().toLowerCase();
-      if (['che', 'ken carson', 'playboi carti', 'destroy lonely', 'yeat', 'osamason'].includes(low)) {
-        typeBeatSlugs.add(low.replace(/\s+/g, '-'));
-      }
+    for (const entry of extractBeatTypeBeatArtists(b)) {
+      typeBeatSlugs.add(entry.slug);
     }
   }
 
@@ -4558,22 +4568,24 @@ if (fs.existsSync(distDir)) {
     const typeBeatMatch = req.path.match(/^\/type-beats\/([^/]+)\/?$/i);
     if (typeBeatMatch) {
       const slug = decodeURIComponent(typeBeatMatch[1]).toLowerCase();
-      const artistLabel = slug
-        .split('-')
-        .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
-        .join(' ');
+      let resolvedArtistName = '';
       const matchingCount = store.beats.filter((b) => {
         if (b.status === 'draft' || b.status === 'archived') return false;
-        const tb = String(b.typeBeat || '').toLowerCase();
-        const tags = (b.tags || []).map((t) => String(t).toLowerCase());
-        const needle = artistLabel.toLowerCase();
-        return tb.includes(needle) || tags.includes(needle);
+        const matched = extractBeatTypeBeatArtists(b).find((entry) => entry.slug === slug);
+        if (matched && !resolvedArtistName) resolvedArtistName = matched.artistName;
+        return Boolean(matched);
       }).length;
       if (matchingCount === 0) {
         const html = injectSeoIntoHtml(template, { store, req, beat: null });
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
         return res.status(404).send(html);
       }
+      const artistLabel =
+        resolvedArtistName ||
+        slug
+          .split('-')
+          .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
+          .join(' ');
       const html = injectSeoIntoHtml(template, {
         store,
         req,
@@ -4581,7 +4593,7 @@ if (fs.existsSync(distDir)) {
           slug,
           title: `${artistLabel} Type Beats`,
           beatCount: matchingCount,
-          description: `Browse ${matchingCount} original ${artistLabel} Type Beats produced by MIRAY.`,
+          description: `Browse ${matchingCount} original ${artistLabel} Type Beats produced by MIRAY. License MP3, WAV, Trackout Stems & Unlimited rights with verified delivery.`,
         },
       });
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
