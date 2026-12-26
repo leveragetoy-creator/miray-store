@@ -105,8 +105,22 @@
   font-weight: 500;
   color: var(--text-secondary);
 }
-.mr-tags button { min-height: 28px; text-align: left; }
+.mr-tags button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding-inline: 2px;
+  text-align: left;
+}
 .mr-tags button:hover { color: var(--fg); }
+@media (pointer: coarse), (max-width: 767px) {
+  .mr-tags { gap: 2px 10px; }
+  .mr-tags button {
+    min-height: 44px;
+    padding: 8px 4px;
+    margin-block: -4px;
+  }
+}
 .mr-drop { display: flex; align-items: center; gap: 3px; color: var(--gold); }
 .mr-wave { grid-area: wave; position: relative; min-width: 0; }
 .mr-wave canvas { max-width: 100%; }

@@ -1075,10 +1075,13 @@ export function injectSeoIntoHtml(
   let title = `${storeName} — Beat Store`;
   let description =
     store.settings?.bio ||
-    'MIRAY STORE — Official beat catalog. Find your sound. Own your next hit.';
+    'Original Dark Trap & Rage beats by MIRAY. Stream the full catalog, license MP3, WAV & Trackout Stems, or request custom production.';
   let canonicalUrl = `${siteUrl}/`;
-  let ogImage = `${siteUrl}/og-cover.svg`;
+  let ogImage = `${siteUrl}/brand/og-cover.jpg`;
+  let ogImageWidth = 1200;
+  let ogImageHeight = 630;
   let ogType = 'website';
+  let noindex = false;
   let jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'MusicGroup',
@@ -1091,7 +1094,9 @@ export function injectSeoIntoHtml(
   if (beat) {
     const cleanCover = beat.coverUrl?.startsWith('http')
       ? beat.coverUrl
-      : `${siteUrl}${beat.coverUrl || `/api/beats/${encodeURIComponent(beat.slug)}/cover.svg`}`;
+      : beat.coverUrl && !beat.coverUrl.endsWith('.svg')
+      ? `${siteUrl}${beat.coverUrl}`
+      : `${siteUrl}/brand/og-cover.jpg`;
     const keyExpanded = expandKeyForSeo(beat.musicalKey);
     const typeLabel = beat.typeBeat
       ? `${beat.typeBeat} Type Beat`
@@ -1099,9 +1104,13 @@ export function injectSeoIntoHtml(
     title = `${beat.title} — ${beat.bpm} BPM ${keyExpanded} ${typeLabel} | ${brandShort}`;
     description =
       beat.description ||
-      `Listen and license "${beat.title}" — ${beat.bpm} BPM ${keyExpanded} ${typeLabel} produced by ${beat.producer || brandShort}. Instant MP3, WAV, Trackout Stems & Exclusive Rights.`;
+      `Listen and license "${beat.title}" — ${beat.bpm} BPM ${keyExpanded} ${typeLabel} produced by ${beat.producer || brandShort}. Untagged MP3, WAV, Trackout Stems & Exclusive Rights.`;
     canonicalUrl = `${siteUrl}/beats/${encodeURIComponent(beat.slug)}`;
     ogImage = cleanCover;
+    if (cleanCover !== `${siteUrl}/brand/og-cover.jpg`) {
+      ogImageWidth = 0;
+      ogImageHeight = 0;
+    }
     ogType = 'music.song';
     jsonLd = {
       '@context': 'https://schema.org',
@@ -1127,13 +1136,19 @@ export function injectSeoIntoHtml(
   } else if (pack) {
     const cleanCover = pack.coverUrl?.startsWith('http')
       ? pack.coverUrl
-      : `${siteUrl}${pack.coverUrl || '/og-cover.svg'}`;
+      : pack.coverUrl && !pack.coverUrl.endsWith('.svg')
+      ? `${siteUrl}${pack.coverUrl}`
+      : `${siteUrl}/brand/og-cover.jpg`;
     title = `${pack.title} — Beat Pack (${(pack.beatIds || []).length} Beats) | ${brandShort}`;
     description =
       pack.description ||
       `Curated beat pack "${pack.title}" with ${(pack.beatIds || []).length} original MIRAY instrumentals at bundle savings.`;
     canonicalUrl = `${siteUrl}/packs/${encodeURIComponent(pack.slug)}`;
     ogImage = cleanCover;
+    if (cleanCover !== `${siteUrl}/brand/og-cover.jpg`) {
+      ogImageWidth = 0;
+      ogImageHeight = 0;
+    }
     ogType = 'product';
     const minPackPrice = Math.min(
       ...Object.values(pack.prices || {}).filter((v) => typeof v === 'number' && v > 0),
@@ -1176,16 +1191,54 @@ export function injectSeoIntoHtml(
     title = `Discover Beats | ${brandShort}`;
     description = `Swipe through original beats by ${brandShort}.`;
     canonicalUrl = `${siteUrl}/discover`;
+  } else if (pageKind === 'admin') {
+    title = `Producer Studio | ${storeName}`;
+    description = `Protected studio administration panel for ${storeName}.`;
+    canonicalUrl = `${siteUrl}/admin`;
+    noindex = true;
+    jsonLd = null;
+  } else if (pageKind === 'my-orders') {
+    title = `My Orders | ${storeName}`;
+    description = `Restore access to your purchases, audio files, and PDF licenses on ${storeName}.`;
+    canonicalUrl = `${siteUrl}/my-orders`;
+    noindex = true;
+    jsonLd = null;
+  } else if (pageKind === 'order') {
+    title = `Order Status | ${storeName}`;
+    description = `Protected order page for payment confirmation, audio downloads, and PDF license.`;
+    canonicalUrl = `${siteUrl}/my-orders`;
+    noindex = true;
+    jsonLd = null;
+  } else if (pageKind === 'offer') {
+    title = `Exclusive Offer | ${storeName}`;
+    description = `Protected private price offer page on ${storeName}.`;
+    canonicalUrl = `${siteUrl}/`;
+    noindex = true;
+    jsonLd = null;
+  } else if (pageKind === 'checkout') {
+    title = `Checkout | ${storeName}`;
+    description = `Protected checkout confirmation page on ${storeName}.`;
+    canonicalUrl = `${siteUrl}/`;
+    noindex = true;
+    jsonLd = null;
   }
 
-  const headInject = `
-    <link rel="canonical" href="${escapeHtml(canonicalUrl)}" />
-    <meta property="og:url" content="${escapeHtml(canonicalUrl)}" />
-    <meta property="og:site_name" content="${escapeHtml(storeName)}" />
-    <script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>
-  `;
+  const headParts = [
+    noindex
+      ? `<meta name="robots" content="noindex, nofollow" />`
+      : `<link rel="canonical" href="${escapeHtml(canonicalUrl)}" />`,
+    `<meta property="og:url" content="${escapeHtml(canonicalUrl)}" />`,
+    `<meta property="og:site_name" content="${escapeHtml(storeName)}" />`,
+    ogImageWidth && ogImageHeight
+      ? `<meta property="og:image:type" content="image/jpeg" />`
+      : '',
+    jsonLd
+      ? `<script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>`
+      : '',
+  ].filter(Boolean);
+  const headInject = `\n    ${headParts.join('\n    ')}\n  `;
 
-  return htmlTemplate
+  let out = htmlTemplate
     .replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtml(title)}</title>`)
     .replace(
       /<meta\s+name="description"\s+content="[^"]*"\s*\/>/i,
@@ -1215,5 +1268,16 @@ export function injectSeoIntoHtml(
       /<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/>/i,
       `<meta name="twitter:description" content="${escapeHtml(description)}" />`
     )
-    .replace('</head>', `${headInject}\n  </head>`);
+    .replace(
+      /<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/>/i,
+      `<meta name="twitter:image" content="${escapeHtml(ogImage)}" />`
+    );
+
+  if (!ogImageWidth || !ogImageHeight) {
+    out = out
+      .replace(/<meta\s+property="og:image:width"\s+content="[^"]*"\s*\/>\s*/i, '')
+      .replace(/<meta\s+property="og:image:height"\s+content="[^"]*"\s*\/>\s*/i, '');
+  }
+
+  return out.replace('</head>', `${headInject}</head>`);
 }

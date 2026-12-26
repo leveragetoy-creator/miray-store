@@ -4448,6 +4448,9 @@ if (fs.existsSync(distDir)) {
       setHeaders: (res, filePath) => {
         if (filePath.endsWith('.html')) {
           res.setHeader('Cache-Control', 'no-cache');
+        } else if (filePath.endsWith('.webmanifest')) {
+          res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+          res.setHeader('Cache-Control', 'public, max-age=86400');
         } else if (
           filePath.includes(`${path.sep}covers-ah${path.sep}`) ||
           filePath.includes(`${path.sep}fonts${path.sep}`)
@@ -4463,7 +4466,9 @@ if (fs.existsSync(distDir)) {
       req.path.startsWith('/api/') ||
       req.path.startsWith('/uploads/') ||
       req.path.startsWith('/covers-ah/') ||
-      req.path.startsWith('/fonts/')
+      req.path.startsWith('/fonts/') ||
+      req.path.startsWith('/brand/') ||
+      req.path === '/manifest.webmanifest'
     ) {
       return next();
     }
@@ -4484,9 +4489,21 @@ if (fs.existsSync(distDir)) {
       /^\/order\/[A-Za-z0-9-]+\/?$/i.test(req.path) ||
       /^\/offer\/[A-Za-z0-9-]+\/?$/i.test(req.path)
     ) {
-      const html = injectSeoIntoHtml(template, { store, req, beat: null });
+      const pageKind =
+        req.path === '/admin'
+          ? 'admin'
+          : req.path === '/my-orders'
+          ? 'my-orders'
+          : /^\/order\//i.test(req.path)
+          ? 'order'
+          : /^\/offer\//i.test(req.path)
+          ? 'offer'
+          : req.path.startsWith('/checkout/')
+          ? 'checkout'
+          : null;
+      const html = injectSeoIntoHtml(template, { store, req, beat: null, pageKind });
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      if (/^\/(order|offer|my-orders)/i.test(req.path)) {
+      if (pageKind) {
         res.setHeader('Referrer-Policy', 'no-referrer');
         res.setHeader('X-Robots-Tag', 'noindex, nofollow');
         res.setHeader('Cache-Control', 'private, no-store');

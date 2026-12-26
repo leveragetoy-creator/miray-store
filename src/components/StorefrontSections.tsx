@@ -32,7 +32,7 @@ interface StorefrontSectionsProps {
 const FAQ_EN = [
   {
     q: 'What files do I receive after purchasing a lease?',
-    a: 'MP3 Lease includes an untagged 320kbps MP3. WAV Lease adds a 24-bit studio WAV. Trackout Stems and Unlimited Licenses include untagged MP3, 24-bit WAV, and separated trackout stems. Every order includes an official MIRAY PRODUCTION signed PDF license agreement.',
+    a: 'MP3 Lease includes a clean untagged MP3. WAV Lease adds a 24-bit studio WAV. Trackout Stems and Unlimited Licenses include untagged MP3, 24-bit WAV, and separated trackout stems. Every order includes an official MIRAY PRODUCTION signed PDF license agreement.',
   },
   {
     q: 'Do I need to create an account to buy a beat?',
@@ -55,7 +55,7 @@ const FAQ_EN = [
 const FAQ_RU = [
   {
     q: 'Какие файлы я получу после покупки лицензии?',
-    a: 'MP3 Lease включает чистый MP3 320kbps без тега. WAV Lease добавляет 24-bit студийный WAV. Trackout Stems и Unlimited включают MP3, WAV и раскладку по дорожкам (stems). К каждому заказу прилагается официальный PDF-контракт MIRAY PRODUCTION.',
+    a: 'MP3 Lease включает чистый MP3 без тега. WAV Lease добавляет 24-bit студийный WAV. Trackout Stems и Unlimited включают MP3, WAV и раскладку по дорожкам (stems). К каждому заказу прилагается официальный PDF-контракт MIRAY PRODUCTION.',
   },
   {
     q: 'Нужно ли регистрироваться, чтобы купить бит?',

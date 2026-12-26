@@ -22,6 +22,55 @@ declare global {
   }
 }
 
+const TELEGRAM_WIDGET_SRC = 'https://telegram.org/js/telegram-widget.js?22';
+let telegramWidgetPromise: Promise<boolean> | null = null;
+
+function loadTelegramWidgetLazy(timeoutMs = 3500): Promise<boolean> {
+  if (typeof window === 'undefined') return Promise.resolve(false);
+  if (window.Telegram?.Login?.auth) return Promise.resolve(true);
+  if (telegramWidgetPromise) return telegramWidgetPromise;
+
+  telegramWidgetPromise = new Promise<boolean>((resolve) => {
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      if (!ok) telegramWidgetPromise = null;
+      resolve(ok);
+    };
+
+    const existing = document.querySelector<HTMLScriptElement>(
+      `script[src="${TELEGRAM_WIDGET_SRC}"]`
+    );
+    const script = existing || document.createElement('script');
+
+    const timer = window.setTimeout(() => {
+      if (!window.Telegram?.Login?.auth) {
+        try {
+          if (!existing && script.parentNode) script.parentNode.removeChild(script);
+        } catch {
+          // ignore cleanup errors
+        }
+        finish(false);
+      } else {
+        finish(true);
+      }
+    }, timeoutMs);
+
+    script.addEventListener('load', () => finish(Boolean(window.Telegram?.Login?.auth)), { once: true });
+    script.addEventListener('error', () => finish(false), { once: true });
+
+    if (!existing) {
+      script.async = true;
+      script.src = TELEGRAM_WIDGET_SRC;
+      document.head.appendChild(script);
+    }
+  });
+
+  return telegramWidgetPromise;
+}
+
 export const AuthModal: React.FC<AuthModalProps> = ({ authProviders }) => {
   const {
     authModalOpen,
@@ -64,6 +113,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ authProviders }) => {
     const timer = setInterval(() => setResendCooldown((c) => Math.max(0, c - 1)), 1000);
     return () => clearInterval(timer);
   }, [resendCooldown]);
+
+  // Lazy-load Telegram Login widget ONLY when user opens the auth dialog (never blocks storefront load!)
+  useEffect(() => {
+    if (!authModalOpen || !authProviders?.telegramOAuthReady) return;
+    void loadTelegramWidgetLazy(3500);
+  }, [authModalOpen, authProviders?.telegramOAuthReady]);
 
   if (!authModalOpen) return null;
 
@@ -157,7 +212,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ authProviders }) => {
     }
   };
 
-  const handleTelegramLogin = () => {
+  const handleTelegramLogin = async () => {
     setError(null);
     const botId = authProviders?.telegramBotId;
     if (!authProviders?.telegramOAuthReady || !botId) {
@@ -167,6 +222,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ authProviders }) => {
           : 'Telegram login is not connected yet.'
       );
       return;
+    }
+
+    if (!window.Telegram?.Login?.auth) {
+      setSubmitting(true);
+      await loadTelegramWidgetLazy(2500);
+      setSubmitting(false);
     }
 
     if (window.Telegram?.Login?.auth) {

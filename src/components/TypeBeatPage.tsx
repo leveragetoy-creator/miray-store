@@ -72,7 +72,7 @@ export const TypeBeatPage: React.FC<TypeBeatPageProps> = ({
       </button>
 
       <div className="mr-artist mr-banner">
-        <BeatCover beat={collection.beats[0]} variant="thumb" size={200} alt="" />
+        <BeatCover beat={collection.beats[0]} variant="thumb" size={200} alt={collection.title} />
         <div>
           <span>{formatBeatsCount(collection.beatCount, lang)}</span>
           <h1>{collection.title}</h1>

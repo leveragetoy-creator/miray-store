@@ -17,7 +17,8 @@ const RU_TEXT_MAP: Record<string, string> = {
   '1 of 1 Ownership': 'Полный выкуп 1 из 1',
 
   // Formats
-  'Untagged MP3 (320kbps)': 'MP3 без тегов (320 кбит/с)',
+  'Untagged MP3': 'MP3 без тегов',
+  'Untagged MP3 (320kbps)': 'MP3 без тегов',
   'Untagged 24-bit WAV + MP3': '24-бит WAV + MP3 без тегов',
   'Full Trackouts (WAV Stems) + WAV + MP3': 'Полные стемы (WAV Trackouts) + WAV + MP3',
   'Full Stems + Master WAV + Exclusive Transfer': 'Полные стемы + мастер WAV + передача эксклюзивных прав',
@@ -42,7 +43,7 @@ const RU_TEXT_MAP: Record<string, string> = {
   'Full Commercial & Sync Ownership': 'Полные коммерческие и sync-права',
 
   // Feature bullets
-  'Untagged High-Quality MP3 (320kbps)': 'MP3 высокого качества без тегов (320 кбит/с)',
+  'Untagged High-Quality MP3 (320kbps)': 'MP3 высокого качества без тегов',
   'Untagged High-Quality MP3': 'MP3 высокого качества без тегов',
   'Up to 50,000 Monetized Streams': 'До 50 000 монетизируемых прослушиваний',
   '1 Commercial Music Video': '1 коммерческий музыкальный клип',
@@ -51,7 +52,8 @@ const RU_TEXT_MAP: Record<string, string> = {
     'После проверки оплаты мы автоматически отправим файлы и именную PDF-лицензию на ваш email',
   'Once we verify your payment, we’ll automatically email your files and personalized PDF license.':
     'После проверки оплаты мы автоматически отправим файлы и именную PDF-лицензию на ваш email',
-  'Untagged 24-Bit WAV + 320kbps MP3': '24-битный WAV + MP3 (320 кбит/с) без тегов',
+  'Untagged 24-Bit WAV + 320kbps MP3': '24-битный WAV + MP3 без тегов',
+  'Untagged 24-Bit WAV + MP3': '24-битный WAV + MP3 без тегов',
   'Up to 250,000 Monetized Streams': 'До 250 000 монетизируемых прослушиваний',
   '2 Commercial Music Videos': '2 коммерческих музыкальных клипа',
   'For-Profit Live Performances': 'Коммерческие концерты и выступления',
@@ -120,19 +122,29 @@ const EN_LEGACY_DELIVERY_COPY =
 const RU_LEGACY_DELIVERY_COPY =
   'После проверки оплаты мы автоматически отправим файлы и именную PDF-лицензию на ваш email';
 
+function stripOverpromisedBitrate(text: string): string {
+  return text
+    .replace(/\s*\(320\s*(?:kbps|кбит\/с)\)/gi, '')
+    .replace(/\b320\s*(?:kbps|кбит\/с)\s+/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 function normalizeFeatureCopy(raw: string | undefined, lang: 'en' | 'ru'): string {
   const s = String(raw || '').trim();
   if (!s) return s;
   if (/instant\s+lease\s+contract\s+pdf|instant\s+pdf|мгновенн\S*\s+договор/i.test(s)) {
     return lang === 'ru' ? RU_LEGACY_DELIVERY_COPY : EN_LEGACY_DELIVERY_COPY;
   }
-  return lang === 'ru' ? translatePhrase(s, 'ru') : s;
+  const translated = lang === 'ru' ? translatePhrase(s, 'ru') : s;
+  return stripOverpromisedBitrate(translated);
 }
 
 export function localizeLicenseTier(tier: LicenseTier, lang: 'en' | 'ru'): LicenseTier {
   if (lang === 'en') {
     return {
       ...tier,
+      format: stripOverpromisedBitrate(tier.format || ''),
       features: (tier.features || []).map((f) => normalizeFeatureCopy(f, 'en')),
     };
   }
@@ -140,7 +152,7 @@ export function localizeLicenseTier(tier: LicenseTier, lang: 'en' | 'ru'): Licen
     ...tier,
     name: tier.nameRu || translatePhrase(tier.name, 'ru'),
     badge: tier.badgeRu || translatePhrase(tier.badge, 'ru'),
-    format: tier.formatRu || translatePhrase(tier.format, 'ru'),
+    format: stripOverpromisedBitrate(tier.formatRu || translatePhrase(tier.format, 'ru')),
     streamsCap: tier.streamsCapRu || translatePhrase(tier.streamsCap, 'ru'),
     distributionCap: tier.distributionCapRu || translatePhrase(tier.distributionCap, 'ru'),
     musicVideos: tier.musicVideosRu || translatePhrase(tier.musicVideos, 'ru'),

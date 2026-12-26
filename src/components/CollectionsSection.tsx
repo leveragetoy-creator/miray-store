@@ -63,7 +63,7 @@ export const CollectionsSection: React.FC<CollectionsSectionProps> = ({
           <div className="mr-artist-grid">
             {collections.map((col) => (
               <article key={col.slug} className="mr-artist">
-                <BeatCover beat={col.beats[0]} variant="thumb" size={200} alt="" />
+                <BeatCover beat={col.beats[0]} variant="thumb" size={200} alt={col.title} />
                 <div>
                   <span>{formatBeatsCount(col.beatCount, lang)}</span>
                   <h3>{col.title}</h3>
@@ -92,7 +92,7 @@ export const CollectionsSection: React.FC<CollectionsSectionProps> = ({
             {moodCards.map(({ mood, beats: tracks }) => (
               <div key={mood} className="mr-mood">
                 <button type="button" onClick={() => onSelectMood(mood)}>
-                  <BeatCover beat={tracks[0]} variant="thumb" size={200} alt="" />
+                  <BeatCover beat={tracks[0]} variant="thumb" size={200} alt={localizeMood(mood, lang)} />
                   <span>{localizeMood(mood, lang)}<small>{formatBeatsCount(tracks.length, lang)}</small></span>
                 </button>
                 <button type="button" className="mr-round-play" onClick={() => playAll(tracks)}
