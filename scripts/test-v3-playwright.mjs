@@ -305,7 +305,7 @@ async function run() {
       assert.ok(st40Ru?.includes('Показано 40 из 172 битов'), `Expected RU pagination text, got: ${st40Ru}`);
       const licTextRu = await page.locator('#licenses').textContent();
       assert.ok(licTextRu?.includes('MP3 Лицензия'), 'Expected RU MP3 Лицензия');
-      assert.ok(licTextRu?.includes('До 50 000 монетизируемых прослушиваний'), 'Expected RU streams cap');
+      assert.ok(licTextRu?.includes('До 50 000 аудиопрослушиваний'), 'Expected RU streams cap');
       assert.ok(licTextRu?.includes('САМЫЙ ПОПУЛЯРНЫЙ'), 'Expected RU Most Popular badge');
 
       // Switch back to EN

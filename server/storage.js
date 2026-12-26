@@ -222,13 +222,13 @@ export function createDefaultStore() {
         radioRightsRu: 'Некоммерческие выступления / радио',
         features: [
           'Untagged High-Quality MP3',
-          'Up to 50,000 Monetized Streams',
+          'Up to 50,000 Audio Streams',
           '1 Commercial Music Video',
           'Once we verify your payment, we’ll automatically email your files and personalized PDF license.',
         ],
         featuresRu: [
           'MP3 высокого качества без тегов',
-          'До 50 000 монетизируемых прослушиваний',
+          'До 50 000 аудиопрослушиваний',
           '1 коммерческий музыкальный клип',
           'После проверки оплаты мы автоматически отправим файлы и именную PDF-лицензию на ваш email',
         ],
@@ -253,13 +253,13 @@ export function createDefaultStore() {
         radioRightsRu: 'До 2 радиостанций',
         features: [
           'Untagged 24-Bit WAV + MP3',
-          'Up to 250,000 Monetized Streams',
+          'Up to 250,000 Audio Streams',
           '2 Commercial Music Videos',
           'For-Profit Live Performances',
         ],
         featuresRu: [
           '24-битный WAV + MP3 без тегов',
-          'До 250 000 монетизируемых прослушиваний',
+          'До 250 000 аудиопрослушиваний',
           '2 коммерческих музыкальных клипа',
           'Коммерческие концерты и выступления',
         ],
@@ -285,13 +285,13 @@ export function createDefaultStore() {
         features: [
           'Separated Individual WAV Stems (Mix-Ready)',
           'Untagged 24-Bit Master WAV + MP3',
-          'Up to 750,000 Monetized Streams',
+          'Up to 750,000 Audio Streams',
           'Unlimited Music Videos & Radio',
         ],
         featuresRu: [
           'Раздельные WAV-стемы (готовы к сведению)',
           '24-битный мастер WAV + MP3 без тегов',
-          'До 750 000 монетизируемых прослушиваний',
+          'До 750 000 аудиопрослушиваний',
           'Безлимитные клипы и ротация на радио',
         ],
       },
@@ -315,13 +315,13 @@ export function createDefaultStore() {
         radioRightsRu: 'Безлимитные коммерческие права',
         features: [
           'Full Separated Stems + Master WAV + MP3',
-          'Unlimited Monetized Streams & Sales',
+          'Unlimited Audio Streams & Sales',
           'Unlimited Music Videos & Sync Prep',
           'Non-Exclusive Commercial Clearance',
         ],
         featuresRu: [
           'Полные раздельные стемы + мастер WAV + MP3',
-          'Безлимитные монетизируемые стримы и продажи',
+          'Безлимитные аудиопрослушивания и продажи',
           'Безлимитные клипы и подготовка под sync',
           'Неэксклюзивная коммерческая очистка прав',
         ],

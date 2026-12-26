@@ -583,7 +583,7 @@ try {
     assert.ok(sec3V2.body.includes('Clean Untagged MP3 Master Audio File'), 'Unlimited v2 lists Clean Untagged MP3');
     assert.ok(sec3V2.body.includes('24-bit Studio Quality WAV Master Audio File'), 'Unlimited v2 lists Master WAV');
     assert.ok(sec3V2.body.includes('ZIP Archive'), 'Unlimited v2 lists Stems ZIP Archive');
-    assert.ok(sec3V2.body.includes('order page') && sec3V2.body.includes('emailed separately'), 'Unlimited v2 preserves separate delivery methods');
+    assert.ok(sec3V2.body.includes('order page') && sec3V2.body.includes("sent separately by Licensor to Licensee's order email"), 'Unlimited v2 states exact manual email delivery for LOOKS');
 
     const unlV1 = await (await fetch(`${baseUrl}/api/contracts/preview?licenseKey=unlimited&beatId=b-looks&revision=v1`)).json();
     assert.equal(unlV1.contract.licenseRevision, 'v1', 'v1 preview remains intact');
@@ -868,6 +868,200 @@ try {
       }
       await ctx.close();
     }
+  });
+
+  await runTest('9. Audio Streams copy, auto vs manual contract wording, LOOKS Unlimited + WORLDWIDE WAV ($249.98) & MR-1001 OTP recovery', async () => {
+    // 9A. Storefront EN & RU cards show Audio Streams (0 Monetized Streams)
+    for (const langCode of ['en', 'ru']) {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      await blockExternalRequests(ctx, baseUrl);
+      await ctx.addInitScript((l) => localStorage.setItem('miray_lang_v1', l), langCode);
+      const page = await ctx.newPage();
+      await page.goto(baseUrl, { waitUntil: 'networkidle' });
+      await page.waitForSelector('#licenses');
+      const licText = await page.locator('#licenses').innerText();
+      if (langCode === 'en') {
+        assert.ok(licText.includes('50,000 Audio Streams') && licText.includes('250,000 Audio Streams') && licText.includes('750,000 Audio Streams'), 'EN cards use Audio Streams');
+        assert.ok(!/Monetized Streams/i.test(licText), 'EN cards no longer say Monetized Streams');
+      } else {
+        assert.ok(licText.includes('До 50 000 аудиопрослушиваний') && licText.includes('До 250 000 аудиопрослушиваний'), 'RU cards use аудиопрослушиваний');
+        assert.ok(!/монетизируемых прослушиваний/i.test(licText), 'RU cards no longer say монетизируемых прослушиваний');
+      }
+      await ctx.close();
+    }
+
+    // 9B. Auto-hosted beat vs Manual-extra beat contract & UI consistency
+    await savePrivateObject('masters/auto-full.mp3', Buffer.from('CLEAN-MP3-AUTO-FULL'), 'audio/mpeg');
+    await savePrivateObject('masters/auto-full.wav', Buffer.from('RIFF\x24\x00\x00\x00WAVEfmt AUTO_WAV'), 'audio/wav');
+    await savePrivateObject('masters/auto-full-stems.zip', Buffer.from('PK\x03\x04AUTO_STEMS_ZIP'), 'application/zip');
+    await savePrivateObject('masters/worldwide-clean.mp3', Buffer.from('CLEAN-PRIVATE-MP3-WORLDWIDE'), 'audio/mpeg');
+    mutateStore((s) => {
+      s.beats.push(
+        makeBeat({
+          id: 'b-auto-full',
+          slug: 'auto-full-kit',
+          title: 'AUTO FULL KIT',
+          privateMasters: {
+            mp3: 'masters/auto-full.mp3',
+            wav: 'masters/auto-full.wav',
+            stems: 'masters/auto-full-stems.zip',
+          },
+        }),
+        makeBeat({
+          id: 'b-worldwide',
+          slug: 'worldwide',
+          title: 'WORLDWIDE',
+          bpm: 152,
+          musicalKey: 'A Min',
+          privateMasters: { mp3: 'masters/worldwide-clean.mp3' },
+        })
+      );
+    });
+    clearAssetReadinessCache();
+
+    const autoUnl = await (await fetch(`${baseUrl}/api/contracts/preview?licenseKey=unlimited&beatId=b-auto-full`)).json();
+    const autoSec3 = autoUnl.contract.clauses.find((c) => c.title.includes('3. FILES & DELIVERABLES'));
+    assert.ok(autoSec3.body.includes('unlocked on the order page and by email after owner payment confirmation'), 'Auto-hosted Unlimited contract states order page unlock');
+    assert.ok(!autoSec3.body.includes('sent separately'), 'Auto-hosted Unlimited contract does NOT claim separate manual email');
+
+    const manualUnl = await (await fetch(`${baseUrl}/api/contracts/preview?licenseKey=unlimited&beatId=b-looks`)).json();
+    const manualSec3 = manualUnl.contract.clauses.find((c) => c.title.includes('3. FILES & DELIVERABLES'));
+    assert.ok(manualSec3.body.includes("sent separately by Licensor to Licensee's order email after payment confirmation"), 'Manual-extra LOOKS Unlimited contract states separate email');
+    assert.ok(!manualSec3.body.includes('if pre-uploaded'), 'Manual-extra LOOKS contract avoids hedged if-pre-uploaded wording');
+
+    // UI check on auto-hosted beat page shows auto delivery note
+    const autoCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await blockExternalRequests(autoCtx, baseUrl);
+    await autoCtx.addInitScript(() => localStorage.setItem('miray_lang_v1', 'ru'));
+    const autoPage = await autoCtx.newPage();
+    await autoPage.goto(`${baseUrl}/beats/auto-full-kit`, { waitUntil: 'networkidle' });
+    await autoPage.locator('.mr-tiers button', { hasText: /Unlimited|Безлимит/i }).click();
+    await autoPage.waitForSelector('[data-testid="beat-detail-auto-delivery-note"]');
+    const autoNote = await autoPage.getByTestId('beat-detail-auto-delivery-note').innerText();
+    assert.ok(autoNote.includes('WAV') && autoNote.includes('ZIP') && autoNote.includes('на странице заказа'), `Auto BeatDetail note: ${autoNote}`);
+    await autoCtx.close();
+
+    // 9C. Exact scenario: LOOKS Unlimited ($199.99) + WORLDWIDE WAV ($49.99) = $249.98
+    const pairRes = await createExchangeOrder({
+      items: [
+        { beatId: 'b-looks', licenseKey: 'unlimited' },
+        { beatId: 'b-worldwide', licenseKey: 'wav' },
+      ],
+      artistName: 'Pair Buyer',
+      email: 'looks-ww@example.test',
+      contactChannel: 'telegram',
+      socialHandle: '@looks_ww',
+      paymentMethod: 'paypal',
+      locale: 'ru',
+      siteUrl: baseUrl,
+    });
+    assert.equal(pairRes.ok, true);
+    const pairOrd = pairRes.order;
+    assert.equal(pairOrd.totalCents, 24998, 'LOOKS Unlimited ($199.99) + WORLDWIDE WAV ($49.99) = $249.98');
+
+    const pairReceipt = validateAndSanitizeReceiptImage(createTinyPng('looks-ww-proof'));
+    assert.equal(pairReceipt.ok, true);
+    await submitBuyerPaymentProof({
+      orderId: pairOrd.id,
+      payerEmail: 'different-payer@example.test',
+      paidAt: '2026-12-26 13:55',
+      sanitizedReceipts: [pairReceipt],
+    });
+
+    // Put on_hold -> verify both PDFs & files strictly locked
+    mutateStore((s) => {
+      const o = s.orders.find((x) => x.id === pairOrd.id);
+      o.paymentState = 'on_hold';
+      o.status = 'on_hold';
+    });
+    const pairPdfTok = signGuestOrderAccessToken(pairOrd.id, pairOrd.email, readStore().authSecret);
+    assert.equal((await fetch(`${baseUrl}/api/orders/${pairOrd.id}/contract/0.pdf?guestToken=${encodeURIComponent(pairPdfTok)}`)).status, 403, 'LOOKS Unlimited PDF locked on hold');
+    assert.equal((await fetch(`${baseUrl}/api/orders/${pairOrd.id}/contract/1.pdf?guestToken=${encodeURIComponent(pairPdfTok)}`)).status, 403, 'WORLDWIDE WAV PDF locked on hold');
+    assert.equal(serializeOrderForBuyer(readStore().orders.find((x) => x.id === pairOrd.id), readStore()).filesReady, false);
+
+    // Resume & confirm via 2-click TG
+    mutateStore((s) => {
+      const o = s.orders.find((x) => x.id === pairOrd.id);
+      o.paymentState = 'under_review';
+      o.status = 'under_review';
+    });
+    const emailsBeforePair = sentEmails.length;
+    const tgBeforePair = tgCalls.length;
+    const pBtn1 = await waitForCallback('Выплату получил', pairOrd.orderCode);
+    assert.ok(pBtn1);
+    const pStep1 = await tgClick(pBtn1.callbackData, pBtn1.messageId);
+    const pStep2 = await tgClick(pStep1.confirmCallbackData, pBtn1.messageId);
+    assert.equal(pStep2.ok, true);
+    await flushTelegramOutbox(baseUrl);
+
+    const pairDone = readStore().orders.find((x) => x.id === pairOrd.id);
+    const pairBuyer = serializeOrderForBuyer(pairDone, readStore());
+    assert.equal(pairBuyer.filesReady, true);
+    assert.equal(await (await fetch(`${baseUrl}${pairBuyer.items[0].downloads.mp3}`)).text(), 'CLEAN-PRIVATE-MP3-LOOKS');
+    assert.equal(await (await fetch(`${baseUrl}${pairBuyer.items[1].downloads.mp3}`)).text(), 'CLEAN-PRIVATE-MP3-WORLDWIDE');
+    assert.equal((await fetch(`${baseUrl}${pairBuyer.items[0].downloads.pdf}`)).status, 200);
+    assert.equal((await fetch(`${baseUrl}${pairBuyer.items[1].downloads.pdf}`)).status, 200);
+
+    const pairAlert = tgCalls
+      .slice(tgBeforePair)
+      .find((c) => c.method === 'sendMessage' && String(c.body.text || '').includes('Нужно отправить файлы') && String(c.body.text || '').includes(pairOrd.orderCode));
+    assert.ok(pairAlert, 'Owner received TG task for LOOKS Unlimited + WORLDWIDE WAV');
+    assert.ok(pairAlert.body.text.includes('looks-ww@example.test'), 'TG task uses delivery email');
+    assert.ok(!pairAlert.body.text.includes('different-payer@example.test'), 'TG task never uses payer email');
+    const alertLines = pairAlert.body.text.split('\n');
+    const looksLine = alertLines.find((l) => l.includes('LOOKS')) || '';
+    const wwLine = alertLines.find((l) => l.includes('WORLDWIDE')) || '';
+    assert.ok(looksLine.includes('Unlimited License') && looksLine.includes('WAV (мастер)') && looksLine.includes('архив дорожек ZIP'), `LOOKS line has WAV + ZIP: ${looksLine}`);
+    assert.ok(wwLine.includes('WAV Lease') && wwLine.includes('WAV (мастер)') && !wwLine.includes('ZIP') && !wwLine.includes('дорожек'), `WORLDWIDE line has WAV ONLY: ${wwLine}`);
+
+    const pairDelivMails = sentEmails.slice(emailsBeforePair).filter((e) => e.kind === 'delivery');
+    assert.equal(pairDelivMails.length, 1, 'Exactly 1 buyer delivery email sent');
+    assert.ok(pairDelivMails[0].text.includes('LOOKS') && pairDelivMails[0].text.includes('WORLDWIDE'), 'Delivery email lists both beats');
+
+    // Repeat confirm produces zero duplicate emails or TG alerts
+    const emailsAfterPair = sentEmails.length;
+    const tgAfterPair = tgCalls.length;
+    await tgClick(pStep1.confirmCallbackData, pBtn1.messageId);
+    await flushTelegramOutbox(baseUrl);
+    assert.equal(sentEmails.length, emailsAfterPair, 'Repeat confirm sends 0 duplicate emails');
+    assert.equal(
+      tgCalls.slice(tgAfterPair).filter((c) => c.method === 'sendMessage' && String(c.body.text || '').includes('Нужно отправить файлы')).length,
+      0,
+      'Repeat confirm sends 0 duplicate TG tasks'
+    );
+
+    // 9D. Historical old order recovery (MR-1001, old-buyer@example.test) via OTP
+    const emailsBeforeOtp = sentEmails.length;
+    const reqOtpRes = await fetch(`${baseUrl}/api/exchange/guest-history/request-code`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'old-buyer@example.test', locale: 'ru' }),
+    });
+    assert.equal(reqOtpRes.status, 200, 'OTP request succeeds for old-buyer@example.test');
+    const otpMail = sentEmails.slice(emailsBeforeOtp).find((e) => String(e.to || '').includes('old-buyer@example.test'));
+    assert.ok(otpMail, 'OTP email sent for historical order recovery');
+    const codeMatch = String(otpMail.text || otpMail.html || '').match(/\b(\d{6})\b/);
+    assert.ok(codeMatch, '6-digit OTP found in recovery email');
+
+    const verifyOtpRes = await fetch(`${baseUrl}/api/exchange/guest-history/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'old-buyer@example.test', code: codeMatch[1] }),
+    });
+    assert.equal(verifyOtpRes.status, 200, 'OTP verification succeeds');
+    const verifyJson = await verifyOtpRes.json();
+    assert.ok(verifyJson.sessionToken, 'Received guest-history session token');
+
+    const histRes = await fetch(`${baseUrl}/api/exchange/guest-history/orders`, {
+      headers: { 'x-guest-history-token': verifyJson.sessionToken },
+    });
+    assert.equal(histRes.status, 200);
+    const histJson = await histRes.json();
+    const recovered = (histJson.orders || []).find((o) => o.orderCode === 'MR-1001');
+    assert.ok(recovered && recovered.filesReady, 'Historical MR-1001 recovered with files ready');
+    const oldPdfRes = await fetch(`${baseUrl}${recovered.items[0].downloads.pdf}`);
+    assert.equal(oldPdfRes.status, 200, 'Historical MR-1001 PDF downloadable after recovery');
+    assert.equal(Buffer.from(await oldPdfRes.arrayBuffer()).subarray(0, 4).toString('utf8'), '%PDF');
   });
 } finally {
   await browser.close().catch(() => {});

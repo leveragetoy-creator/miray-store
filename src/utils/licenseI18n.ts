@@ -45,7 +45,8 @@ const RU_TEXT_MAP: Record<string, string> = {
   // Feature bullets
   'Untagged High-Quality MP3 (320kbps)': 'MP3 высокого качества без тегов',
   'Untagged High-Quality MP3': 'MP3 высокого качества без тегов',
-  'Up to 50,000 Monetized Streams': 'До 50 000 монетизируемых прослушиваний',
+  'Up to 50,000 Monetized Streams': 'До 50 000 аудиопрослушиваний',
+  'Up to 50,000 Audio Streams': 'До 50 000 аудиопрослушиваний',
   '1 Commercial Music Video': '1 коммерческий музыкальный клип',
   'Commercial Music Video': 'Коммерческий музыкальный клип',
   'Instant Lease Contract PDF':
@@ -54,15 +55,18 @@ const RU_TEXT_MAP: Record<string, string> = {
     'После проверки оплаты мы автоматически отправим файлы и именную PDF-лицензию на ваш email',
   'Untagged 24-Bit WAV + 320kbps MP3': '24-битный WAV + MP3 без тегов',
   'Untagged 24-Bit WAV + MP3': '24-битный WAV + MP3 без тегов',
-  'Up to 250,000 Monetized Streams': 'До 250 000 монетизируемых прослушиваний',
+  'Up to 250,000 Monetized Streams': 'До 250 000 аудиопрослушиваний',
+  'Up to 250,000 Audio Streams': 'До 250 000 аудиопрослушиваний',
   '2 Commercial Music Videos': '2 коммерческих музыкальных клипа',
   'For-Profit Live Performances': 'Коммерческие концерты и выступления',
   'Separated Individual WAV Stems (Mix-Ready)': 'Раздельные WAV-стемы (готовы к сведению)',
   'Untagged 24-Bit Master WAV + MP3': '24-битный мастер WAV + MP3 без тегов',
-  'Up to 750,000 Monetized Streams': 'До 750 000 монетизируемых прослушиваний',
+  'Up to 750,000 Monetized Streams': 'До 750 000 аудиопрослушиваний',
+  'Up to 750,000 Audio Streams': 'До 750 000 аудиопрослушиваний',
   'Unlimited Music Videos & Radio': 'Безлимитные клипы и ротация на радио',
   'Full Separated Stems + Master WAV + MP3': 'Полные раздельные стемы + мастер WAV + MP3',
-  'Unlimited Monetized Streams & Sales': 'Безлимитные монетизируемые стримы и продажи',
+  'Unlimited Monetized Streams & Sales': 'Безлимитные аудиопрослушивания и продажи',
+  'Unlimited Audio Streams & Sales': 'Безлимитные аудиопрослушивания и продажи',
   'Unlimited Music Videos & Sync Prep': 'Безлимитные клипы и подготовка под sync',
   'Non-Exclusive Commercial Clearance': 'Неэксклюзивные коммерческие права',
   'Неэксклюзивная коммерческая очистка прав': 'Неэксклюзивные коммерческие права',
@@ -108,8 +112,10 @@ export function translatePhrase(raw: string | undefined, lang: 'en' | 'ru'): str
 
   // Dynamic fallback patterns for custom numbers configured in Admin
   let out = s;
-  out = out.replace(/^Up to ([\d,]+) Monetized Streams$/i, 'До $1 монетизируемых прослушиваний');
+  out = out.replace(/^Up to ([\d,]+) (?:Monetized|Audio) Streams$/i, 'До $1 аудиопрослушиваний');
   out = out.replace(/^([\d,]+) Audio Streams$/i, 'До $1 аудиопрослушиваний');
+  out = out.replace(/^До ([\d\s]+) монетизируемых прослушиваний$/i, 'До $1 аудиопрослушиваний');
+  out = out.replace(/^Безлимитные монетизируемые стримы и продажи$/i, 'Безлимитные аудиопрослушивания и продажи');
   out = out.replace(/^([\d,]+) Copies$/i, 'До $1 копий');
   out = out.replace(/^(\d+) Music Videos?$/i, '$1 муз. клип(а)');
   out = out.replace(/^(\d+) Commercial Music Videos?$/i, '$1 коммерч. клип(а)');
@@ -130,6 +136,16 @@ function stripOverpromisedBitrate(text: string): string {
     .trim();
 }
 
+function normalizeStreamUnitCopy(text: string, lang: 'en' | 'ru'): string {
+  if (lang === 'en') {
+    return text
+      .replace(/\bMonetized Streams\b/gi, 'Audio Streams');
+  }
+  return text
+    .replace(/монетизируемых прослушиваний/gi, 'аудиопрослушиваний')
+    .replace(/Безлимитные монетизируемые стримы и продажи/gi, 'Безлимитные аудиопрослушивания и продажи');
+}
+
 function normalizeFeatureCopy(raw: string | undefined, lang: 'en' | 'ru'): string {
   const s = String(raw || '').trim();
   if (!s) return s;
@@ -137,7 +153,7 @@ function normalizeFeatureCopy(raw: string | undefined, lang: 'en' | 'ru'): strin
     return lang === 'ru' ? RU_LEGACY_DELIVERY_COPY : EN_LEGACY_DELIVERY_COPY;
   }
   const translated = lang === 'ru' ? translatePhrase(s, 'ru') : s;
-  return stripOverpromisedBitrate(translated);
+  return normalizeStreamUnitCopy(stripOverpromisedBitrate(translated), lang);
 }
 
 export function localizeLicenseTier(tier: LicenseTier, lang: 'en' | 'ru'): LicenseTier {

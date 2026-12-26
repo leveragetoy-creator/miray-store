@@ -45,6 +45,7 @@ import {
   buildCatalogTierSummary,
   clearAssetReadinessCache,
   inspectBeatCatalogReadiness,
+  inspectBeatTierReadiness,
   inspectBeatsReadinessBatched,
   inspectZipEntryNames,
   zipEntriesContainMidi,
@@ -1465,6 +1466,7 @@ app.get('/api/downloads/signed', async (req, res) => {
       order,
       priceOverride: item.price,
       licenseRevision: item.licenseRevision || 'v1',
+      deliveryPlan: item.deliveryPlan || null,
       isSample: false,
     });
     res.setHeader('Content-Type', 'application/pdf');
@@ -1538,7 +1540,47 @@ app.get('/api/downloads/demo', (req, res) => {
 
 // ==================== LICENSE CONTRACTS (PREVIEW & PDF) ====================
 
-app.get('/api/contracts/preview', (req, res) => {
+async function resolvePreviewDeliveryPlan(store, beat, licenseKey) {
+  const key = String(licenseKey || 'mp3').toLowerCase();
+  if (!['wav', 'stems', 'unlimited'].includes(key)) return null;
+  if (beat) {
+    try {
+      const check = await inspectBeatTierReadiness(beat, key);
+      if (check && check.ready) {
+        return {
+          autoFiles: check.autoFiles || [],
+          manualFiles: check.manualFiles || [],
+          fulfillmentMode: check.fulfillmentMode || 'auto',
+        };
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+  try {
+    const published = (store.beats || []).filter(
+      (b) => b.status !== 'draft' && b.status !== 'archived' && b.status !== 'sold'
+    );
+    if (published.length === 0) return null;
+    const readinessMap = await inspectBeatsReadinessBatched(published);
+    const summary = buildCatalogTierSummary(published, readinessMap);
+    const stat = summary.tiers?.[key];
+    if (!stat || stat.eligibleCount <= 0) return null;
+    const extras = key === 'wav' ? ['wav'] : ['wav', 'stems'];
+    if (stat.manualExtraCount === stat.eligibleCount) {
+      return { autoFiles: ['mp3'], manualFiles: extras, fulfillmentMode: 'manual_extra' };
+    }
+    if (stat.manualExtraCount === 0) {
+      return { autoFiles: ['mp3', ...extras], manualFiles: [], fulfillmentMode: 'auto' };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+app.get('/api/contracts/preview', async (req, res) => {
   const store = readStore();
   const licenseKey = String(req.query.licenseKey || 'mp3');
   const beatId = String(req.query.beatId || '');
@@ -1551,6 +1593,10 @@ app.get('/api/contracts/preview', (req, res) => {
     String(req.query.revision || '').trim().toLowerCase() === 'v1'
       ? 'v1'
       : CURRENT_LICENSE_REVISION;
+  const deliveryPlan =
+    requestedRevision === 'v1'
+      ? null
+      : await resolvePreviewDeliveryPlan(store, beat, license.key);
 
   const contract = buildContractData({
     settings: sanitizePublicSettings(store.settings),
@@ -1558,6 +1604,7 @@ app.get('/api/contracts/preview', (req, res) => {
     beat,
     priceOverride,
     licenseRevision: requestedRevision,
+    deliveryPlan,
     isSample: true,
   });
   return res.json({ contract });
@@ -1575,6 +1622,10 @@ app.get('/api/contracts/preview.pdf', pdfLimiter, async (req, res) => {
     String(req.query.revision || '').trim().toLowerCase() === 'v1'
       ? 'v1'
       : CURRENT_LICENSE_REVISION;
+  const deliveryPlan =
+    requestedRevision === 'v1'
+      ? null
+      : await resolvePreviewDeliveryPlan(store, beat, license.key);
 
   try {
     const pdfBuffer = await generateLicensePdfBuffer({
@@ -1583,6 +1634,7 @@ app.get('/api/contracts/preview.pdf', pdfLimiter, async (req, res) => {
       beat,
       priceOverride,
       licenseRevision: requestedRevision,
+      deliveryPlan,
       isSample: true,
     });
     const safeName = `${license.key}-sample-license.pdf`.replace(/[^a-z0-9._-]/gi, '_');
@@ -1676,6 +1728,7 @@ app.get('/api/orders/:orderId/contract/:itemIndex.pdf', pdfLimiter, async (req, 
         order,
         priceOverride: item.price,
         licenseRevision: item.licenseRevision || 'v1',
+        deliveryPlan: item.deliveryPlan || null,
         isSample: false,
       });
     }

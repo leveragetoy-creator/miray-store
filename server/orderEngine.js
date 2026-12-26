@@ -2382,6 +2382,7 @@ export async function processDeliveryJob(jobId, { siteUrl = '', workerId = null,
           order: orderSnap,
           priceOverride: orderItem.price,
           licenseRevision: orderItem.licenseRevision || 'v1',
+          deliveryPlan: orderItem.deliveryPlan || null,
           isSample: false,
         });
         await savePrivateObject(pdfArtifactKey, pdfBuf, 'application/pdf');

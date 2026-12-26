@@ -22,7 +22,10 @@ import { BASE_LEASE_ORDER, getValidTierPrice, shortLicenseTag } from '../utils/b
 import { findSimilarBeatsClient } from '../utils/beatSearch';
 import { formatMoney } from '../utils/cartDeals';
 import { localizeLicenseTier, localizeMood } from '../utils/licenseI18n';
-import { getTierBeatDetailManualNote } from '../utils/tierDeliverables';
+import {
+  getTierAutoDeliveryNote,
+  getTierBeatDetailManualNote,
+} from '../utils/tierDeliverables';
 import { getDisplayBeatTags } from '../utils/taxonomy';
 import { BeatCard } from './BeatCard';
 import { WaveformCanvas } from './WaveformCanvas';
@@ -349,6 +352,15 @@ export const BeatDetailPage: React.FC<BeatDetailPageProps> = ({
                   className="mt-2 rounded-lg border border-[var(--gold)]/30 bg-[var(--bg-surface)] px-3 py-2 text-[11px] leading-snug text-zinc-200"
                 >
                   {getTierBeatDetailManualNote(selectedKey, lang)}
+                </p>
+              )}
+              {beat.tierFulfillment?.[selectedKey] === 'auto' &&
+                getTierAutoDeliveryNote(selectedKey, lang) && (
+                <p
+                  data-testid="beat-detail-auto-delivery-note"
+                  className="mt-2 rounded-lg border border-white/10 bg-[var(--bg-surface)] px-3 py-2 text-[11px] leading-snug text-zinc-300"
+                >
+                  {getTierAutoDeliveryNote(selectedKey, lang)}
                 </p>
               )}
             </div>

@@ -147,6 +147,25 @@ export function getTierBeatDetailManualNote(key: LicenseKey, lang: 'en' | 'ru'):
   return null;
 }
 
+export function getTierAutoDeliveryNote(key: LicenseKey, lang: 'en' | 'ru'): string | null {
+  if (key === 'wav') {
+    return lang === 'ru'
+      ? 'После подтверждения оплаты владельцем чистый MP3, мастер WAV и именная PDF-лицензия откроются на странице заказа.'
+      : 'After the owner confirms payment, clean MP3, Master WAV, and your personalized PDF license unlock on the order page.';
+  }
+  if (key === 'unlimited') {
+    return lang === 'ru'
+      ? 'После подтверждения оплаты владельцем чистый MP3, мастер WAV, ZIP с дорожками и именная PDF-лицензия Unlimited откроются на странице заказа.'
+      : 'After the owner confirms payment, clean MP3, Master WAV, Stems ZIP, and your personalized Unlimited PDF license unlock on the order page.';
+  }
+  if (key === 'stems') {
+    return lang === 'ru'
+      ? 'После подтверждения оплаты владельцем чистый MP3, мастер WAV, ZIP с дорожками и именная PDF-лицензия откроются на странице заказа.'
+      : 'After the owner confirms payment, clean MP3, Master WAV, Stems ZIP, and your personalized PDF license unlock on the order page.';
+  }
+  return null;
+}
+
 export function getCartManualExtraLabel(hasManualStems: boolean, lang: 'en' | 'ru'): string {
   if (hasManualStems) {
     return lang === 'ru' ? 'Мастер WAV и ZIP с дорожками' : 'Master WAV and Stems ZIP';

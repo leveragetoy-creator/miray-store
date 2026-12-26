@@ -67,6 +67,28 @@ function toPdfSafeText(input, supportsUnicode = false) {
 
 export const CURRENT_LICENSE_REVISION = 'v2';
 
+/**
+ * Formats how a specific deliverable file (wav / stems) is fulfilled based on
+ * the real order item or beat deliveryPlan (auto on order page vs manual email).
+ */
+function formatExtraFileDeliveryClause(kind, deliveryPlan) {
+  const autoFiles = Array.isArray(deliveryPlan?.autoFiles) ? deliveryPlan.autoFiles : null;
+  const manualFiles = Array.isArray(deliveryPlan?.manualFiles) ? deliveryPlan.manualFiles : null;
+  if (manualFiles && manualFiles.includes(kind)) {
+    return "sent separately by Licensor to Licensee's order email after payment confirmation";
+  }
+  if (autoFiles && autoFiles.includes(kind)) {
+    return 'unlocked on the order page and by email after owner payment confirmation';
+  }
+  if (deliveryPlan?.fulfillmentMode === 'manual_extra') {
+    return "sent separately by Licensor to Licensee's order email after payment confirmation";
+  }
+  if (deliveryPlan?.fulfillmentMode === 'auto') {
+    return 'unlocked on the order page and by email after owner payment confirmation';
+  }
+  return "delivered via the order page when hosted on the server, or sent separately by Licensor to Licensee's order email after payment confirmation";
+}
+
 export function buildContractData({
   settings,
   license,
@@ -74,6 +96,7 @@ export function buildContractData({
   order,
   priceOverride,
   licenseRevision = 'v1',
+  deliveryPlan = null,
   isSample = false,
 }) {
   const rev = String(licenseRevision || 'v1').trim().toLowerCase();
@@ -81,6 +104,8 @@ export function buildContractData({
   const tierKey = license.key || 'mp3';
   const isExclusive = tierKey === 'exclusive';
   const isUnlimited = tierKey === 'unlimited';
+  const wavDeliveryText = formatExtraFileDeliveryClause('wav', deliveryPlan);
+  const stemsDeliveryText = formatExtraFileDeliveryClause('stems', deliveryPlan);
 
   const producerAlias = 'MIRAY';
   const licensorLegalName = settings.producerLegalName || 'MIRAY';
@@ -172,7 +197,7 @@ export function buildContractData({
       {
         title: '3. FILES & DELIVERABLES',
         body: isV2
-          ? `Licensor shall deliver to Licensee:\n1. Clean Untagged MP3 Master Audio File (unlocked on the order page and by email after owner payment confirmation, together with this personalized PDF License Agreement);\n2. 24-bit Studio Quality WAV Master Audio File (Untagged) (delivered on the order page if pre-uploaded, or emailed separately by Licensor to Licensee's order email);\n3. Full Individual Audio Stems / Trackouts packaged as a ZIP Archive (separated tracks for professional mixing and mastering; delivered on the order page if pre-uploaded, or emailed separately by Licensor to Licensee's order email).`
+          ? `Licensor shall deliver to Licensee:\n1. Clean Untagged MP3 Master Audio File (unlocked on the order page and by email after owner payment confirmation, together with this personalized PDF License Agreement);\n2. 24-bit Studio Quality WAV Master Audio File (Untagged) (${wavDeliveryText});\n3. Full Individual Audio Stems / Trackouts packaged as a ZIP Archive (separated tracks for professional mixing and mastering; ${stemsDeliveryText}).`
           : `Licensor shall deliver to Licensee:\n1. 24-bit Studio Quality WAV Master Audio File (Untagged);\n2. Full Individual Audio Stems / Trackouts (Separated tracks for professional mixing and mastering).`,
       },
       {
@@ -237,9 +262,9 @@ export function buildContractData({
         title: '8. DELIVERY & WARRANTIES',
         body: isV2
           ? tierKey === 'wav'
-            ? `Licensor shall deliver to Licensee:\n1. Clean Untagged MP3 Master Audio File (unlocked on the order page and by email after owner payment confirmation, together with this personalized PDF License Agreement);\n2. 24-bit Studio Quality WAV Master Audio File (Untagged) (delivered on the order page if pre-uploaded, or emailed separately by Licensor to Licensee's order email).\nLicensee agrees to indemnify and hold Licensor harmless from any claims arising from the vocal content added by Licensee.`
+            ? `Licensor shall deliver to Licensee:\n1. Clean Untagged MP3 Master Audio File (unlocked on the order page and by email after owner payment confirmation, together with this personalized PDF License Agreement);\n2. 24-bit Studio Quality WAV Master Audio File (Untagged) (${wavDeliveryText}).\nLicensee agrees to indemnify and hold Licensor harmless from any claims arising from the vocal content added by Licensee.`
             : tierKey === 'stems'
-            ? `Licensor shall deliver to Licensee:\n1. Clean Untagged MP3 Master Audio File (unlocked on the order page and by email after owner payment confirmation, together with this personalized PDF License Agreement);\n2. 24-bit Studio Quality WAV Master Audio File (Untagged) (delivered on the order page if pre-uploaded, or emailed separately by Licensor to Licensee's order email);\n3. Full Individual Audio Stems / Trackouts packaged as a ZIP Archive (delivered on the order page if pre-uploaded, or emailed separately by Licensor to Licensee's order email).\nLicensee agrees to indemnify and hold Licensor harmless from any claims arising from the vocal content added by Licensee.`
+            ? `Licensor shall deliver to Licensee:\n1. Clean Untagged MP3 Master Audio File (unlocked on the order page and by email after owner payment confirmation, together with this personalized PDF License Agreement);\n2. 24-bit Studio Quality WAV Master Audio File (Untagged) (${wavDeliveryText});\n3. Full Individual Audio Stems / Trackouts packaged as a ZIP Archive (${stemsDeliveryText}).\nLicensee agrees to indemnify and hold Licensor harmless from any claims arising from the vocal content added by Licensee.`
             : `Licensor shall deliver to Licensee a Clean Untagged MP3 Master Audio File electronically on the order page and by email, together with this personalized PDF License Agreement, after owner confirmation of the agreed License Fee. Licensee agrees to indemnify and hold Licensor harmless from any claims arising from the vocal content added by Licensee.`
           : `The Composition shall be delivered electronically via secure download link or email attachment in ${license.format} format upon receipt of the agreed License Fee. Licensee agrees to indemnify and hold Licensor harmless from any claims arising from the vocal content added by Licensee.`,
       },
